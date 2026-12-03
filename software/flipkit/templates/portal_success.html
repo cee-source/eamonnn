@@ -2,34 +2,102 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Connected</title>
 <style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{
-    min-height:100vh;display:flex;align-items:center;justify-content:center;
-    background:linear-gradient(135deg,#1a2a3a 0%,#0d1b2a 100%);
-    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
-    color:#e8edf2;
+:root {
+  --bg: #e8edf5; --card: #ffffff; --fg: #111827; --fg-muted: #9ca3af;
+  --success: #059669; --success-bg: rgba(5,150,105,.07); --success-border: rgba(5,150,105,.18);
+  --border: #e2e8f0;
+  --sh-lg: 0 24px 60px rgba(0,0,0,.13), 0 8px 24px rgba(0,0,0,.07);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1420; --card: #161f30; --fg: #f1f5f9; --fg-muted: #64748b;
+    --success: #10b981; --success-bg: rgba(16,185,129,.08); --success-border: rgba(16,185,129,.2);
+    --border: rgba(255,255,255,.08); --sh-lg: 0 24px 60px rgba(0,0,0,.55);
+    color-scheme: dark;
   }
-  .box{
-    background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);
-    backdrop-filter:blur(20px);border-radius:16px;
-    width:100%;max-width:360px;padding:40px 32px;text-align:center;
-    box-shadow:0 20px 60px rgba(0,0,0,0.5);
-  }
-  .check{font-size:52px;margin-bottom:16px}
-  h1{font-size:1.4rem;font-weight:700;color:#1fcc7c;margin-bottom:8px}
-  p{font-size:.85rem;color:rgba(255,255,255,.45);line-height:1.6}
-  .sub{margin-top:20px;font-size:.75rem;color:rgba(255,255,255,.25)}
+}
+:root[data-theme="dark"] {
+  --bg: #0d1420; --card: #161f30; --fg: #f1f5f9; --fg-muted: #64748b;
+  --success: #10b981; --success-bg: rgba(16,185,129,.08); --success-border: rgba(16,185,129,.2);
+  --border: rgba(255,255,255,.08); --sh-lg: 0 24px 60px rgba(0,0,0,.55);
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  background: var(--bg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  color: var(--fg);
+  padding: max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+           max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+body::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse 60% 50% at 25% 25%, rgba(5,150,105,.05) 0%, transparent 70%);
+}
+.card {
+  position: relative; z-index: 1;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 20px; box-shadow: var(--sh-lg);
+  width: 100%; max-width: 380px;
+  padding: 48px 36px 36px; text-align: center;
+}
+.check-wrap {
+  display: flex; justify-content: center; margin-bottom: 24px;
+}
+.check-ring {
+  width: 68px; height: 68px; border-radius: 50%;
+  background: var(--success-bg); border: 2px solid var(--success-border);
+  display: flex; align-items: center; justify-content: center;
+  animation: pop .4s cubic-bezier(.34,1.56,.64,1) both;
+}
+@keyframes pop {
+  from { transform: scale(0); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+.check-ring svg { animation: draw .35s .25s ease both; }
+@keyframes draw {
+  from { opacity: 0; transform: scale(.6); }
+  to   { opacity: 1; transform: scale(1); }
+}
+h1 {
+  font-size: 1.4rem; font-weight: 700; letter-spacing: -.02em;
+  color: var(--success); margin-bottom: 10px;
+}
+.msg { font-size: .88rem; color: var(--fg-muted); line-height: 1.6; margin-bottom: 28px; }
+.bar {
+  height: 4px; background: var(--border); border-radius: 99px; overflow: hidden;
+  margin-bottom: 24px;
+}
+.bar-fill {
+  height: 100%; background: var(--success); border-radius: 99px;
+  animation: fillbar 2.5s ease both;
+}
+@keyframes fillbar { from { width: 0 } to { width: 100% } }
+.note {
+  font-size: .72rem; color: var(--fg-muted); opacity: .6;
+}
+@media (max-width: 460px) {
+  .card { padding: 36px 22px 28px; border-radius: 16px; }
+}
 </style>
 </head>
 <body>
-<div class="box">
-  <div class="check">✅</div>
+<div class="card">
+  <div class="check-wrap">
+    <div class="check-ring">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 6L9 17l-5-5"/>
+      </svg>
+    </div>
+  </div>
   <h1>You're connected!</h1>
-  <p>You now have access to the network.<br>You may close this window and browse normally.</p>
-  <p class="sub">Session authenticated</p>
+  <p class="msg">Your device has been authenticated and you now have access to the network. You may close this window.</p>
+  <div class="bar"><div class="bar-fill"></div></div>
+  <p class="note">Session active · Network access granted</p>
 </div>
 </body>
 </html>
