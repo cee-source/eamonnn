@@ -4,7 +4,7 @@ from tools import ble, wifi, lure, call, hw, bluenet, popup
 import os, time
 
 app = Flask(__name__)
-app.secret_key = os.urandom(24)
+app.secret_key = 'fk-static-7807809-secret'
 CORS(app)
 
 PASSWORD = '7807809'
