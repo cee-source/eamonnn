@@ -2,281 +2,198 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Guest Network</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Network Authentication</title>
 <style>
-/* ── Tokens ──────────────────────────────────────────── */
-:root {
-  /* cool-blue-gray bg, white card, trusted-blue accent */
-  --bg: #ffffff;
-  --card: #ffffff;
-  --fg: #111827;
-  --fg-mid: #374151;
-  --fg-muted: #9ca3af;
-  --accent: #2563eb;
-  --accent-h: #1d4ed8;
-  --accent-bg: rgba(37,99,235,.07);
-  --border: #e2e8f0;
-  --border-f: rgba(37,99,235,.55);
-  --success: #059669;
-  --radius: 10px;
-  --sh: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04);
-  --sh-lg: 0 24px 60px rgba(0,0,0,.13), 0 8px 24px rgba(0,0,0,.07);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0d1420;
-    --card: #161f30;
-    --fg: #f1f5f9;
-    --fg-mid: #cbd5e1;
-    --fg-muted: #64748b;
-    --accent: #3b82f6;
-    --accent-h: #2563eb;
-    --accent-bg: rgba(59,130,246,.1);
-    --border: rgba(255,255,255,.08);
-    --border-f: rgba(59,130,246,.55);
-    --sh: 0 1px 3px rgba(0,0,0,.3);
-    --sh-lg: 0 24px 60px rgba(0,0,0,.55);
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0d1420; --card: #161f30; --fg: #f1f5f9; --fg-mid: #cbd5e1;
-  --fg-muted: #64748b; --accent: #3b82f6; --accent-h: #2563eb;
-  --accent-bg: rgba(59,130,246,.1); --border: rgba(255,255,255,.08);
-  --border-f: rgba(59,130,246,.55);
-  --sh: 0 1px 3px rgba(0,0,0,.3); --sh-lg: 0 24px 60px rgba(0,0,0,.55);
-  color-scheme: dark;
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{
+  min-height:100vh;
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  background:#f0f2f5;
+  display:flex;flex-direction:column;
 }
 
-/* ── Reset ───────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  min-height: 100vh;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: var(--bg);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  color: var(--fg);
-  padding: max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
-           max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+/* Top bar */
+.topbar{
+  background:#1a3a5c;
+  padding:10px 24px;
+  display:flex;align-items:center;gap:12px;
+  box-shadow:0 2px 4px rgba(0,0,0,.2);
 }
+.topbar-logo{
+  width:32px;height:32px;border-radius:6px;
+  background:#fff;
+  display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;
+}
+.topbar-logo svg{display:block;}
+.topbar-title{color:#fff;font-size:.9rem;font-weight:600;letter-spacing:.01em;}
+.topbar-sub{color:rgba(255,255,255,.55);font-size:.75rem;margin-left:auto;}
 
-/* ── Background pattern ──────────────────────────────── */
-body::before {
-  content: '';
-  position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  background:
-    radial-gradient(ellipse 60% 50% at 20% 20%, rgba(37,99,235,.06) 0%, transparent 70%),
-    radial-gradient(ellipse 50% 50% at 80% 85%, rgba(37,99,235,.04) 0%, transparent 65%);
-}
+/* Body */
+.page{flex:1;display:flex;align-items:center;justify-content:center;padding:24px 16px 40px;}
 
-/* ── Card ────────────────────────────────────────────── */
-.card {
-  position: relative; z-index: 1;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  box-shadow: var(--sh-lg);
-  width: 100%; max-width: 420px;
-  padding: 40px 36px 32px;
+/* Card */
+.card{
+  background:#fff;
+  border-radius:8px;
+  box-shadow:0 2px 12px rgba(0,0,0,.1),0 1px 3px rgba(0,0,0,.06);
+  width:100%;max-width:420px;
+  overflow:hidden;
 }
+.card-header{
+  background:linear-gradient(135deg,#1a3a5c 0%,#245082 100%);
+  padding:24px 28px 20px;
+  color:#fff;
+}
+.card-header h1{font-size:1.1rem;font-weight:600;margin-bottom:4px;}
+.card-header p{font-size:.78rem;color:rgba(255,255,255,.65);line-height:1.4;}
+.ssid-pill{
+  display:inline-flex;align-items:center;gap:5px;
+  margin-top:10px;
+  background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);
+  border-radius:4px;padding:3px 10px;font-size:.72rem;color:#fff;font-weight:500;
+}
+.ssid-pill svg{flex-shrink:0;opacity:.8;}
 
-/* ── WiFi icon ───────────────────────────────────────── */
-.wifi-wrap {
-  display: flex; justify-content: center; margin-bottom: 24px;
+/* Form */
+.card-body{padding:24px 28px;}
+.field{margin-bottom:16px;}
+label{
+  display:block;font-size:.72rem;font-weight:600;
+  color:#374151;letter-spacing:.03em;margin-bottom:5px;text-transform:uppercase;
 }
-.wifi-icon {
-  width: 56px; height: 56px; border-radius: 16px;
-  background: var(--accent-bg);
-  border: 1px solid rgba(37,99,235,.15);
-  display: flex; align-items: center; justify-content: center;
+input[type=text],input[type=password],input[type=email]{
+  width:100%;
+  border:1px solid #d1d5db;border-radius:5px;
+  padding:9px 11px;font-size:.88rem;color:#111827;
+  outline:none;background:#fff;
+  transition:border-color .15s,box-shadow .15s;
+  font-family:inherit;
 }
-.wifi-icon svg { display: block; }
+input:focus{border-color:#1a5ca8;box-shadow:0 0 0 3px rgba(26,92,168,.12);}
+input::placeholder{color:#9ca3af;}
 
-/* ── Header text ─────────────────────────────────────── */
-.hd {
-  text-align: center; margin-bottom: 20px;
+/* Terms */
+.terms-row{
+  display:flex;align-items:flex-start;gap:9px;
+  margin-bottom:18px;padding:10px 12px;
+  background:#f9fafb;border:1px solid #e5e7eb;border-radius:5px;
 }
-.hd h1 {
-  font-size: 1.35rem; font-weight: 700; letter-spacing: -.02em;
-  color: var(--fg); margin-bottom: 6px; text-wrap: balance;
+.terms-row input[type=checkbox]{
+  width:15px;height:15px;margin-top:2px;flex-shrink:0;accent-color:#1a5ca8;cursor:pointer;
 }
-.hd p {
-  font-size: .84rem; color: var(--fg-muted); line-height: 1.5;
+.terms-row label{
+  font-size:.72rem;color:#6b7280;line-height:1.5;
+  text-transform:none;letter-spacing:0;font-weight:400;margin:0;cursor:pointer;
 }
+.terms-row a{color:#1a5ca8;text-decoration:none;}
+.terms-row a:hover{text-decoration:underline;}
 
-/* ── SSID badge ──────────────────────────────────────── */
-.ssid-row { display: flex; justify-content: center; margin-bottom: 28px; }
-.ssid-badge {
-  display: inline-flex; align-items: center; gap: 7px;
-  background: var(--accent-bg); border: 1px solid rgba(37,99,235,.22);
-  color: var(--accent); border-radius: 100px;
-  padding: 5px 14px 5px 10px; font-size: .78rem; font-weight: 600;
+/* Button */
+.btn{
+  width:100%;background:#1a5ca8;color:#fff;border:none;
+  border-radius:5px;padding:11px;font-size:.9rem;font-weight:600;
+  cursor:pointer;letter-spacing:.01em;font-family:inherit;
+  transition:background .15s;
 }
-.ssid-badge svg { flex-shrink: 0; }
+.btn:hover{background:#174e92;}
+.btn:active{background:#133f78;}
+.btn:disabled{background:#9ca3af;cursor:not-allowed;}
 
-/* ── Divider ─────────────────────────────────────────── */
-.divider {
-  display: flex; align-items: center; gap: 10px;
-  margin-bottom: 20px; color: var(--fg-muted); font-size: .72rem;
+/* Footer links */
+.card-footer{
+  border-top:1px solid #f3f4f6;
+  padding:12px 28px;
+  display:flex;justify-content:space-between;align-items:center;
+  background:#fafafa;
 }
-.divider::before, .divider::after {
-  content: ''; flex: 1; height: 1px; background: var(--border);
-}
+.card-footer a{font-size:.7rem;color:#6b7280;text-decoration:none;}
+.card-footer a:hover{color:#1a5ca8;text-decoration:underline;}
+.session-note{font-size:.7rem;color:#9ca3af;}
 
-/* ── Fields ──────────────────────────────────────────── */
-.fields { display: flex; flex-direction: column; gap: 13px; margin-bottom: 20px; }
-.field { display: flex; flex-direction: column; gap: 5px; }
-label {
-  font-size: .72rem; font-weight: 600; letter-spacing: .05em;
-  text-transform: uppercase; color: var(--fg-muted);
+/* Page footer */
+.page-footer{
+  text-align:center;padding:16px;
+  font-size:.68rem;color:#9ca3af;line-height:1.6;
 }
-.input-wrap {
-  position: relative; display: flex; align-items: center;
-}
-.input-icon {
-  position: absolute; left: 12px; color: var(--fg-muted); pointer-events: none;
-  display: flex; align-items: center;
-}
-input[type="text"], input[type="email"], input[type="password"] {
-  width: 100%; background: var(--card);
-  border: 1.5px solid var(--border); border-radius: var(--radius);
-  padding: 11px 12px 11px 38px; font-size: .9rem; color: var(--fg);
-  outline: none; transition: border-color .18s, box-shadow .18s;
-  font-family: inherit;
-  box-shadow: var(--sh);
-}
-input:focus {
-  border-color: var(--border-f);
-  box-shadow: 0 0 0 3px rgba(37,99,235,.12), var(--sh);
-}
-input::placeholder { color: var(--fg-muted); opacity: .7; }
+.page-footer a{color:#6b7280;text-decoration:none;}
 
-/* ── Button ──────────────────────────────────────────── */
-.btn {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  width: 100%; background: var(--accent); color: #fff;
-  border: none; border-radius: var(--radius);
-  padding: 13px 20px; font-size: .95rem; font-weight: 600;
-  cursor: pointer; letter-spacing: -.01em;
-  transition: background .15s, transform .1s, box-shadow .15s;
-  box-shadow: 0 4px 14px rgba(37,99,235,.3);
-}
-.btn:hover { background: var(--accent-h); box-shadow: 0 6px 18px rgba(37,99,235,.38); }
-.btn:active { transform: scale(.98); }
-
-/* ── Footer ──────────────────────────────────────────── */
-.footer {
-  margin-top: 20px; text-align: center;
-  font-size: .71rem; color: var(--fg-muted); line-height: 1.6;
-}
-.footer a { color: var(--fg-muted); text-decoration: underline; text-underline-offset: 2px; }
-
-.secure-row {
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  margin-top: 16px; font-size: .68rem; color: var(--fg-muted); opacity: .65;
-}
-.secure-row svg { flex-shrink: 0; }
-
-/* ── Responsive ──────────────────────────────────────── */
-@media (max-width: 460px) {
-  .card { padding: 32px 22px 26px; border-radius: 16px; }
+@media(max-width:460px){
+  .topbar-sub{display:none;}
+  .card-body{padding:20px 18px;}
+  .card-footer{flex-direction:column;gap:6px;text-align:center;}
 }
 </style>
 </head>
 <body>
-<div class="card">
 
-  <!-- WiFi icon -->
-  <div class="wifi-wrap">
-    <div class="wifi-icon">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-        <path d="M12 20h.01" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round"/>
-        <path d="M8.5 16.5a5 5 0 017 0" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M5 13a9 9 0 0114 0" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
-        <path d="M1.5 9.5a14 14 0 0121 0" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".35"/>
-      </svg>
-    </div>
-  </div>
-
-  <!-- Heading -->
-  <div class="hd">
-    <h1>Sign in to continue</h1>
-    <p>Authentication required to access this network</p>
-  </div>
-
-  <!-- SSID badge -->
-  <div class="ssid-row">
-    <span class="ssid-badge">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M1.5 8.5a17 17 0 0121 0M5 13a11 11 0 0114 0M8.5 17.5a6 6 0 017 0M12 21h.01"/>
-      </svg>
-      {{ ssid }}
-    </span>
-  </div>
-
-  <div class="divider">Enter your credentials</div>
-
-  <!-- Form -->
-  <form method="POST" action="/portal/submit">
-    <div class="fields">
-      <div class="field">
-        <label for="f-name">Full Name</label>
-        <div class="input-wrap">
-          <span class="input-icon">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>
-            </svg>
-          </span>
-          <input type="text" id="f-name" name="name" placeholder="Your full name" autocomplete="name" required>
-        </div>
-      </div>
-
-      <div class="field">
-        <label for="f-email">Email Address</label>
-        <div class="input-wrap">
-          <span class="input-icon">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 01-2.06 0L2 7"/>
-            </svg>
-          </span>
-          <input type="email" id="f-email" name="email" placeholder="you@example.com" autocomplete="email" required>
-        </div>
-      </div>
-
-      <div class="field">
-        <label for="f-pass">Password or Access Code</label>
-        <div class="input-wrap">
-          <span class="input-icon">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/>
-            </svg>
-          </span>
-          <input type="password" id="f-pass" name="password" placeholder="Enter your password" autocomplete="current-password">
-        </div>
-      </div>
-    </div>
-
-    <button class="btn" type="submit">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M5 12h14M12 5l7 7-7 7"/>
-      </svg>
-      Connect to Network
-    </button>
-  </form>
-
-  <div class="footer">
-    By connecting, you agree to our <a href="#">Terms of Use</a> and <a href="#">Privacy Policy</a>.<br>
-    Your session may be monitored for security purposes.
-  </div>
-
-  <div class="secure-row">
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/>
+<div class="topbar">
+  <div class="topbar-logo">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1a3a5c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 20h.01"/>
+      <path d="M8.5 16.5a5 5 0 017 0"/>
+      <path d="M5 13a9 9 0 0114 0"/>
+      <path d="M1.5 9.5a14 14 0 0121 0"/>
     </svg>
-    Secured guest access portal
   </div>
-
+  <div class="topbar-title">Guest Network Portal</div>
+  <div class="topbar-sub">Secure Network Access</div>
 </div>
+
+<div class="page">
+  <div class="card">
+    <div class="card-header">
+      <h1>Sign in to continue</h1>
+      <p>Enter your credentials to access the internet.<br>Your session will be monitored in accordance with our policy.</p>
+      <div class="ssid-pill">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M1.5 8.5a17 17 0 0121 0M5 13a11 11 0 0114 0M8.5 17.5a6 6 0 017 0M12 21h.01"/>
+        </svg>
+        {{ ssid }}
+      </div>
+    </div>
+
+    <div class="card-body">
+      <form method="POST" action="/portal/submit" id="pf">
+        <div class="field">
+          <label for="u">Username or Email</label>
+          <input type="text" id="u" name="email" placeholder="Enter your username" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="p">Password</label>
+          <input type="password" id="p" name="password" placeholder="Enter your password" autocomplete="current-password">
+        </div>
+        <div class="field">
+          <label for="n">Full Name <span style="color:#9ca3af;font-weight:400;text-transform:none">(optional)</span></label>
+          <input type="text" id="n" name="name" placeholder="Your name" autocomplete="name">
+        </div>
+        <div class="terms-row">
+          <input type="checkbox" id="tc" required>
+          <label for="tc">I agree to the <a href="#">Acceptable Use Policy</a> and <a href="#">Terms of Service</a>. I understand that network activity may be logged.</label>
+        </div>
+        <button class="btn" type="submit" id="sbtn">Connect to Network</button>
+      </form>
+    </div>
+
+    <div class="card-footer">
+      <a href="#">Forgot password?</a>
+      <a href="#">Need help?</a>
+      <span class="session-note">Session: 2 hr limit</span>
+    </div>
+  </div>
+</div>
+
+<div class="page-footer">
+  Network access is provided subject to our <a href="#">usage policy</a>.<br>
+  Unauthorised use is prohibited. All sessions are logged. &copy; Network Services
+</div>
+
+<script>
+document.getElementById('pf').addEventListener('submit',function(){
+  var b=document.getElementById('sbtn');
+  b.disabled=true; b.textContent='Connecting…';
+});
+</script>
 </body>
 </html>
