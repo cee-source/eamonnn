@@ -141,7 +141,7 @@ async def _scan(timeout):
         )
 
         out.append({
-            'name':        adv_name or device_type,
+            'name':        clean_adv or device_type,
             'address':     address,
             'rssi':        rssi,
             'signal':      max(0, min(100, 100 + rssi)),
