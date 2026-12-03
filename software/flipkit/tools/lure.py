@@ -33,6 +33,12 @@ def start(ssid='Free WiFi'):
     if _procs.get('hostapd'):
         return {'error': 'Already running'}
 
+    # Release wlan0 from NetworkManager so hostapd can use it as an AP
+    _run(['sudo', 'systemctl', 'stop', 'dnsmasq'])
+    _run(['sudo', 'nmcli', 'device', 'disconnect', 'wlan0'])
+    _run(['sudo', 'nmcli', 'device', 'set', 'wlan0', 'managed', 'no'])
+    time.sleep(1)
+
     hconf = tempfile.NamedTemporaryFile(mode='w', suffix='.conf', delete=False)
     hconf.write(HOSTAPD_CONF.format(ssid=ssid))
     hconf.flush()
@@ -41,16 +47,16 @@ def start(ssid='Free WiFi'):
     dconf.write(DNSMASQ_CONF.format(dns_log=_DNS_LOG))
     dconf.flush()
 
-    # Clear old DNS log
     try:
         open(_DNS_LOG, 'w').close()
     except Exception:
         pass
 
+    _run(['sudo', 'ip', 'addr', 'flush', 'dev', 'wlan0'])
     _run(['sudo', 'ip', 'addr', 'add', '192.168.4.1/24', 'dev', 'wlan0'])
     _run(['sudo', 'ip', 'link', 'set', 'wlan0', 'up'])
+    time.sleep(0.5)
 
-    # Redirect HTTP traffic from AP clients to our Flask app (captive portal)
     _run(['sudo', 'iptables', '-t', 'nat', '-A', 'PREROUTING', '-i', 'wlan0',
           '-p', 'tcp', '--dport', '80', '-j', 'REDIRECT', '--to-port', '5000'])
 
@@ -82,6 +88,8 @@ def stop():
     _run(['sudo', 'ip', 'addr', 'del', '192.168.4.1/24', 'dev', 'wlan0'])
     _run(['sudo', 'iptables', '-t', 'nat', '-D', 'PREROUTING', '-i', 'wlan0',
           '-p', 'tcp', '--dport', '80', '-j', 'REDIRECT', '--to-port', '5000'])
+    # Hand wlan0 back to NetworkManager — it will auto-reconnect to saved networks
+    _run(['sudo', 'nmcli', 'device', 'set', 'wlan0', 'managed', 'yes'])
     _procs.pop('ssid', None)
     return {'status': 'stopped'}
 

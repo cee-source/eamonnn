@@ -493,6 +493,7 @@ function lureStart() {
       if (d.error){ logAppend('lure-log','[ERR] '+d.error,'err'); document.getElementById('lure-start-btn').disabled=false; return; }
       logAppend('lure-log','[LURE] AP online — SSID: "'+d.ssid+'" @ '+d.ip,'fresh');
       logAppend('lure-log','[LURE] Captive portal active — http://192.168.4.1/portal','fresh');
+      logAppend('lure-log','[INFO] Pi dropped home WiFi. Connect your device to "'+d.ssid+'" → open http://192.168.4.1:5000');
       setBadge('● RUNNING','badge-on','lure');
       document.getElementById('lure-stop-btn').disabled = false;
       var fc = document.getElementById('lure-feed-card');
