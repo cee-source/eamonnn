@@ -78,7 +78,7 @@ def _btctl_name(address):
             if m:
                 n = m.group(1).strip()
                 # Ignore if it's just the MAC address
-                if n and not re.match(r'^[0-9A-Fa-f:]+$', n):
+                if n and not re.match(r'^[0-9A-Fa-f:]+$', n) and not _MAC_RE.match(n):
                     return n
     except Exception:
         pass
