@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Network Login Required</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    min-height:100vh;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(135deg,#1a2a3a 0%,#0d1b2a 100%);
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    color:#e8edf2;
+  }
+  .box{
+    background:rgba(255,255,255,0.06);
+    border:1px solid rgba(255,255,255,0.12);
+    backdrop-filter:blur(20px);
+    border-radius:16px;
+    width:100%;max-width:400px;
+    padding:36px 32px;
+    box-shadow:0 20px 60px rgba(0,0,0,0.5);
+  }
+  .wifi-icon{text-align:center;font-size:40px;margin-bottom:16px;opacity:.85}
+  h1{font-size:1.3rem;font-weight:600;text-align:center;margin-bottom:4px;color:#fff}
+  .sub{text-align:center;font-size:.82rem;color:rgba(255,255,255,.45);margin-bottom:28px}
+  .ssid-badge{
+    display:inline-block;background:rgba(31,204,124,.15);border:1px solid rgba(31,204,124,.3);
+    color:#1fcc7c;border-radius:20px;padding:3px 12px;font-size:.78rem;font-weight:600;
+    margin-bottom:28px;
+  }
+  .ssid-row{text-align:center}
+  label{display:block;font-size:.75rem;font-weight:600;letter-spacing:.06em;color:rgba(255,255,255,.5);text-transform:uppercase;margin-bottom:6px}
+  input{
+    width:100%;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12);
+    border-radius:8px;padding:11px 14px;color:#fff;font-size:.9rem;outline:none;
+    transition:border-color .2s;
+  }
+  input:focus{border-color:rgba(31,204,124,.6)}
+  input::placeholder{color:rgba(255,255,255,.25)}
+  .field{margin-bottom:16px}
+  .btn{
+    width:100%;background:linear-gradient(135deg,#1fcc7c,#17a865);
+    border:none;border-radius:8px;padding:13px;color:#fff;font-weight:700;
+    font-size:.95rem;cursor:pointer;margin-top:8px;
+    transition:opacity .15s,transform .1s;
+  }
+  .btn:active{transform:scale(0.98);opacity:.9}
+  .terms{text-align:center;font-size:.72rem;color:rgba(255,255,255,.3);margin-top:20px;line-height:1.5}
+  .terms a{color:rgba(255,255,255,.45);text-decoration:none}
+  hr{border:none;border-top:1px solid rgba(255,255,255,.08);margin:24px 0}
+  .provider{text-align:center;font-size:.7rem;color:rgba(255,255,255,.2);margin-top:16px}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="wifi-icon">📶</div>
+  <h1>Sign in to continue</h1>
+  <p class="sub">Network authentication required</p>
+  <div class="ssid-row"><span class="ssid-badge">{{ ssid }}</span></div>
+  <form method="POST" action="/portal/submit">
+    <div class="field">
+      <label>Full Name</label>
+      <input type="text" name="name" placeholder="Your name" required autocomplete="name">
+    </div>
+    <div class="field">
+      <label>Email Address</label>
+      <input type="email" name="email" placeholder="you@example.com" required autocomplete="email">
+    </div>
+    <div class="field">
+      <label>Password / Code</label>
+      <input type="password" name="password" placeholder="Enter access code" autocomplete="current-password">
+    </div>
+    <button class="btn" type="submit">Connect to WiFi</button>
+  </form>
+  <p class="terms">By connecting you agree to our <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a></p>
+  <div class="provider">Secure Guest Access Portal</div>
+</div>
+</body>
+</html>
