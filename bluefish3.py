@@ -5,7 +5,6 @@ import os, sys, json, time, threading, subprocess, queue, secrets, re
 sys.stdout.reconfigure(line_buffering=True)
 
 import numpy as np
-import sounddevice as sd
 import whisper
 import urllib.request
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -39,36 +38,36 @@ CHUNK             = 1024
 SILENCE_THRESHOLD = 100
 MAX_SILENCE       = 1.5
 
-try:
-    _devs = sd.query_devices()
-    MIC_DEVICE = next(
-        (i for i, d in enumerate(_devs)
-         if "usb" in d["name"].lower() and d["max_input_channels"] > 0),
-        None
-    )
-    if MIC_DEVICE is None:
-        MIC_DEVICE = sd.default.device[0]
-    _dev       = sd.query_devices(MIC_DEVICE, "input")
-    SAMPLERATE = int(_dev["default_samplerate"])
-    MIC_CH     = max(1, int(_dev["max_input_channels"]))
-    print(f"[Mic] {_dev['name']} — {SAMPLERATE}Hz")
-except Exception as e:
-    MIC_DEVICE = None
-    SAMPLERATE = 44100
-    MIC_CH     = 1
-    print(f"[Mic] detection failed: {e}")
+def _detect_audio_devices():
+    mic_card = spk_card = None
+    try:
+        r = subprocess.run(['arecord', '-l'], capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            if 'card' in line.lower() and ('usb' in line.lower() or 'pnp' in line.lower()):
+                m = re.search(r'card (\d+)', line)
+                if m:
+                    mic_card = int(m.group(1)); break
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(['aplay', '-l'], capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            if 'card' in line.lower() and 'usb' in line.lower():
+                m = re.search(r'card (\d+)', line)
+                if m:
+                    spk_card = int(m.group(1)); break
+    except Exception:
+        pass
+    return mic_card, spk_card
 
-try:
-    _devs = sd.query_devices()
-    SPEAKER_DEVICE = next(
-        (i for i, d in enumerate(_devs)
-         if "usb" in d["name"].lower() and d["max_output_channels"] > 0),
-        sd.default.device[1]
-    )
-    print(f"[Speaker] {sd.query_devices(SPEAKER_DEVICE)['name']}")
-except Exception as e:
-    SPEAKER_DEVICE = None
-    print(f"[Speaker] detection failed: {e}")
+_mic_card, _spk_card = _detect_audio_devices()
+MIC_DEVICE  = _mic_card
+SPK_CARD    = _spk_card if _spk_card is not None else 3
+MIC_ALSA    = f"plughw:{_mic_card},0" if _mic_card is not None else "plughw:2,0"
+SAMPLERATE  = 44100
+MIC_CH      = 1
+print(f"[Mic]     ALSA {MIC_ALSA}")
+print(f"[Speaker] ALSA plughw:{SPK_CARD},0")
 
 # ── State ─────────────────────────────────────────────────────────────────────
 speaking       = False
@@ -81,65 +80,50 @@ audio_queue    = queue.Queue()
 _TMP_WAV = "/tmp/bf_speak.wav"
 _TMP_SOX = "/tmp/bf_sox.wav"
 
+def _find_speaker():
+    """Dynamically find USB speaker card — handles USB re-enumeration."""
+    try:
+        r = subprocess.run(['aplay', '-l'], capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            if 'card' in line.lower() and 'usb' in line.lower():
+                m = re.search(r'card (\d+)', line)
+                if m:
+                    return f"plughw:{m.group(1)},0"
+    except Exception:
+        pass
+    return f"plughw:{SPK_CARD},0"
+
 def speak(text):
     global speaking
     speaking = True
     print(f"Blue Fish: {text}")
     try:
-        # Get raw PCM from Piper
         proc = subprocess.Popen(
             [PIPER, "--model", VOICE_MODEL, "--output_raw"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
         raw, _ = proc.communicate(text.encode())
-        # Write proper WAV file so aplay knows exact length
         import wave
         with wave.open(_TMP_WAV, "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
             wf.setframerate(22050)
             wf.writeframes(raw)
-        # Pitch up and resample to 48000Hz (native USB speaker rate)
+        # Resample to 48000Hz stereo + pitch up for young voice
         play_file = _TMP_WAV
         try:
             r = subprocess.run(
-                ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX],
+                ["sox", _TMP_WAV, "-r", "48000", "-c", "2", _TMP_SOX, "pitch", "350"],
                 capture_output=True, timeout=30
             )
             if r.returncode == 0:
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        import wave, numpy as np, time
-        # Try paplay (PipeWire) with USB sink auto-detected
-        try:
-            sinks = subprocess.run(["pactl","list","short","sinks"],
-                                   capture_output=True, text=True, timeout=3).stdout
-            usb_sink = next((l.split()[1] for l in sinks.splitlines()
-                             if "usb" in l.lower()), None)
-            cmd = ["paplay", f"--device={usb_sink}", play_file] if usb_sink else ["paplay", play_file]
-            r = subprocess.run(cmd, timeout=60, capture_output=True)
-            print(f"[Audio] paplay rc={r.returncode} sink={usb_sink}")
-            if r.returncode == 0:
-                return
-            print(f"[Audio] paplay err: {r.stderr.decode()[:200]}")
-        except (FileNotFoundError, subprocess.TimeoutExpired, StopIteration, Exception) as e:
-            print(f"[Audio] paplay unavailable: {e}")
-        # Fall back: sounddevice OutputStream
-        with wave.open(play_file, "rb") as wf:
-            audio = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
-            rate  = wf.getframerate()
-        print(f"[Audio] sounddevice device={SPEAKER_DEVICE} rate={rate} samples={len(audio)}")
-        audio = np.concatenate([
-            np.zeros(int(rate * 0.5), dtype=np.int16),
-            audio,
-            np.zeros(rate, dtype=np.int16),
-        ])
-        duration = len(audio) / rate   # full duration incl. lead + tail
-        stereo = np.column_stack([audio, audio])
-        # sd.play() is non-blocking so Ctrl+C works; let stream stop naturally
-        sd.play(stereo, rate, device=SPEAKER_DEVICE)
-        time.sleep(duration)   # sleep exact duration — no sd.stop()
+        spk = _find_speaker()
+        r = subprocess.run(["aplay", "-D", spk, play_file], capture_output=True, timeout=60)
+        if r.returncode != 0:
+            print(f"[Audio] aplay {spk} rc={r.returncode}: {r.stderr.decode()[:100]}")
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
@@ -348,20 +332,28 @@ def transcribe(audio_np):
     return whisper_model.transcribe(audio_f32, fp16=False, language="en")["text"].strip()
 
 # ── Microphone loop ───────────────────────────────────────────────────────────
-def audio_callback(indata, frames, time_info, status):
-    mono = indata.mean(axis=1).astype(np.int16) if indata.shape[1] > 1 else indata[:, 0]
-    audio_queue.put(mono.copy())
-
 def listen_loop():
     print("[Listen] Microphone ready — say something!")
-    with sd.InputStream(samplerate=SAMPLERATE, device=MIC_DEVICE,
-                        channels=MIC_CH, dtype="int16",
-                        blocksize=CHUNK, callback=audio_callback):
-        buf           = []
-        silence_chunks = 0
-        in_speech     = False
-        silence_limit = int(MAX_SILENCE * SAMPLERATE / CHUNK)
+    proc = subprocess.Popen(
+        ['arecord', '-D', MIC_ALSA, '-f', 'S16_LE', '-r', str(SAMPLERATE), '-c', '1', '-t', 'raw'],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
 
+    def _reader():
+        while True:
+            raw = proc.stdout.read(CHUNK * 2)
+            if not raw:
+                break
+            audio_queue.put(np.frombuffer(raw, dtype=np.int16).copy())
+
+    threading.Thread(target=_reader, daemon=True).start()
+
+    buf            = []
+    silence_chunks = 0
+    in_speech      = False
+    silence_limit  = int(MAX_SILENCE * SAMPLERATE / CHUNK)
+
+    try:
         while True:
             try:
                 chunk = audio_queue.get(timeout=1)
@@ -388,6 +380,8 @@ def listen_loop():
                                 reply = route_query(text)
                                 speak(reply)
                         threading.Thread(target=_process, daemon=True).start()
+    finally:
+        proc.terminate()
 
 # ── Web chat server ───────────────────────────────────────────────────────────
 class ChatHandler(BaseHTTPRequestHandler):
