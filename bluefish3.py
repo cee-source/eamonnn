@@ -66,20 +66,28 @@ sessions_lock  = threading.Lock()
 audio_queue    = queue.Queue()
 
 # ── TTS (Piper) ───────────────────────────────────────────────────────────────
-_TMP_WAV  = "/tmp/bf_speak.wav"
-_TMP_SOX  = "/tmp/bf_sox.wav"
+_TMP_WAV = "/tmp/bf_speak.wav"
+_TMP_SOX = "/tmp/bf_sox.wav"
 
 def speak(text):
     global speaking
     speaking = True
     print(f"Blue Fish: {text}")
     try:
-        # Generate WAV file with Piper
-        subprocess.run(
-            [PIPER, "--model", VOICE_MODEL, "--output_file", _TMP_WAV],
-            input=text.encode(), capture_output=True, timeout=30
+        # Get raw PCM from Piper
+        proc = subprocess.Popen(
+            [PIPER, "--model", VOICE_MODEL, "--output_raw"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
-        # Pitch up to sound younger using sox (falls back to original if sox missing)
+        raw, _ = proc.communicate(text.encode())
+        # Write proper WAV file so aplay knows exact length
+        import wave
+        with wave.open(_TMP_WAV, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(22050)
+            wf.writeframes(raw)
+        # Pitch up to sound younger (skip if sox not installed)
         play_file = _TMP_WAV
         try:
             r = subprocess.run(
