@@ -119,7 +119,8 @@ def speak(text):
         dst_sr   = int(spk_info["default_samplerate"])
         if src_sr != dst_sr:
             audio = scipy.signal.resample_poly(audio, dst_sr, src_sr).astype(np.float32)
-        sd.play(audio, dst_sr, device=SPEAKER_DEVICE)
+        silence = np.zeros(dst_sr, dtype=np.float32)  # 1s trailing silence
+        sd.play(np.concatenate([audio, silence]), dst_sr, device=SPEAKER_DEVICE)
         sd.wait()
     except Exception as e:
         print(f"[TTS error] {e}")
