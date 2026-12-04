@@ -111,18 +111,25 @@ def speak(text):
         except FileNotFoundError:
             pass
         import wave, numpy as np, time
-        # Try paplay first — PipeWire handles USB audio correctly on Pi OS Bookworm
+        # Try paplay (PipeWire) with USB sink auto-detected
         try:
-            r = subprocess.run(["paplay", play_file], timeout=60, capture_output=True)
+            sinks = subprocess.run(["pactl","list","short","sinks"],
+                                   capture_output=True, text=True, timeout=3).stdout
+            usb_sink = next((l.split()[1] for l in sinks.splitlines()
+                             if "usb" in l.lower()), None)
+            cmd = ["paplay", f"--device={usb_sink}", play_file] if usb_sink else ["paplay", play_file]
+            r = subprocess.run(cmd, timeout=60, capture_output=True)
+            print(f"[Audio] paplay rc={r.returncode} sink={usb_sink}")
             if r.returncode == 0:
                 return
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            pass
-        # Fall back: sounddevice OutputStream — write() blocks in sync with hardware
+            print(f"[Audio] paplay err: {r.stderr.decode()[:200]}")
+        except (FileNotFoundError, subprocess.TimeoutExpired, StopIteration, Exception) as e:
+            print(f"[Audio] paplay unavailable: {e}")
+        # Fall back: sounddevice OutputStream
         with wave.open(play_file, "rb") as wf:
             audio = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
             rate  = wf.getframerate()
-        # 0.5s lead-in + 1s tail; stereo for 2-channel USB speaker
+        print(f"[Audio] sounddevice device={SPEAKER_DEVICE} rate={rate} samples={len(audio)}")
         audio = np.concatenate([
             np.zeros(int(rate * 0.5), dtype=np.int16),
             audio,
