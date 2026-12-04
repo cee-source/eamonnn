@@ -99,11 +99,11 @@ def speak(text):
             wf.setsampwidth(2)
             wf.setframerate(22050)
             wf.writeframes(raw)
-        # Pitch up to sound younger (skip if sox not installed)
+        # Pitch up and resample to 48000Hz (native USB speaker rate)
         play_file = _TMP_WAV
         try:
             r = subprocess.run(
-                ["sox", _TMP_WAV, _TMP_SOX, "pitch", "350"],
+                ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX, "pitch", "350"],
                 capture_output=True, timeout=30
             )
             if r.returncode == 0:
@@ -111,12 +111,12 @@ def speak(text):
         except FileNotFoundError:
             pass
         import wave
-        # Rewrite WAV with 1s silence appended so aplay plays full speech
-        silence = b'\x00' * (22050 * 2)
-        with wave.open(_TMP_WAV, "rb") as r:
+        # Append 1s silence to the file that will actually be played
+        with wave.open(play_file, "rb") as r:
             params = r.getparams()
             pcm = r.readframes(r.getnframes())
-        with wave.open(_TMP_WAV, "wb") as w:
+        silence = b'\x00' * (params.framerate * params.nchannels * params.sampwidth)
+        with wave.open(play_file, "wb") as w:
             w.setparams(params)
             w.writeframes(pcm + silence)
         subprocess.run(
