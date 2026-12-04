@@ -113,7 +113,7 @@ def speak(text):
         play_file = _TMP_WAV
         try:
             r = subprocess.run(
-                ["sox", _TMP_WAV, "-r", "48000", "-c", "2", _TMP_SOX, "pitch", "350"],
+                ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX, "pitch", "350"],
                 capture_output=True, timeout=30
             )
             if r.returncode == 0:
