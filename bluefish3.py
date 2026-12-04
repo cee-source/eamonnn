@@ -110,12 +110,16 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        import wave
+        import wave, scipy.signal
         with wave.open(play_file, "rb") as wf:
-            sr    = wf.getframerate()
-            pcm   = wf.readframes(wf.getnframes())
+            src_sr = wf.getframerate()
+            pcm    = wf.readframes(wf.getnframes())
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-        sd.play(audio, sr, device=SPEAKER_DEVICE)
+        spk_info = sd.query_devices(SPEAKER_DEVICE, "output")
+        dst_sr   = int(spk_info["default_samplerate"])
+        if src_sr != dst_sr:
+            audio = scipy.signal.resample_poly(audio, dst_sr, src_sr).astype(np.float32)
+        sd.play(audio, dst_sr, device=SPEAKER_DEVICE)
         sd.wait()
     except Exception as e:
         print(f"[TTS error] {e}")
