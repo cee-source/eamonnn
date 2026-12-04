@@ -71,14 +71,25 @@ def speak(text):
     speaking = True
     print(f"Blue Fish: {text}")
     try:
-        proc = subprocess.Popen(
+        piper = subprocess.Popen(
             [PIPER, "--model", VOICE_MODEL, "--output_raw"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
-        raw, _ = proc.communicate(text.encode())
+        raw, _ = piper.communicate(text.encode())
+        # Pitch up to sound younger; pad 0.6s silence at end to stop USB cutoff
+        try:
+            sox = subprocess.run(
+                ["sox", "-t", "raw", "-r", "22050", "-e", "signed-integer", "-b", "16", "-c", "1", "-",
+                 "-t", "raw", "-r", "22050", "-e", "signed-integer", "-b", "16", "-c", "1", "-",
+                 "pitch", "350", "pad", "0", "0.6"],
+                input=raw, capture_output=True, timeout=30
+            )
+            raw = sox.stdout if sox.returncode == 0 else raw + b'\x00' * (22050 * 2)
+        except FileNotFoundError:
+            raw = raw + b'\x00' * (22050 * 2)
         subprocess.run(
             ["aplay", "-D", "plughw:3,0", "-r", "22050", "-f", "S16_LE", "-c", "1"],
-            input=raw, capture_output=True, timeout=30
+            input=raw, capture_output=True, timeout=60
         )
     except Exception as e:
         print(f"[TTS error] {e}")
