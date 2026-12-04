@@ -66,32 +66,35 @@ sessions_lock  = threading.Lock()
 audio_queue    = queue.Queue()
 
 # ── TTS (Piper) ───────────────────────────────────────────────────────────────
+_TMP_WAV  = "/tmp/bf_speak.wav"
+_TMP_SOX  = "/tmp/bf_sox.wav"
+
 def speak(text):
     global speaking
     speaking = True
     print(f"Blue Fish: {text}")
     try:
-        piper = subprocess.Popen(
-            [PIPER, "--model", VOICE_MODEL, "--output_raw"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-        )
-        raw, _ = piper.communicate(text.encode())
-        # Pitch up to sound younger; pad 0.6s silence at end to stop USB cutoff
-        try:
-            sox = subprocess.run(
-                ["sox", "-t", "raw", "-r", "22050", "-e", "signed-integer", "-b", "16", "-c", "1", "-",
-                 "-t", "raw", "-r", "22050", "-e", "signed-integer", "-b", "16", "-c", "1", "-",
-                 "pitch", "350", "pad", "0", "1.5"],
-                input=raw, capture_output=True, timeout=30
-            )
-            raw = sox.stdout if sox.returncode == 0 else raw + b'\x00' * (22050 * 2 * 2)
-        except FileNotFoundError:
-            raw = raw + b'\x00' * (22050 * 2 * 2)
+        # Generate WAV file with Piper
         subprocess.run(
-            ["aplay", "-D", "plughw:3,0", "-r", "22050", "-f", "S16_LE", "-c", "1"],
-            input=raw, capture_output=True, timeout=60
+            [PIPER, "--model", VOICE_MODEL, "--output_file", _TMP_WAV],
+            input=text.encode(), capture_output=True, timeout=30
         )
-        time.sleep(0.5)
+        # Pitch up to sound younger using sox (falls back to original if sox missing)
+        play_file = _TMP_WAV
+        try:
+            r = subprocess.run(
+                ["sox", _TMP_WAV, _TMP_SOX, "pitch", "350"],
+                capture_output=True, timeout=30
+            )
+            if r.returncode == 0:
+                play_file = _TMP_SOX
+        except FileNotFoundError:
+            pass
+        subprocess.run(
+            ["aplay", "-D", "plughw:3,0", play_file],
+            capture_output=True, timeout=60
+        )
+        time.sleep(1.0)
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
