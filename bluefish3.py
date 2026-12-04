@@ -124,7 +124,10 @@ def speak(text):
         duration = len(audio) / rate
         sd.play(stereo, rate, device=SPEAKER_DEVICE)
         time.sleep(duration + 0.2)  # sleep for actual audio length instead of sd.wait()
-        sd.stop()
+        try:
+            sd.stop()
+        except Exception:
+            pass
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
