@@ -135,11 +135,16 @@ def speak(text):
             audio,
             np.zeros(rate, dtype=np.int16),
         ])
+        target_dur = len(audio) / rate   # full duration incl. lead + tail
         stereo = np.column_stack([audio, audio])
+        t0 = time.time()
         with sd.OutputStream(samplerate=rate, channels=2, device=SPEAKER_DEVICE,
                               dtype='int16', latency='high') as stream:
             stream.write(stereo)
-            time.sleep(stream.latency + 0.5)
+            # write() may return before hardware finishes; sleep for the rest
+            remaining = target_dur - (time.time() - t0) + stream.latency + 0.3
+            if remaining > 0:
+                time.sleep(remaining)
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
