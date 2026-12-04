@@ -110,24 +110,29 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        # Play through sounddevice (avoids aplay / PortAudio conflict)
         import wave, numpy as np, time
+        # Try paplay first — PipeWire handles USB audio correctly on Pi OS Bookworm
+        try:
+            r = subprocess.run(["paplay", play_file], timeout=60, capture_output=True)
+            if r.returncode == 0:
+                return
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            pass
+        # Fall back: sounddevice OutputStream — write() blocks in sync with hardware
         with wave.open(play_file, "rb") as wf:
             audio = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
             rate  = wf.getframerate()
-        # 0.3s lead-in so USB speaker wakes before speech; 1s tail so last word isn't clipped
-        lead = np.zeros(int(rate * 0.3), dtype=np.int16)
-        tail = np.zeros(rate, dtype=np.int16)
-        audio = np.concatenate([lead, audio, tail])
-        # Device is stereo — duplicate mono channel
+        # 0.5s lead-in + 1s tail; stereo for 2-channel USB speaker
+        audio = np.concatenate([
+            np.zeros(int(rate * 0.5), dtype=np.int16),
+            audio,
+            np.zeros(rate, dtype=np.int16),
+        ])
         stereo = np.column_stack([audio, audio])
-        duration = len(audio) / rate
-        sd.play(stereo, rate, device=SPEAKER_DEVICE)
-        time.sleep(duration + 0.2)  # sleep for actual audio length instead of sd.wait()
-        try:
-            sd.stop()
-        except Exception:
-            pass
+        with sd.OutputStream(samplerate=rate, channels=2, device=SPEAKER_DEVICE,
+                              dtype='int16', latency='high') as stream:
+            stream.write(stereo)
+            time.sleep(stream.latency + 0.5)
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
