@@ -120,7 +120,18 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        # Play in 400ms chunks — USB speaker firmware resets after ~800ms
+        # Try ffplay first — streams as one continuous session, no USB gaps
+        spk = _find_speaker()
+        card = re.search(r'plughw:(\d+)', spk)
+        alsa_dev = f"hw:CARD={card.group(1)}" if card else "default"
+        r = subprocess.run(
+            ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet',
+             '-acodec', 'pcm_s16le', play_file],
+            capture_output=True, timeout=60
+        )
+        if r.returncode == 0:
+            return
+        # Fall back: chunked aplay (400ms chunks to stay under USB 800ms reset limit)
         import wave
         with wave.open(play_file, 'rb') as wf:
             channels  = wf.getnchannels()
@@ -129,7 +140,6 @@ def speak(text):
             pcm_data  = wf.readframes(wf.getnframes())
         chunk_frames = int(framerate * 0.4)
         chunk_bytes  = chunk_frames * channels * sampwidth
-        spk = _find_speaker()
         for start in range(0, len(pcm_data), chunk_bytes):
             chunk = pcm_data[start:start + chunk_bytes]
             if not chunk:
