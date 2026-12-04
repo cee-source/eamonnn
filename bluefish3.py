@@ -110,19 +110,15 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        import wave
-        # Append 1s silence to the file that will actually be played
-        with wave.open(play_file, "rb") as r:
-            params = r.getparams()
-            pcm = r.readframes(r.getnframes())
-        silence = b'\x00' * (params.framerate * params.nchannels * params.sampwidth)
-        with wave.open(play_file, "wb") as w:
-            w.setparams(params)
-            w.writeframes(pcm + silence)
-        subprocess.run(
-            ["aplay", "-D", "plughw:3,0", "-q", play_file],
-            timeout=60
-        )
+        # Play through sounddevice (avoids aplay / PortAudio conflict)
+        import wave, numpy as np
+        with wave.open(play_file, "rb") as wf:
+            audio = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+            rate  = wf.getframerate()
+        # Pad 1 second of silence so the last word isn't clipped
+        audio = np.concatenate([audio, np.zeros(rate, dtype=np.int16)])
+        sd.play(audio, rate, device=SPEAKER_DEVICE)
+        sd.wait()
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
