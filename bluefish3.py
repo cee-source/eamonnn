@@ -58,6 +58,18 @@ except Exception as e:
     MIC_CH     = 1
     print(f"[Mic] detection failed: {e}")
 
+try:
+    _devs = sd.query_devices()
+    SPEAKER_DEVICE = next(
+        (i for i, d in enumerate(_devs)
+         if "usb" in d["name"].lower() and d["max_output_channels"] > 0),
+        sd.default.device[1]
+    )
+    print(f"[Speaker] {sd.query_devices(SPEAKER_DEVICE)['name']}")
+except Exception as e:
+    SPEAKER_DEVICE = None
+    print(f"[Speaker] detection failed: {e}")
+
 # ── State ─────────────────────────────────────────────────────────────────────
 speaking       = False
 conversation   = []            # grows as chat goes — Blue Fish remembers everything
@@ -98,11 +110,13 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        subprocess.run(
-            ["aplay", "-D", "plughw:3,0", play_file],
-            capture_output=True, timeout=60
-        )
-        time.sleep(1.0)
+        import wave
+        with wave.open(play_file, "rb") as wf:
+            sr    = wf.getframerate()
+            pcm   = wf.readframes(wf.getnframes())
+        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        sd.play(audio, sr, device=SPEAKER_DEVICE)
+        sd.wait()
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
