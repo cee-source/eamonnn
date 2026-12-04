@@ -77,7 +77,7 @@ def speak(text):
         )
         raw, _ = proc.communicate(text.encode())
         subprocess.run(
-            ["aplay", "-r", "22050", "-f", "S16_LE", "-c", "1"],
+            ["aplay", "-D", "plughw:3,0", "-r", "22050", "-f", "S16_LE", "-c", "1"],
             input=raw, capture_output=True, timeout=30
         )
     except Exception as e:
