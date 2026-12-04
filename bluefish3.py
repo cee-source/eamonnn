@@ -117,7 +117,9 @@ def speak(text):
             rate  = wf.getframerate()
         # Pad 1 second of silence so the last word isn't clipped
         audio = np.concatenate([audio, np.zeros(rate, dtype=np.int16)])
-        sd.play(audio, rate, device=SPEAKER_DEVICE)
+        # Device is stereo — duplicate mono channel
+        stereo = np.column_stack([audio, audio])
+        sd.play(stereo, rate, device=SPEAKER_DEVICE)
         sd.wait()
     except Exception as e:
         print(f"[TTS error] {e}")
