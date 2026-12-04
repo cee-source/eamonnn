@@ -81,16 +81,17 @@ def speak(text):
             sox = subprocess.run(
                 ["sox", "-t", "raw", "-r", "22050", "-e", "signed-integer", "-b", "16", "-c", "1", "-",
                  "-t", "raw", "-r", "22050", "-e", "signed-integer", "-b", "16", "-c", "1", "-",
-                 "pitch", "350", "pad", "0", "0.6"],
+                 "pitch", "350", "pad", "0", "1.5"],
                 input=raw, capture_output=True, timeout=30
             )
-            raw = sox.stdout if sox.returncode == 0 else raw + b'\x00' * (22050 * 2)
+            raw = sox.stdout if sox.returncode == 0 else raw + b'\x00' * (22050 * 2 * 2)
         except FileNotFoundError:
-            raw = raw + b'\x00' * (22050 * 2)
+            raw = raw + b'\x00' * (22050 * 2 * 2)
         subprocess.run(
             ["aplay", "-D", "plughw:3,0", "-r", "22050", "-f", "S16_LE", "-c", "1"],
             input=raw, capture_output=True, timeout=60
         )
+        time.sleep(0.5)
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
