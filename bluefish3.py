@@ -111,16 +111,20 @@ def speak(text):
         except FileNotFoundError:
             pass
         # Play through sounddevice (avoids aplay / PortAudio conflict)
-        import wave, numpy as np
+        import wave, numpy as np, time
         with wave.open(play_file, "rb") as wf:
             audio = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
             rate  = wf.getframerate()
-        # Pad 1 second of silence so the last word isn't clipped
-        audio = np.concatenate([audio, np.zeros(rate, dtype=np.int16)])
+        # 0.3s lead-in so USB speaker wakes before speech; 1s tail so last word isn't clipped
+        lead = np.zeros(int(rate * 0.3), dtype=np.int16)
+        tail = np.zeros(rate, dtype=np.int16)
+        audio = np.concatenate([lead, audio, tail])
         # Device is stereo — duplicate mono channel
         stereo = np.column_stack([audio, audio])
+        duration = len(audio) / rate
         sd.play(stereo, rate, device=SPEAKER_DEVICE)
-        sd.wait()
+        time.sleep(duration + 0.2)  # sleep for actual audio length instead of sd.wait()
+        sd.stop()
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
