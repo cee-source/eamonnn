@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Blue Fish v3.0 — Stage 1: Brain"""
 
-import os, sys, json, time, threading, subprocess, queue, secrets, re
+import os, sys, json, time, threading, subprocess, queue, secrets, re, wave, glob
 sys.stdout.reconfigure(line_buffering=True)
 
 import numpy as np
@@ -93,23 +93,33 @@ def _find_speaker():
         pass
     return f"plughw:{SPK_CARD},0"
 
+def _disable_usb_autosuspend():
+    """Write 'on' to all USB power/control files — prevents firmware self-reset."""
+    for ctrl in glob.glob('/sys/bus/usb/devices/*/power/control'):
+        try:
+            with open(ctrl, 'w') as f:
+                f.write('on')
+        except Exception:
+            pass
+
+_disable_usb_autosuspend()
+
 def speak(text):
     global speaking
     speaking = True
     print(f"Blue Fish: {text}")
     try:
+        # Generate speech
         proc = subprocess.Popen(
             [PIPER, "--model", VOICE_MODEL, "--output_raw"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
         raw, _ = proc.communicate(text.encode())
-        import wave, time
         with wave.open(_TMP_WAV, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(22050)
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(22050)
             wf.writeframes(raw)
-        # Resample to 48000Hz stereo + pitch up for young voice
+
+        # Pitch-shift with sox (350 cents up = young-boy voice)
         play_file = _TMP_WAV
         try:
             r = subprocess.run(
@@ -120,42 +130,45 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        # Try ffplay first — streams as one continuous session, no USB gaps
-        spk = _find_speaker()
-        card = re.search(r'plughw:(\d+)', spk)
-        alsa_dev = f"hw:CARD={card.group(1)}" if card else "default"
-        r = subprocess.run(
-            ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet',
-             '-acodec', 'pcm_s16le', play_file],
-            capture_output=True, timeout=60
-        )
-        if r.returncode == 0:
-            return
-        # Fall back: chunked aplay (400ms chunks to stay under USB 800ms reset limit)
-        import wave
+
+        # Read all PCM frames
         with wave.open(play_file, 'rb') as wf:
             channels  = wf.getnchannels()
             sampwidth = wf.getsampwidth()
             framerate = wf.getframerate()
             pcm_data  = wf.readframes(wf.getnframes())
-        chunk_frames = int(framerate * 0.4)
-        chunk_bytes  = chunk_frames * channels * sampwidth
-        for start in range(0, len(pcm_data), chunk_bytes):
-            chunk = pcm_data[start:start + chunk_bytes]
-            if not chunk:
+
+        # ONE persistent aplay pipe — USB device stays open, no reinit gaps between chunks.
+        # 300ms speech + 25ms silence repeated keeps each burst well under the 800ms USB limit
+        # and the silence gap may reset the device's internal timer.
+        CHUNK_S = 0.30
+        GAP_S   = 0.025
+        chunk_bytes = int(framerate * CHUNK_S) * channels * sampwidth
+        gap_silence = b'\x00' * (int(framerate * GAP_S) * channels * sampwidth)
+
+        offset = 0
+        while offset < len(pcm_data):
+            spk = _find_speaker()
+            aplay_proc = subprocess.Popen(
+                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(framerate), '-c', str(channels)],
+                stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+            try:
+                while offset < len(pcm_data):
+                    end   = min(offset + chunk_bytes, len(pcm_data))
+                    chunk = pcm_data[offset:end]
+                    offset = end
+                    aplay_proc.stdin.write(chunk)
+                    if offset < len(pcm_data):
+                        aplay_proc.stdin.write(gap_silence)
+                    aplay_proc.stdin.flush()
+                aplay_proc.stdin.close()
+                aplay_proc.wait(timeout=30)
                 break
-            with wave.open('/tmp/bf_chunk.wav', 'wb') as wf:
-                wf.setnchannels(channels)
-                wf.setsampwidth(sampwidth)
-                wf.setframerate(framerate)
-                wf.writeframes(chunk)
-            r = subprocess.run(['aplay', '-D', spk, '/tmp/bf_chunk.wav'],
-                               capture_output=True, timeout=5)
-            if r.returncode != 0:
-                time.sleep(0.3)
-                spk = _find_speaker()
-                subprocess.run(['aplay', '-D', spk, '/tmp/bf_chunk.wav'],
-                               capture_output=True, timeout=5)
+            except BrokenPipeError:
+                # USB device disconnected mid-stream — wait for re-enumeration then resume
+                aplay_proc.kill()
+                time.sleep(1.0)
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
