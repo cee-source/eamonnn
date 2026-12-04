@@ -103,7 +103,7 @@ def speak(text):
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
         raw, _ = proc.communicate(text.encode())
-        import wave
+        import wave, time
         with wave.open(_TMP_WAV, "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
@@ -120,10 +120,32 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
+        # Play in 400ms chunks — USB speaker firmware resets after ~800ms
+        import wave
+        with wave.open(play_file, 'rb') as wf:
+            channels  = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            pcm_data  = wf.readframes(wf.getnframes())
+        chunk_frames = int(framerate * 0.4)
+        chunk_bytes  = chunk_frames * channels * sampwidth
         spk = _find_speaker()
-        r = subprocess.run(["aplay", "-D", spk, play_file], capture_output=True, timeout=60)
-        if r.returncode != 0:
-            print(f"[Audio] aplay {spk} rc={r.returncode}: {r.stderr.decode()[:100]}")
+        for start in range(0, len(pcm_data), chunk_bytes):
+            chunk = pcm_data[start:start + chunk_bytes]
+            if not chunk:
+                break
+            with wave.open('/tmp/bf_chunk.wav', 'wb') as wf:
+                wf.setnchannels(channels)
+                wf.setsampwidth(sampwidth)
+                wf.setframerate(framerate)
+                wf.writeframes(chunk)
+            r = subprocess.run(['aplay', '-D', spk, '/tmp/bf_chunk.wav'],
+                               capture_output=True, timeout=5)
+            if r.returncode != 0:
+                time.sleep(0.3)
+                spk = _find_speaker()
+                subprocess.run(['aplay', '-D', spk, '/tmp/bf_chunk.wav'],
+                               capture_output=True, timeout=5)
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
