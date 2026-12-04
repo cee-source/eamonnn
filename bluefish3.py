@@ -110,18 +110,19 @@ def speak(text):
                 play_file = _TMP_SOX
         except FileNotFoundError:
             pass
-        import wave, scipy.signal
-        with wave.open(play_file, "rb") as wf:
-            src_sr = wf.getframerate()
-            pcm    = wf.readframes(wf.getnframes())
-        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-        spk_info = sd.query_devices(SPEAKER_DEVICE, "output")
-        dst_sr   = int(spk_info["default_samplerate"])
-        if src_sr != dst_sr:
-            audio = scipy.signal.resample_poly(audio, dst_sr, src_sr).astype(np.float32)
-        silence = np.zeros(dst_sr, dtype=np.float32)  # 1s trailing silence
-        sd.play(np.concatenate([audio, silence]), dst_sr, device=SPEAKER_DEVICE)
-        sd.wait()
+        import wave
+        # Rewrite WAV with 1s silence appended so aplay plays full speech
+        silence = b'\x00' * (22050 * 2)
+        with wave.open(_TMP_WAV, "rb") as r:
+            params = r.getparams()
+            pcm = r.readframes(r.getnframes())
+        with wave.open(_TMP_WAV, "wb") as w:
+            w.setparams(params)
+            w.writeframes(pcm + silence)
+        subprocess.run(
+            ["aplay", "-D", "plughw:3,0", "-q", play_file],
+            timeout=60
+        )
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
