@@ -28,6 +28,9 @@ WEB_PORT     = 8080
 # ── Gemini (primary AI) — get free key at aistudio.google.com ────────────────
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_KEY_HERE")
 GEMINI_MODEL   = "gemini-1.5-flash"
+
+# ── Groq STT — free key at console.groq.com (whisper-large-v3-turbo, ~200 ms) ─
+GROQ_STT_KEY   = os.environ.get("GROQ_STT_KEY", "YOUR_GROQ_STT_KEY")
 BYPASS_CODE    = "omega seven"      # say this + "intel" / "profile" / "report" to access profiles
 RANK_NAMES     = {1: "Commander", 2: "Officer", 3: "Civilian"}  # 1 = highest
 
@@ -96,6 +99,17 @@ def _load_profiles():
         if os.path.exists(PROFILES_FILE):
             with open(PROFILES_FILE) as f:
                 _profiles = json.load(f)
+            # Fingerprints from a different samplerate are incompatible — clear them
+            # so the person is re-heard and a fresh fingerprint is built.
+            cleared = 0
+            for p in _profiles.values():
+                if p.get('fingerprint') and p.get('fp_samplerate', 0) != SAMPLERATE:
+                    p['fingerprint'] = None
+                    p.pop('fp_samplerate', None)
+                    cleared += 1
+            if cleared:
+                print(f"[Profiles] Cleared {cleared} stale fingerprint(s) — voices will re-register")
+                _save_profiles()
             print(f"[Profiles] {len(_profiles)} profile(s) loaded")
     except Exception as e:
         print(f"[Profiles] Load error: {e}"); _profiles = {}
@@ -170,14 +184,15 @@ def identify_speaker(audio_np):
     n   = len(_profiles) + 1
     sid = f"person_{n:03d}"
     _profiles[sid] = {
-        'name':         f"Person {n}",
-        'fingerprint':  fp,
-        'intelligence': 50,
-        'rank':         3,
-        'facts':        [],
-        'interactions': 0,
-        'first_seen':   time.strftime('%Y-%m-%d %H:%M'),
-        'last_seen':    time.strftime('%Y-%m-%d %H:%M'),
+        'name':          f"Person {n}",
+        'fingerprint':   fp,
+        'fp_samplerate': SAMPLERATE,
+        'intelligence':  50,
+        'rank':          3,
+        'facts':         [],
+        'interactions':  0,
+        'first_seen':    time.strftime('%Y-%m-%d %H:%M'),
+        'last_seen':     time.strftime('%Y-%m-%d %H:%M'),
     }
     _save_profiles()
     print(f"[Profiles] New speaker registered: {sid}")
@@ -549,16 +564,65 @@ def ask_ollama(user_text):
 # ── Whisper STT ───────────────────────────────────────────────────────────────
 print("[Whisper] Loading...")
 if _USE_FASTER_WHISPER:
-    whisper_model = _WhisperModel("tiny", device="cpu", compute_type="int8")
-    print("[Whisper] Ready (faster-whisper)")
+    whisper_model = _WhisperModel("tiny.en", device="cpu", compute_type="int8")
+    print("[Whisper] Ready (faster-whisper tiny.en — local fallback)")
 else:
-    whisper_model = whisper.load_model("tiny")
-    print("[Whisper] Ready (openai-whisper) — install faster-whisper for 4x speed")
+    whisper_model = whisper.load_model("tiny.en")
+    print("[Whisper] Ready (openai-whisper tiny.en)")
+
+_groq_ok = GROQ_STT_KEY and GROQ_STT_KEY != "YOUR_GROQ_STT_KEY"
+if _groq_ok:
+    print("[STT] Groq whisper-large-v3-turbo active (cloud, ~200 ms, high accuracy)")
+else:
+    print("[STT] No Groq key — using local tiny.en. Get a free key at console.groq.com")
+
+def _transcribe_groq(audio_np):
+    """Send audio to Groq whisper-large-v3-turbo. Returns text or None on failure."""
+    import http.client, io
+    try:
+        buf = io.BytesIO()
+        with wave.open(buf, 'wb') as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(SAMPLERATE)
+            wf.writeframes(audio_np.tobytes())
+        wav_bytes = buf.getvalue()
+        bnd = b'BFbnd'
+        body = (
+            b'--' + bnd + b'\r\n'
+            b'Content-Disposition: form-data; name="file"; filename="a.wav"\r\n'
+            b'Content-Type: audio/wav\r\n\r\n'
+            + wav_bytes +
+            b'\r\n--' + bnd + b'\r\n'
+            b'Content-Disposition: form-data; name="model"\r\n\r\nwhisper-large-v3-turbo\r\n'
+            b'--' + bnd + b'\r\n'
+            b'Content-Disposition: form-data; name="language"\r\n\r\nen\r\n'
+            b'--' + bnd + b'--\r\n'
+        )
+        conn = http.client.HTTPSConnection('api.groq.com', timeout=8)
+        conn.request('POST', '/openai/v1/audio/transcriptions', body=body, headers={
+            'Authorization': f'Bearer {GROQ_STT_KEY}',
+            'Content-Type':  f'multipart/form-data; boundary=BFbnd',
+        })
+        resp = conn.getresponse()
+        data = resp.read()
+        if resp.status == 200:
+            return json.loads(data).get('text', '').strip()
+        print(f"[Groq STT] HTTP {resp.status}: {data[:120]}")
+        return None
+    except Exception as e:
+        print(f"[Groq STT] {e}")
+        return None
 
 def transcribe(audio_np):
+    if _groq_ok:
+        result = _transcribe_groq(audio_np)
+        if result is not None:
+            return result
     audio_f32 = audio_np.astype(np.float32) / 32768.0
     if _USE_FASTER_WHISPER:
-        segs, _ = whisper_model.transcribe(audio_f32, language="en", beam_size=1, vad_filter=True)
+        segs, _ = whisper_model.transcribe(
+            audio_f32, language="en", beam_size=1,
+            vad_filter=True, temperature=0,
+            condition_on_previous_text=False)
         return " ".join(s.text for s in segs).strip()
     return whisper_model.transcribe(audio_f32, fp16=False, language="en")["text"].strip()
 
