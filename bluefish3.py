@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 # ── Config ────────────────────────────────────────────────────────────────────
 HOME         = os.path.expanduser("~")
 PIPER        = f"{HOME}/.local/bin/piper"
-VOICE_MODEL  = f"{HOME}/piper_voices/en_US-ryan-high.onnx"
+VOICE_MODEL  = f"{HOME}/piper_voices/en_GB-alan-medium.onnx"
 OLLAMA_MODEL = "bluefish"
 OWNER_EMAIL  = "ehmcdermott77@gmail.com"
 OWNER_PASS   = "7807809"
@@ -133,7 +133,9 @@ def speak(text):
         try:
             r = subprocess.run(
                 ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX,
-                 "vol", "0.3", "pitch", "-60", "reverb", "18"],
+                 "vol", "0.3",           # safe level for USB amp
+                 "equalizer", "3000", "1.5q", "3",  # +3dB at 3kHz — JARVIS crispness
+                 "reverb", "8"],         # barely-there room quality
                 capture_output=True, timeout=30
             )
             if r.returncode == 0:
