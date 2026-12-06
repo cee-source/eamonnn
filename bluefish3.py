@@ -43,7 +43,7 @@ SYSTEM_PROMPT = (
 # ── Audio config ──────────────────────────────────────────────────────────────
 CHUNK             = 1024
 SILENCE_THRESHOLD = 100
-MAX_SILENCE       = 1.5
+MAX_SILENCE       = 0.5   # seconds of quiet before processing starts
 
 def _detect_audio_devices():
     mic_card = spk_card = None
@@ -71,7 +71,7 @@ _mic_card, _spk_card = _detect_audio_devices()
 MIC_DEVICE  = _mic_card
 SPK_CARD    = _spk_card if _spk_card is not None else 3
 MIC_ALSA    = f"plughw:{_mic_card},0" if _mic_card is not None else "plughw:2,0"
-SAMPLERATE  = 44100
+SAMPLERATE  = 16000   # 16 kHz = Whisper's native rate; no resampling needed
 MIC_CH      = 1
 print(f"[Mic]     ALSA {MIC_ALSA}")
 print(f"[Speaker] ALSA plughw:{SPK_CARD},0")
@@ -557,9 +557,6 @@ else:
 
 def transcribe(audio_np):
     audio_f32 = audio_np.astype(np.float32) / 32768.0
-    if SAMPLERATE != 16000:
-        step = max(1, SAMPLERATE // 16000)
-        audio_f32 = audio_f32[::step]
     if _USE_FASTER_WHISPER:
         segs, _ = whisper_model.transcribe(audio_f32, language="en", beam_size=1, vad_filter=True)
         return " ".join(s.text for s in segs).strip()
