@@ -233,9 +233,11 @@ def intel_report(speaker_id=None):
 def _check_intel_command(text):
     """Return intel report string if bypass code + trigger word detected, else None."""
     tl = text.lower()
-    if BYPASS_CODE.lower() not in tl:
+    # Accept "omega seven", "omega 7", or whatever BYPASS_CODE is set to
+    aliases = [BYPASS_CODE.lower(), 'omega 7', 'omega seven']
+    if not any(a in tl for a in aliases):
         return None
-    if not any(w in tl for w in ['profile', 'intel', 'report', 'scan', 'status', 'who']):
+    if not any(w in tl for w in ['profile', 'intel', 'report', 'scan', 'status', 'who', 'open', 'show']):
         return None
     # Check if a specific person's name was mentioned
     for sid, p in _profiles.items():
