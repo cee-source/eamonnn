@@ -564,8 +564,8 @@ def ask_ollama(user_text):
 # ── Whisper STT ───────────────────────────────────────────────────────────────
 print("[Whisper] Loading...")
 if _USE_FASTER_WHISPER:
-    whisper_model = _WhisperModel("base.en", device="cpu", compute_type="int8")
-    print("[Whisper] Ready (faster-whisper base.en)")
+    whisper_model = _WhisperModel("tiny.en", device="cpu", compute_type="int8")
+    print("[Whisper] Ready (faster-whisper tiny.en)")
 else:
     whisper_model = whisper.load_model("tiny.en")
     print("[Whisper] Ready (openai-whisper tiny.en)")
@@ -574,7 +574,7 @@ _groq_ok = GROQ_STT_KEY and GROQ_STT_KEY != "YOUR_GROQ_STT_KEY"
 if _groq_ok:
     print("[STT] Groq whisper-large-v3-turbo active (cloud, ~200 ms, high accuracy)")
 else:
-    print("[STT] Using local base.en (accurate English-only model)")
+    print("[STT] Using local tiny.en with word hints for accuracy")
 
 def _transcribe_groq(audio_np):
     """Send audio to Groq whisper-large-v3-turbo. Returns text or None on failure."""
@@ -622,8 +622,14 @@ def transcribe(audio_np):
         segs, _ = whisper_model.transcribe(
             audio_f32, language="en", beam_size=1,
             vad_filter=True, temperature=0,
-            condition_on_previous_text=False)
-        return " ".join(s.text for s in segs).strip()
+            condition_on_previous_text=False,
+            initial_prompt="Blue Fish, omega seven, Commander, Officer, Civilian.")
+        raw = " ".join(s.text for s in segs).strip()
+        _fixes = {"glufish":"Blue Fish","blu fish":"Blue Fish","bluefish":"Blue Fish",
+                  "omega 7":"omega seven","amega":"omega","omegaseven":"omega seven"}
+        for bad, good in _fixes.items():
+            raw = re.sub(re.escape(bad), good, raw, flags=re.IGNORECASE)
+        return raw
     return whisper_model.transcribe(audio_f32, fp16=False, language="en")["text"].strip()
 
 # ── Microphone loop ───────────────────────────────────────────────────────────
