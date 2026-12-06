@@ -100,13 +100,35 @@ def _save_profiles():
         print(f"[Profiles] Save error: {e}")
 
 def _make_fingerprint(audio_np):
-    """40-value MFCC fingerprint. Returns None on failure."""
+    """40-value mel-spectral fingerprint using numpy only. Returns None on failure."""
     try:
-        import librosa
         y    = audio_np.astype(np.float32) / 32768.0
-        y16  = librosa.resample(y, orig_sr=SAMPLERATE, target_sr=16000)
-        mfcc = librosa.feature.mfcc(y=y16, sr=16000, n_mfcc=20)
-        return np.concatenate([mfcc.mean(axis=1), mfcc.std(axis=1)]).tolist()
+        step = max(1, SAMPLERATE // 16000)
+        y16  = y[::step]
+        sr16 = SAMPLERATE // step
+        if len(y16) < 400:
+            return None
+        frame_len, hop = 400, 160
+        window = np.hanning(frame_len)
+        frames = np.array([y16[i:i+frame_len] * window
+                           for i in range(0, len(y16) - frame_len, hop)])
+        if len(frames) == 0:
+            return None
+        specs = np.abs(np.fft.rfft(frames, n=512)) ** 2
+        n_mels, n_fft = 20, 512
+        fmax = min(8000, sr16 // 2)
+        def _hz2mel(h): return 2595 * np.log10(1 + h / 700)
+        def _mel2hz(m): return 700 * (10 ** (m / 2595) - 1)
+        mel_pts = np.linspace(_hz2mel(80), _hz2mel(fmax), n_mels + 2)
+        hz_pts  = _mel2hz(mel_pts)
+        bins    = np.clip(np.floor(hz_pts * (n_fft + 1) / sr16).astype(int), 0, n_fft // 2)
+        fb = np.zeros((n_mels, n_fft // 2 + 1))
+        for m in range(n_mels):
+            lo, mid, hi = bins[m], bins[m+1], bins[m+2]
+            if mid > lo: fb[m, lo:mid] = np.linspace(0, 1, mid - lo, endpoint=False)
+            if hi > mid: fb[m, mid:hi] = np.linspace(1, 0, hi - mid, endpoint=False)
+        mel_e = np.log(specs @ fb.T + 1e-9)
+        return np.concatenate([mel_e.mean(axis=0), mel_e.std(axis=0)]).tolist()
     except Exception as e:
         print(f"[Profiles] Fingerprint error: {e}")
         return None
