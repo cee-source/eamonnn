@@ -29,6 +29,7 @@ WEB_PORT     = 8080
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_KEY_HERE")
 GEMINI_MODEL   = "gemini-1.5-flash"
 BYPASS_CODE    = "omega seven"      # say this + "intel" / "profile" / "report" to access profiles
+RANK_NAMES     = {1: "Commander", 2: "Officer", 3: "Civilian"}  # 1 = highest
 
 SYSTEM_PROMPT = (
     "You are Blue Fish — a real physical AI robot built by Eamonn (pronounced 'A-mun'), age 11. "
@@ -170,6 +171,7 @@ def identify_speaker(audio_np):
         'name':         f"Person {n}",
         'fingerprint':  fp,
         'intelligence': 50,
+        'rank':         3,
         'facts':        [],
         'interactions': 0,
         'first_seen':   time.strftime('%Y-%m-%d %H:%M'),
@@ -598,17 +600,23 @@ def listen_loop():
                                     speak(f"Profile created. I'll remember you as {clean}.")
                                     return
 
-                            name = _profiles.get(speaker_id, {}).get('name', 'You')
-                            print(f"{name}: {text}")
+                            prof      = _profiles.get(speaker_id, {})
+                            name      = prof.get('name', 'You')
+                            rank      = prof.get('rank', 3)
+                            rank_tag  = RANK_NAMES.get(rank, 'Civilian')
+                            print(f"[{rank_tag}] {name}: {text}")
 
-                            # Bypass code intel report
-                            intel = _check_intel_command(text)
+                            # Bypass code — Officers and Commanders only
+                            intel = _check_intel_command(text) if rank <= 2 else None
                             if intel:
                                 speak(intel)
                                 return
 
                             reply = route_query(text)
-                            speak(reply)
+                            if rank == 1:
+                                speak(f"Commander. {reply}")
+                            else:
+                                speak(reply)
 
                             # Greet new speaker and ask for their name
                             if is_new and speaker_id != "unknown":
@@ -735,10 +743,13 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             sid   = params.get("id",    [""])[0]
             field = params.get("field", [""])[0]
             value = params.get("value", [""])[0]
-            if sid in _profiles and field in ("name", "intelligence"):
+            if sid in _profiles and field in ("name", "intelligence", "rank"):
                 if field == "intelligence":
                     try:    value = max(1, min(100, int(value)))
                     except: value = 50
+                elif field == "rank":
+                    try:    value = max(1, min(3, int(value)))
+                    except: value = 3
                 _profiles[sid][field] = value
                 _save_profiles()
                 self._send_json({"ok": True})
@@ -781,9 +792,12 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             sid = f"person_{n:03d}"
             while sid in _profiles:
                 n += 1; sid = f"person_{n:03d}"
+            manual_rank = params.get("rank", ["3"])[0]
+            try:    manual_rank = max(1, min(3, int(manual_rank)))
+            except: manual_rank = 3
             _profiles[sid] = {
                 "name": name, "fingerprint": None,
-                "intelligence": intel, "facts": [],
+                "intelligence": intel, "rank": manual_rank, "facts": [],
                 "interactions": 0,
                 "first_seen": time.strftime('%Y-%m-%d %H:%M'),
                 "last_seen":  time.strftime('%Y-%m-%d %H:%M'),
@@ -841,6 +855,11 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
 .del-btn{background:none;border:none;color:#484f58;font-size:15px;cursor:pointer;
   padding:2px 6px;border-radius:4px;}
 .del-btn:hover{color:#f85149;background:#2d1515;}
+.rank-sel{background:#21262d;border:1px solid #30363d;border-radius:5px;
+  font-family:monospace;font-size:11px;padding:3px 6px;cursor:pointer;outline:none;color:#484f58;}
+.rank-sel.r1{border-color:#d29922;color:#d29922;background:#1c1500;}
+.rank-sel.r2{border-color:#38bdf8;color:#38bdf8;background:#001525;}
+.rank-sel.r3{border-color:#30363d;color:#484f58;}
 .card-body{padding:12px 14px;display:flex;flex-direction:column;gap:9px;}
 /* IQ */
 .iq-row{display:flex;align-items:center;gap:8px;}
@@ -919,6 +938,12 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
     <input id="mn" placeholder="e.g. Eamonn">
     <div class="mlbl">INTELLIGENCE (1–100)</div>
     <input id="mi" type="number" min="1" max="100" value="50">
+    <div class="mlbl">RANK</div>
+    <select id="mr" style="width:100%;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px 11px;font-family:monospace;font-size:13px;outline:none;">
+      <option value="3">● Civilian</option>
+      <option value="2">◆ Officer</option>
+      <option value="1">★ Commander</option>
+    </select>
     <div class="mbtns">
       <button class="bno" id="mcx">Cancel</button>
       <button class="bok" id="mok">Create</button>
@@ -963,8 +988,9 @@ function renderProfiles(ps) {
   el.innerHTML = '';
   ids.forEach(function(sid) {
     var p = ps[sid];
-    var iq = parseInt(p.intelligence) || 50;
-    var col = iqColor(iq);
+    var iq   = parseInt(p.intelligence) || 50;
+    var col  = iqColor(iq);
+    var rnk  = parseInt(p.rank) || 3;
     var facts = p.facts || [];
 
     var factsHtml = '';
@@ -984,6 +1010,11 @@ function renderProfiles(ps) {
     card.innerHTML =
       '<div class="card-head">'
       + '<span class="card-name" data-sid="' + esc(sid) + '">' + esc(p.name || sid) + '</span>'
+      + '<select class="rank-sel r' + rnk + '" data-sid="' + esc(sid) + '">'
+      + '<option value="1"' + (rnk===1?' selected':'') + '>★ Commander</option>'
+      + '<option value="2"' + (rnk===2?' selected':'') + '>◆ Officer</option>'
+      + '<option value="3"' + (rnk===3?' selected':'') + '>● Civilian</option>'
+      + '</select>'
       + '<span class="card-sid">' + esc(sid) + '</span>'
       + '<button class="del-btn" data-sid="' + esc(sid) + '" title="Delete">🗑</button>'
       + '</div>'
@@ -1035,6 +1066,13 @@ document.getElementById('plist').addEventListener('keydown', function(e) {
   if (e.key === 'Enter' && e.target.classList.contains('fa-inp')) {
     e.preventDefault();
     submitFact(e.target.dataset.sid, e.target);
+  }
+});
+document.getElementById('plist').addEventListener('change', function(e) {
+  if (e.target.classList.contains('rank-sel')) {
+    var val = e.target.value;
+    e.target.className = 'rank-sel r' + val;
+    post('/profile/update', {id: e.target.dataset.sid, field: 'rank', value: val}, function(){});
   }
 });
 function submitFact(sid, inp) {
@@ -1094,7 +1132,8 @@ function createProfile() {
   var name  = document.getElementById('mn').value.trim();
   var intel = Math.max(1, Math.min(100, parseInt(document.getElementById('mi').value) || 50));
   if (!name) return;
-  post('/profile/add', {name: name, intel: intel}, function(r) {
+  var rank  = parseInt(document.getElementById('mr').value) || 3;
+  post('/profile/add', {name: name, intel: intel, rank: rank}, function(r) {
     if (r.ok) {
       closeModal();
       document.getElementById('mn').value = '';
