@@ -775,8 +775,9 @@ class ChatHandler(BaseHTTPRequestHandler):
     def _send_html(self, html, status=200):
         body = html.encode()
         self.send_response(status)
-        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -1147,7 +1148,9 @@ function ago(str) {
 function post(url, data, cb) {
   var body = Object.keys(data).map(function(k){ return k+'='+encodeURIComponent(data[k]); }).join('&');
   fetch(url, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:body})
-    .then(function(r){ return r.json(); }).then(cb || function(){}).catch(console.error);
+    .then(function(r){ return r.json(); })
+    .then(cb || function(){})
+    .catch(function(e) { console.error(url, e); if (cb) cb({ok: false, error: String(e)}); });
 }
 
 function renderProfiles(ps) {
@@ -1312,15 +1315,21 @@ function closeModal() { document.getElementById('modal').classList.remove('show'
 function createProfile() {
   var name  = document.getElementById('mn').value.trim();
   var intel = Math.max(1, Math.min(100, parseInt(document.getElementById('mi').value) || 50));
-  if (!name) return;
+  if (!name) { alert('Please enter a name first.'); return; }
   var rank  = parseInt(document.getElementById('mr').value) || 3;
+  document.getElementById('mok').disabled = true;
+  document.getElementById('mok').textContent = 'Creating...';
   post('/profile/add', {name: name, intel: intel, rank: rank}, function(r) {
-    if (r.ok) {
+    document.getElementById('mok').disabled = false;
+    document.getElementById('mok').textContent = 'Create';
+    if (r && r.ok) {
       closeModal();
       document.getElementById('mn').value = '';
       document.getElementById('mi').value = 50;
       loadProfiles();
-      showEnrollBanner();
+      try { showEnrollBanner(); } catch(e) { console.error('Banner error:', e); }
+    } else {
+      alert('Could not create profile: ' + (r && r.error ? r.error : 'server did not respond'));
     }
   });
 }
