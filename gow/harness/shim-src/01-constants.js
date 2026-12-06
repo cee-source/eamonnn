@@ -1,78 +1,365 @@
-/* ================================================================== constants (r128 constants.js) */
-var CONSTANTS = {
-  REVISION: REVISION,
-  MOUSE: { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 },
-  TOUCH: { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 },
-  CullFaceNone: 0, CullFaceBack: 1, CullFaceFront: 2, CullFaceFrontBack: 3,
-  BasicShadowMap: 0, PCFShadowMap: 1, PCFSoftShadowMap: 2, VSMShadowMap: 3,
-  FrontSide: 0, BackSide: 1, DoubleSide: 2, FlatShading: 1, SmoothShading: 2,
-  NoBlending: 0, NormalBlending: 1, AdditiveBlending: 2, SubtractiveBlending: 3, MultiplyBlending: 4, CustomBlending: 5,
-  AddEquation: 100, SubtractEquation: 101, ReverseSubtractEquation: 102, MinEquation: 103, MaxEquation: 104,
-  ZeroFactor: 200, OneFactor: 201, SrcColorFactor: 202, OneMinusSrcColorFactor: 203, SrcAlphaFactor: 204,
-  OneMinusSrcAlphaFactor: 205, DstAlphaFactor: 206, OneMinusDstAlphaFactor: 207, DstColorFactor: 208,
-  OneMinusDstColorFactor: 209, SrcAlphaSaturateFactor: 210,
-  NeverDepth: 0, AlwaysDepth: 1, LessDepth: 2, LessEqualDepth: 3, EqualDepth: 4, GreaterEqualDepth: 5, GreaterDepth: 6, NotEqualDepth: 7,
-  MultiplyOperation: 0, MixOperation: 1, AddOperation: 2,
-  NoToneMapping: 0, LinearToneMapping: 1, ReinhardToneMapping: 2, CineonToneMapping: 3, ACESFilmicToneMapping: 4, CustomToneMapping: 5,
-  UVMapping: 300, CubeReflectionMapping: 301, CubeRefractionMapping: 302, EquirectangularReflectionMapping: 303,
-  EquirectangularRefractionMapping: 304, CubeUVReflectionMapping: 306, CubeUVRefractionMapping: 307,
-  RepeatWrapping: 1000, ClampToEdgeWrapping: 1001, MirroredRepeatWrapping: 1002,
-  NearestFilter: 1003, NearestMipmapNearestFilter: 1004, NearestMipMapNearestFilter: 1004,
-  NearestMipmapLinearFilter: 1005, NearestMipMapLinearFilter: 1005, LinearFilter: 1006,
-  LinearMipmapNearestFilter: 1007, LinearMipMapNearestFilter: 1007, LinearMipmapLinearFilter: 1008, LinearMipMapLinearFilter: 1008,
-  UnsignedByteType: 1009, ByteType: 1010, ShortType: 1011, UnsignedShortType: 1012, IntType: 1013, UnsignedIntType: 1014,
-  FloatType: 1015, HalfFloatType: 1016, UnsignedShort4444Type: 1017, UnsignedShort5551Type: 1018, UnsignedShort565Type: 1019,
-  UnsignedInt248Type: 1020,
-  AlphaFormat: 1021, RGBFormat: 1022, RGBAFormat: 1023, LuminanceFormat: 1024, LuminanceAlphaFormat: 1025, RGBEFormat: 1023,
-  DepthFormat: 1026, DepthStencilFormat: 1027, RedFormat: 1028, RedIntegerFormat: 1029, RGFormat: 1030, RGIntegerFormat: 1031,
-  RGBIntegerFormat: 1032, RGBAIntegerFormat: 1033,
-  RGB_S3TC_DXT1_Format: 33776, RGBA_S3TC_DXT1_Format: 33777, RGBA_S3TC_DXT3_Format: 33778, RGBA_S3TC_DXT5_Format: 33779,
-  RGB_PVRTC_4BPPV1_Format: 35840, RGB_PVRTC_2BPPV1_Format: 35841, RGBA_PVRTC_4BPPV1_Format: 35842, RGBA_PVRTC_2BPPV1_Format: 35843,
-  RGB_ETC1_Format: 36196, RGB_ETC2_Format: 37492, RGBA_ETC2_EAC_Format: 37496,
-  RGBA_ASTC_4x4_Format: 37808, RGBA_ASTC_5x4_Format: 37809, RGBA_ASTC_5x5_Format: 37810, RGBA_ASTC_6x5_Format: 37811,
-  RGBA_ASTC_6x6_Format: 37812, RGBA_ASTC_8x5_Format: 37813, RGBA_ASTC_8x6_Format: 37814, RGBA_ASTC_8x8_Format: 37815,
-  RGBA_ASTC_10x5_Format: 37816, RGBA_ASTC_10x6_Format: 37817, RGBA_ASTC_10x8_Format: 37818, RGBA_ASTC_10x10_Format: 37819,
-  RGBA_ASTC_12x10_Format: 37820, RGBA_ASTC_12x12_Format: 37821,
-  RGBA_BPTC_Format: 36492,
-  SRGB8_ALPHA8_ASTC_4x4_Format: 37840, SRGB8_ALPHA8_ASTC_5x4_Format: 37841, SRGB8_ALPHA8_ASTC_5x5_Format: 37842,
-  SRGB8_ALPHA8_ASTC_6x5_Format: 37843, SRGB8_ALPHA8_ASTC_6x6_Format: 37844, SRGB8_ALPHA8_ASTC_8x5_Format: 37845,
-  SRGB8_ALPHA8_ASTC_8x6_Format: 37846, SRGB8_ALPHA8_ASTC_8x8_Format: 37847, SRGB8_ALPHA8_ASTC_10x5_Format: 37848,
-  SRGB8_ALPHA8_ASTC_10x6_Format: 37849, SRGB8_ALPHA8_ASTC_10x8_Format: 37850, SRGB8_ALPHA8_ASTC_10x10_Format: 37851,
-  SRGB8_ALPHA8_ASTC_12x10_Format: 37852, SRGB8_ALPHA8_ASTC_12x12_Format: 37853,
-  LoopOnce: 2200, LoopRepeat: 2201, LoopPingPong: 2202,
-  InterpolateDiscrete: 2300, InterpolateLinear: 2301, InterpolateSmooth: 2302,
-  ZeroCurvatureEnding: 2400, ZeroSlopeEnding: 2401, WrapAroundEnding: 2402,
-  NormalAnimationBlendMode: 2500, AdditiveAnimationBlendMode: 2501,
-  TrianglesDrawMode: 0, TriangleStripDrawMode: 1, TriangleFanDrawMode: 2,
-  LinearEncoding: 3000, sRGBEncoding: 3001, GammaEncoding: 3007, RGBEEncoding: 3002, LogLuvEncoding: 3003,
-  RGBM7Encoding: 3004, RGBM16Encoding: 3005, RGBDEncoding: 3006,
-  BasicDepthPacking: 3200, RGBADepthPacking: 3201,
-  TangentSpaceNormalMap: 0, ObjectSpaceNormalMap: 1,
-  ZeroStencilOp: 0, KeepStencilOp: 7680, ReplaceStencilOp: 7681, IncrementStencilOp: 7682, DecrementStencilOp: 7683,
-  IncrementWrapStencilOp: 34055, DecrementWrapStencilOp: 34056, InvertStencilOp: 5386,
-  NeverStencilFunc: 512, LessStencilFunc: 513, EqualStencilFunc: 514, LessEqualStencilFunc: 515, GreaterStencilFunc: 516,
-  NotEqualStencilFunc: 517, GreaterEqualStencilFunc: 518, AlwaysStencilFunc: 519,
-  StaticDrawUsage: 35044, DynamicDrawUsage: 35048, StreamDrawUsage: 35040, StaticReadUsage: 35045, DynamicReadUsage: 35049,
-  StreamReadUsage: 35041, StaticCopyUsage: 35046, DynamicCopyUsage: 35050, StreamCopyUsage: 35042,
-  GLSL1: '100', GLSL3: '300 es'
-};
+/* 01-constants.js (author A): every r128 constant with its true numeric value.
+ * Each is a file-scope const (so later files may use the bare name) AND a THREE.<Name> property.
+ * NOT present in r128 (must stay undefined): THREE.Math, THREE.Geometry, NoColors/FaceColors/VertexColors,
+ * RGBIntegerFormat, sRGB8 etc. */
+const REVISION = '128';
+const MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 };
+const TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 };
+const GLSL1 = '100';
+const GLSL3 = '300 es';
+const CullFaceNone = 0;
+const CullFaceBack = 1;
+const CullFaceFront = 2;
+const CullFaceFrontBack = 3;
+const BasicShadowMap = 0;
+const PCFShadowMap = 1;
+const PCFSoftShadowMap = 2;
+const VSMShadowMap = 3;
+const FrontSide = 0;
+const BackSide = 1;
+const DoubleSide = 2;
+const FlatShading = 1;
+const SmoothShading = 2;
+const NoBlending = 0;
+const NormalBlending = 1;
+const AdditiveBlending = 2;
+const SubtractiveBlending = 3;
+const MultiplyBlending = 4;
+const CustomBlending = 5;
+const AddEquation = 100;
+const SubtractEquation = 101;
+const ReverseSubtractEquation = 102;
+const MinEquation = 103;
+const MaxEquation = 104;
+const ZeroFactor = 200;
+const OneFactor = 201;
+const SrcColorFactor = 202;
+const OneMinusSrcColorFactor = 203;
+const SrcAlphaFactor = 204;
+const OneMinusSrcAlphaFactor = 205;
+const DstAlphaFactor = 206;
+const OneMinusDstAlphaFactor = 207;
+const DstColorFactor = 208;
+const OneMinusDstColorFactor = 209;
+const SrcAlphaSaturateFactor = 210;
+const NeverDepth = 0;
+const AlwaysDepth = 1;
+const LessDepth = 2;
+const LessEqualDepth = 3;
+const EqualDepth = 4;
+const GreaterEqualDepth = 5;
+const GreaterDepth = 6;
+const NotEqualDepth = 7;
+const MultiplyOperation = 0;
+const MixOperation = 1;
+const AddOperation = 2;
+const NoToneMapping = 0;
+const LinearToneMapping = 1;
+const ReinhardToneMapping = 2;
+const CineonToneMapping = 3;
+const ACESFilmicToneMapping = 4;
+const CustomToneMapping = 5;
+const UVMapping = 300;
+const CubeReflectionMapping = 301;
+const CubeRefractionMapping = 302;
+const EquirectangularReflectionMapping = 303;
+const EquirectangularRefractionMapping = 304;
+const CubeUVReflectionMapping = 306;
+const CubeUVRefractionMapping = 307;
+const RepeatWrapping = 1000;
+const ClampToEdgeWrapping = 1001;
+const MirroredRepeatWrapping = 1002;
+const NearestFilter = 1003;
+const NearestMipmapNearestFilter = 1004;
+const NearestMipMapNearestFilter = 1004;
+const NearestMipmapLinearFilter = 1005;
+const NearestMipMapLinearFilter = 1005;
+const LinearFilter = 1006;
+const LinearMipmapNearestFilter = 1007;
+const LinearMipMapNearestFilter = 1007;
+const LinearMipmapLinearFilter = 1008;
+const LinearMipMapLinearFilter = 1008;
+const UnsignedByteType = 1009;
+const ByteType = 1010;
+const ShortType = 1011;
+const UnsignedShortType = 1012;
+const IntType = 1013;
+const UnsignedIntType = 1014;
+const FloatType = 1015;
+const HalfFloatType = 1016;
+const UnsignedShort4444Type = 1017;
+const UnsignedShort5551Type = 1018;
+const UnsignedShort565Type = 1019;
+const UnsignedInt248Type = 1020;
+const AlphaFormat = 1021;
+const RGBFormat = 1022;
+const RGBAFormat = 1023;
+const LuminanceFormat = 1024;
+const LuminanceAlphaFormat = 1025;
+const RGBEFormat = 1023;
+const DepthFormat = 1026;
+const DepthStencilFormat = 1027;
+const RedFormat = 1028;
+const RedIntegerFormat = 1029;
+const RGFormat = 1030;
+const RGIntegerFormat = 1031;
+const RGBAIntegerFormat = 1033;
+const RGB_S3TC_DXT1_Format = 33776;
+const RGBA_S3TC_DXT1_Format = 33777;
+const RGBA_S3TC_DXT3_Format = 33778;
+const RGBA_S3TC_DXT5_Format = 33779;
+const RGB_PVRTC_4BPPV1_Format = 35840;
+const RGB_PVRTC_2BPPV1_Format = 35841;
+const RGBA_PVRTC_4BPPV1_Format = 35842;
+const RGBA_PVRTC_2BPPV1_Format = 35843;
+const RGB_ETC1_Format = 36196;
+const RGB_ETC2_Format = 37492;
+const RGBA_ETC2_EAC_Format = 37496;
+const RGBA_ASTC_4x4_Format = 37808;
+const RGBA_ASTC_5x4_Format = 37809;
+const RGBA_ASTC_5x5_Format = 37810;
+const RGBA_ASTC_6x5_Format = 37811;
+const RGBA_ASTC_6x6_Format = 37812;
+const RGBA_ASTC_8x5_Format = 37813;
+const RGBA_ASTC_8x6_Format = 37814;
+const RGBA_ASTC_8x8_Format = 37815;
+const RGBA_ASTC_10x5_Format = 37816;
+const RGBA_ASTC_10x6_Format = 37817;
+const RGBA_ASTC_10x8_Format = 37818;
+const RGBA_ASTC_10x10_Format = 37819;
+const RGBA_ASTC_12x10_Format = 37820;
+const RGBA_ASTC_12x12_Format = 37821;
+const RGBA_BPTC_Format = 36492;
+const LoopOnce = 2200;
+const LoopRepeat = 2201;
+const LoopPingPong = 2202;
+const InterpolateDiscrete = 2300;
+const InterpolateLinear = 2301;
+const InterpolateSmooth = 2302;
+const ZeroCurvatureEnding = 2400;
+const ZeroSlopeEnding = 2401;
+const WrapAroundEnding = 2402;
+const NormalAnimationBlendMode = 2500;
+const AdditiveAnimationBlendMode = 2501;
+const TrianglesDrawMode = 0;
+const TriangleStripDrawMode = 1;
+const TriangleFanDrawMode = 2;
+const LinearEncoding = 3000;
+const sRGBEncoding = 3001;
+const GammaEncoding = 3007;
+const RGBEEncoding = 3002;
+const LogLuvEncoding = 3003;
+const RGBM7Encoding = 3004;
+const RGBM16Encoding = 3005;
+const RGBDEncoding = 3006;
+const BasicDepthPacking = 3200;
+const RGBADepthPacking = 3201;
+const TangentSpaceNormalMap = 0;
+const ObjectSpaceNormalMap = 1;
+const ZeroStencilOp = 0;
+const KeepStencilOp = 7680;
+const ReplaceStencilOp = 7681;
+const IncrementStencilOp = 7682;
+const DecrementStencilOp = 7683;
+const IncrementWrapStencilOp = 34055;
+const DecrementWrapStencilOp = 34056;
+const InvertStencilOp = 5386;
+const NeverStencilFunc = 512;
+const LessStencilFunc = 513;
+const EqualStencilFunc = 514;
+const LessEqualStencilFunc = 515;
+const GreaterStencilFunc = 516;
+const NotEqualStencilFunc = 517;
+const GreaterEqualStencilFunc = 518;
+const AlwaysStencilFunc = 519;
+const StaticDrawUsage = 35044;
+const DynamicDrawUsage = 35048;
+const StreamDrawUsage = 35040;
+const StaticReadUsage = 35045;
+const DynamicReadUsage = 35049;
+const StreamReadUsage = 35041;
+const StaticCopyUsage = 35046;
+const DynamicCopyUsage = 35050;
+const StreamCopyUsage = 35042;
 
-/* locals used by the implementation below */
-var FrontSide = 0, BackSide = 1, DoubleSide = 2, FlatShading = 1;
-var NormalBlending = 1;
-var LessEqualDepth = 3;
-var MultiplyOperation = 0;
-var TangentSpaceNormalMap = 0;
-var UVMapping = 300;
-var RepeatWrapping = 1000, ClampToEdgeWrapping = 1001;
-var LinearFilter = 1006, LinearMipmapLinearFilter = 1008;
-var UnsignedByteType = 1009;
-var RGBAFormat = 1023;
-var LinearEncoding = 3000, sRGBEncoding = 3001;
-var BasicDepthPacking = 3200;
-var StaticDrawUsage = 35044, DynamicDrawUsage = 35048;
-var AddEquation = 100, OneMinusSrcAlphaFactor = 205, SrcAlphaFactor = 204, OneFactor = 201, ZeroFactor = 200;
-var AlwaysStencilFunc = 519, KeepStencilOp = 7680;
-var TrianglesDrawMode = 0, TriangleStripDrawMode = 1, TriangleFanDrawMode = 2;
-var ReinhardToneMapping = 2, NoToneMapping = 0;
-var PCFShadowMap = 1;
+Object.assign(THREE, {
+  REVISION: REVISION,
+  MOUSE: MOUSE,
+  TOUCH: TOUCH,
+  GLSL1: GLSL1,
+  GLSL3: GLSL3,
+  CullFaceNone: CullFaceNone,
+  CullFaceBack: CullFaceBack,
+  CullFaceFront: CullFaceFront,
+  CullFaceFrontBack: CullFaceFrontBack,
+  BasicShadowMap: BasicShadowMap,
+  PCFShadowMap: PCFShadowMap,
+  PCFSoftShadowMap: PCFSoftShadowMap,
+  VSMShadowMap: VSMShadowMap,
+  FrontSide: FrontSide,
+  BackSide: BackSide,
+  DoubleSide: DoubleSide,
+  FlatShading: FlatShading,
+  SmoothShading: SmoothShading,
+  NoBlending: NoBlending,
+  NormalBlending: NormalBlending,
+  AdditiveBlending: AdditiveBlending,
+  SubtractiveBlending: SubtractiveBlending,
+  MultiplyBlending: MultiplyBlending,
+  CustomBlending: CustomBlending,
+  AddEquation: AddEquation,
+  SubtractEquation: SubtractEquation,
+  ReverseSubtractEquation: ReverseSubtractEquation,
+  MinEquation: MinEquation,
+  MaxEquation: MaxEquation,
+  ZeroFactor: ZeroFactor,
+  OneFactor: OneFactor,
+  SrcColorFactor: SrcColorFactor,
+  OneMinusSrcColorFactor: OneMinusSrcColorFactor,
+  SrcAlphaFactor: SrcAlphaFactor,
+  OneMinusSrcAlphaFactor: OneMinusSrcAlphaFactor,
+  DstAlphaFactor: DstAlphaFactor,
+  OneMinusDstAlphaFactor: OneMinusDstAlphaFactor,
+  DstColorFactor: DstColorFactor,
+  OneMinusDstColorFactor: OneMinusDstColorFactor,
+  SrcAlphaSaturateFactor: SrcAlphaSaturateFactor,
+  NeverDepth: NeverDepth,
+  AlwaysDepth: AlwaysDepth,
+  LessDepth: LessDepth,
+  LessEqualDepth: LessEqualDepth,
+  EqualDepth: EqualDepth,
+  GreaterEqualDepth: GreaterEqualDepth,
+  GreaterDepth: GreaterDepth,
+  NotEqualDepth: NotEqualDepth,
+  MultiplyOperation: MultiplyOperation,
+  MixOperation: MixOperation,
+  AddOperation: AddOperation,
+  NoToneMapping: NoToneMapping,
+  LinearToneMapping: LinearToneMapping,
+  ReinhardToneMapping: ReinhardToneMapping,
+  CineonToneMapping: CineonToneMapping,
+  ACESFilmicToneMapping: ACESFilmicToneMapping,
+  CustomToneMapping: CustomToneMapping,
+  UVMapping: UVMapping,
+  CubeReflectionMapping: CubeReflectionMapping,
+  CubeRefractionMapping: CubeRefractionMapping,
+  EquirectangularReflectionMapping: EquirectangularReflectionMapping,
+  EquirectangularRefractionMapping: EquirectangularRefractionMapping,
+  CubeUVReflectionMapping: CubeUVReflectionMapping,
+  CubeUVRefractionMapping: CubeUVRefractionMapping,
+  RepeatWrapping: RepeatWrapping,
+  ClampToEdgeWrapping: ClampToEdgeWrapping,
+  MirroredRepeatWrapping: MirroredRepeatWrapping,
+  NearestFilter: NearestFilter,
+  NearestMipmapNearestFilter: NearestMipmapNearestFilter,
+  NearestMipMapNearestFilter: NearestMipMapNearestFilter,
+  NearestMipmapLinearFilter: NearestMipmapLinearFilter,
+  NearestMipMapLinearFilter: NearestMipMapLinearFilter,
+  LinearFilter: LinearFilter,
+  LinearMipmapNearestFilter: LinearMipmapNearestFilter,
+  LinearMipMapNearestFilter: LinearMipMapNearestFilter,
+  LinearMipmapLinearFilter: LinearMipmapLinearFilter,
+  LinearMipMapLinearFilter: LinearMipMapLinearFilter,
+  UnsignedByteType: UnsignedByteType,
+  ByteType: ByteType,
+  ShortType: ShortType,
+  UnsignedShortType: UnsignedShortType,
+  IntType: IntType,
+  UnsignedIntType: UnsignedIntType,
+  FloatType: FloatType,
+  HalfFloatType: HalfFloatType,
+  UnsignedShort4444Type: UnsignedShort4444Type,
+  UnsignedShort5551Type: UnsignedShort5551Type,
+  UnsignedShort565Type: UnsignedShort565Type,
+  UnsignedInt248Type: UnsignedInt248Type,
+  AlphaFormat: AlphaFormat,
+  RGBFormat: RGBFormat,
+  RGBAFormat: RGBAFormat,
+  LuminanceFormat: LuminanceFormat,
+  LuminanceAlphaFormat: LuminanceAlphaFormat,
+  RGBEFormat: RGBEFormat,
+  DepthFormat: DepthFormat,
+  DepthStencilFormat: DepthStencilFormat,
+  RedFormat: RedFormat,
+  RedIntegerFormat: RedIntegerFormat,
+  RGFormat: RGFormat,
+  RGIntegerFormat: RGIntegerFormat,
+  RGBAIntegerFormat: RGBAIntegerFormat,
+  RGB_S3TC_DXT1_Format: RGB_S3TC_DXT1_Format,
+  RGBA_S3TC_DXT1_Format: RGBA_S3TC_DXT1_Format,
+  RGBA_S3TC_DXT3_Format: RGBA_S3TC_DXT3_Format,
+  RGBA_S3TC_DXT5_Format: RGBA_S3TC_DXT5_Format,
+  RGB_PVRTC_4BPPV1_Format: RGB_PVRTC_4BPPV1_Format,
+  RGB_PVRTC_2BPPV1_Format: RGB_PVRTC_2BPPV1_Format,
+  RGBA_PVRTC_4BPPV1_Format: RGBA_PVRTC_4BPPV1_Format,
+  RGBA_PVRTC_2BPPV1_Format: RGBA_PVRTC_2BPPV1_Format,
+  RGB_ETC1_Format: RGB_ETC1_Format,
+  RGB_ETC2_Format: RGB_ETC2_Format,
+  RGBA_ETC2_EAC_Format: RGBA_ETC2_EAC_Format,
+  RGBA_ASTC_4x4_Format: RGBA_ASTC_4x4_Format,
+  RGBA_ASTC_5x4_Format: RGBA_ASTC_5x4_Format,
+  RGBA_ASTC_5x5_Format: RGBA_ASTC_5x5_Format,
+  RGBA_ASTC_6x5_Format: RGBA_ASTC_6x5_Format,
+  RGBA_ASTC_6x6_Format: RGBA_ASTC_6x6_Format,
+  RGBA_ASTC_8x5_Format: RGBA_ASTC_8x5_Format,
+  RGBA_ASTC_8x6_Format: RGBA_ASTC_8x6_Format,
+  RGBA_ASTC_8x8_Format: RGBA_ASTC_8x8_Format,
+  RGBA_ASTC_10x5_Format: RGBA_ASTC_10x5_Format,
+  RGBA_ASTC_10x6_Format: RGBA_ASTC_10x6_Format,
+  RGBA_ASTC_10x8_Format: RGBA_ASTC_10x8_Format,
+  RGBA_ASTC_10x10_Format: RGBA_ASTC_10x10_Format,
+  RGBA_ASTC_12x10_Format: RGBA_ASTC_12x10_Format,
+  RGBA_ASTC_12x12_Format: RGBA_ASTC_12x12_Format,
+  RGBA_BPTC_Format: RGBA_BPTC_Format,
+  LoopOnce: LoopOnce,
+  LoopRepeat: LoopRepeat,
+  LoopPingPong: LoopPingPong,
+  InterpolateDiscrete: InterpolateDiscrete,
+  InterpolateLinear: InterpolateLinear,
+  InterpolateSmooth: InterpolateSmooth,
+  ZeroCurvatureEnding: ZeroCurvatureEnding,
+  ZeroSlopeEnding: ZeroSlopeEnding,
+  WrapAroundEnding: WrapAroundEnding,
+  NormalAnimationBlendMode: NormalAnimationBlendMode,
+  AdditiveAnimationBlendMode: AdditiveAnimationBlendMode,
+  TrianglesDrawMode: TrianglesDrawMode,
+  TriangleStripDrawMode: TriangleStripDrawMode,
+  TriangleFanDrawMode: TriangleFanDrawMode,
+  LinearEncoding: LinearEncoding,
+  sRGBEncoding: sRGBEncoding,
+  GammaEncoding: GammaEncoding,
+  RGBEEncoding: RGBEEncoding,
+  LogLuvEncoding: LogLuvEncoding,
+  RGBM7Encoding: RGBM7Encoding,
+  RGBM16Encoding: RGBM16Encoding,
+  RGBDEncoding: RGBDEncoding,
+  BasicDepthPacking: BasicDepthPacking,
+  RGBADepthPacking: RGBADepthPacking,
+  TangentSpaceNormalMap: TangentSpaceNormalMap,
+  ObjectSpaceNormalMap: ObjectSpaceNormalMap,
+  ZeroStencilOp: ZeroStencilOp,
+  KeepStencilOp: KeepStencilOp,
+  ReplaceStencilOp: ReplaceStencilOp,
+  IncrementStencilOp: IncrementStencilOp,
+  DecrementStencilOp: DecrementStencilOp,
+  IncrementWrapStencilOp: IncrementWrapStencilOp,
+  DecrementWrapStencilOp: DecrementWrapStencilOp,
+  InvertStencilOp: InvertStencilOp,
+  NeverStencilFunc: NeverStencilFunc,
+  LessStencilFunc: LessStencilFunc,
+  EqualStencilFunc: EqualStencilFunc,
+  LessEqualStencilFunc: LessEqualStencilFunc,
+  GreaterStencilFunc: GreaterStencilFunc,
+  NotEqualStencilFunc: NotEqualStencilFunc,
+  GreaterEqualStencilFunc: GreaterEqualStencilFunc,
+  AlwaysStencilFunc: AlwaysStencilFunc,
+  StaticDrawUsage: StaticDrawUsage,
+  DynamicDrawUsage: DynamicDrawUsage,
+  StreamDrawUsage: StreamDrawUsage,
+  StaticReadUsage: StaticReadUsage,
+  DynamicReadUsage: DynamicReadUsage,
+  StreamReadUsage: StreamReadUsage,
+  StaticCopyUsage: StaticCopyUsage,
+  DynamicCopyUsage: DynamicCopyUsage,
+  StreamCopyUsage: StreamCopyUsage,
+});
