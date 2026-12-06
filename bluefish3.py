@@ -922,34 +922,42 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             else:
                 self._send_json({"ok": False})
         elif path == "/profile/add":
-            name  = params.get("name",  [""])[0].strip()
-            intel = params.get("intel", ["50"])[0]
-            try:    intel = max(1, min(100, int(intel)))
-            except: intel = 50
-            if not name: name = f"Person {len(_profiles)+1}"
-            n = len(_profiles) + 1
-            sid = f"person_{n:03d}"
-            while sid in _profiles:
-                n += 1; sid = f"person_{n:03d}"
-            manual_rank = params.get("rank", ["3"])[0]
-            try:    manual_rank = max(1, min(3, int(manual_rank)))
-            except: manual_rank = 3
-            _profiles[sid] = {
-                "name": name, "fingerprint": None,
-                "intelligence": intel, "rank": manual_rank, "facts": [],
-                "interactions": 0,
-                "first_seen": time.strftime('%Y-%m-%d %H:%M'),
-                "last_seen":  time.strftime('%Y-%m-%d %H:%M'),
-            }
-            _save_profiles()
-            # Auto-start voice enrollment for the new profile
-            _enrolling = {'pid': sid, 'samples': [], 'round': 0}
-            def _go(n=name):
-                speak(f"Profile created for {n}. Let's register their voice. "
-                      f"Say the lowercase alphabet. "
-                      f"a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z.")
-            threading.Thread(target=_go, daemon=True).start()
-            self._send_json({"ok": True, "id": sid})
+            try:
+                name  = params.get("name",  [""])[0].strip()
+                intel = params.get("intel", ["50"])[0]
+                try:    intel = max(1, min(100, int(intel)))
+                except: intel = 50
+                if not name: name = f"Person {len(_profiles)+1}"
+                n = len(_profiles) + 1
+                sid = f"person_{n:03d}"
+                while sid in _profiles:
+                    n += 1; sid = f"person_{n:03d}"
+                manual_rank = params.get("rank", ["3"])[0]
+                try:    manual_rank = max(1, min(3, int(manual_rank)))
+                except: manual_rank = 3
+                _profiles[sid] = {
+                    "name": name, "fingerprint": None,
+                    "intelligence": intel, "rank": manual_rank, "facts": [],
+                    "interactions": 0,
+                    "first_seen": time.strftime('%Y-%m-%d %H:%M'),
+                    "last_seen":  time.strftime('%Y-%m-%d %H:%M'),
+                }
+                _save_profiles()
+                print(f"[Profile] Created: {name} ({sid})")
+                # Auto-start voice enrollment for the new profile
+                _enrolling = {'pid': sid, 'samples': [], 'round': 0}
+                def _go(n=name):
+                    try:
+                        speak(f"Profile created for {n}. Let's register their voice. "
+                              f"Say the lowercase alphabet. "
+                              f"a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z.")
+                    except Exception as e:
+                        print(f"[Profile] Enroll speak error: {e}")
+                threading.Thread(target=_go, daemon=True).start()
+                self._send_json({"ok": True, "id": sid})
+            except Exception as e:
+                print(f"[Profile] Add error: {e}")
+                self._send_json({"ok": False, "error": str(e)})
         elif path == "/profile/enroll":
             pid = params.get("id", [""])[0]
             if pid not in _profiles:
@@ -1091,7 +1099,7 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
     </div>
     <div id="enroll-banner" style="display:none;background:#0d2a1a;border:1px solid #3fb950;border-radius:6px;padding:10px 14px;margin:8px 12px 0;font-size:12px;color:#8b949e;line-height:1.6;">
       🎤 <span id="enroll-msg">Voice enrollment in progress...</span>
-      <button onclick="document.getElementById('enroll-banner').style.display='none';clearInterval(_enrollPoll);_enrollPoll=null;" style="float:right;background:none;border:none;color:#484f58;cursor:pointer;font-size:14px;line-height:1;">×</button>
+      <button type="button" onclick="document.getElementById('enroll-banner').style.display='none';clearInterval(_enrollPoll);_enrollPoll=null;" style="float:right;background:none;border:none;color:#484f58;cursor:pointer;font-size:14px;line-height:1;">×</button>
     </div>
     <div id="plist"></div>
   </div>
@@ -1110,8 +1118,8 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
       <option value="1">★ Commander</option>
     </select>
     <div class="mbtns">
-      <button class="bno" id="mcx">Cancel</button>
-      <button class="bok" id="mok">Create</button>
+      <button type="button" class="bno" id="mcx">Cancel</button>
+      <button type="button" class="bok" id="mok">Create</button>
     </div>
   </div>
 </div>
@@ -1181,8 +1189,8 @@ function renderProfiles(ps) {
       + '<option value="3"' + (rnk===3?' selected':'') + '>● Civilian</option>'
       + '</select>'
       + '<span class="card-sid">' + esc(sid) + '</span>'
-      + '<button class="enroll-btn" data-sid="' + esc(sid) + '" title="Enroll voice">🎤</button>'
-      + '<button class="del-btn" data-sid="' + esc(sid) + '" title="Delete">🗑</button>'
+      + '<button type="button" class="enroll-btn" data-sid="' + esc(sid) + '" title="Enroll voice">🎤</button>'
+      + '<button type="button" class="del-btn" data-sid="' + esc(sid) + '" title="Delete">🗑</button>'
       + '</div>'
       + '<div class="card-body">'
       + '<div class="iq-row">'
