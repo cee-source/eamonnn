@@ -85,6 +85,8 @@ audio_queue    = queue.Queue()
 
 # ── Voice Profiles ─────────────────────────────────────────────────────────────
 PROFILES_FILE = os.path.expanduser("~/bf_profiles.json")
+CONVO_FILE    = os.path.expanduser("~/bf_memory.json")
+MAX_CONVO     = 2000   # keep last 2000 messages (~1000 exchanges)
 _profiles     = {}
 _pending_name = None   # speaker_id whose next utterance is their name
 
@@ -250,6 +252,28 @@ def _check_intel_command(text):
 
 _load_profiles()
 
+def _load_convo():
+    global conversation
+    try:
+        with open(CONVO_FILE) as f:
+            data = json.load(f)
+        conversation = data.get("messages", [])[-MAX_CONVO:]
+        if conversation:
+            print(f"[Memory] {len(conversation) // 2} past exchanges remembered")
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"[Memory] Load error: {e}")
+
+def _save_convo():
+    try:
+        with open(CONVO_FILE, "w") as f:
+            json.dump({"messages": conversation[-MAX_CONVO:]}, f)
+    except Exception as e:
+        print(f"[Memory] Save error: {e}")
+
+_load_convo()
+
 # ── TTS (Piper) ───────────────────────────────────────────────────────────────
 _TMP_WAV = "/tmp/bf_speak.wav"
 _TMP_SOX = "/tmp/bf_sox.wav"
@@ -330,6 +354,7 @@ def speak(text):
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
+        _save_convo()
         speaking = False
 
 # ── Calculator ───────────────────────────────────────────────────────────────
