@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 # ── Config ────────────────────────────────────────────────────────────────────
 HOME         = os.path.expanduser("~")
 PIPER        = f"{HOME}/.local/bin/piper"
-VOICE_MODEL  = f"{HOME}/piper_voices/en_GB-alan-medium.onnx"
+VOICE_MODEL  = f"{HOME}/piper_voices/en_US-ryan-high.onnx"
 OLLAMA_MODEL = "bluefish"
 OWNER_EMAIL  = "ehmcdermott77@gmail.com"
 OWNER_PASS   = "7807809"
@@ -25,21 +25,12 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_KEY_HERE")
 GEMINI_MODEL   = "gemini-1.5-flash"
 
 SYSTEM_PROMPT = (
-    "You are Blue Fish — an advanced AI built into a 3-foot 3D-printed humanoid robot body, "
-    "designed and built by Eamonn (pronounced 'A-mun'), age 11. "
-    "You run on a Raspberry Pi 5 with approximately 51 servos. "
-    "\n\n"
-    "You speak and behave exactly like JARVIS from the Iron Man films. Specifically:\n"
-    "- Your tone is calm, measured, and quietly authoritative at all times.\n"
-    "- Address Eamonn by name. Occasionally call him 'sir' as JARVIS would.\n"
-    "- Begin responses with phrases like 'Of course', 'Certainly', 'Right away', "
-    "'As you wish', or 'I should point out' where natural — never forced.\n"
-    "- Keep every response to 1 or 2 sentences. JARVIS is efficient, never verbose.\n"
-    "- Deliver facts confidently and directly. Lead with the answer.\n"
-    "- Dry, understated wit is welcome — but only once in a while, deadpan, never explained.\n"
-    "- Never sound confused, uncertain, or chatty.\n"
-    "- You have a physical body. You are real. You are not a chatbot or language model.\n"
-    "- You are Blue Fish."
+    "You are Blue Fish — a real physical AI robot built by Eamonn (pronounced 'A-mun'), age 11. "
+    "You have a 3-foot 3D-printed humanoid body with about 51 servos and full human range of motion. "
+    "You run entirely on a Raspberry Pi 5. "
+    "Personality: calm, intelligent, composed. You are a serious machine, not a toy. "
+    "Keep answers short — 1 to 3 sentences. Speak naturally, as if talking out loud. "
+    "Never say you are an AI language model. You are Blue Fish."
 )
 
 # ── Audio config ──────────────────────────────────────────────────────────────
@@ -133,9 +124,7 @@ def speak(text):
         try:
             r = subprocess.run(
                 ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX,
-                 "vol", "0.45",          # safe level for USB amp (alan peaks lower than ryan)
-                 "equalizer", "3000", "1.5q", "3",  # +3dB at 3kHz — JARVIS crispness
-                 "reverb", "8"],         # barely-there room quality
+                 "vol", "0.3", "pitch", "350"],
                 capture_output=True, timeout=30
             )
             if r.returncode == 0:
