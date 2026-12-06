@@ -92,6 +92,7 @@ CONVO_FILE    = os.path.expanduser("~/bf_memory.json")
 MAX_CONVO     = 2000   # keep last 2000 messages (~1000 exchanges)
 _profiles     = {}
 _pending_name = None   # speaker_id whose next utterance is their name
+_enrolling    = None   # {'pid': id, 'samples': [], 'round': 0} during voice enrollment
 
 def _load_profiles():
     global _profiles
@@ -675,7 +676,38 @@ def listen_loop():
                     buf.clear(); silence_chunks = 0; in_speech = False
                     if len(audio_np) > SAMPLERATE * 0.5:
                         def _process(a=audio_np):
-                            global _pending_name
+                            global _pending_name, _enrolling
+                            # ── Voice enrollment mode ──────────────────────────
+                            if _enrolling:
+                                text = transcribe(a).lower()
+                                pid  = _enrolling['pid']
+                                if any(w in text for w in ('done', 'finish', 'stop', 'cancel')):
+                                    samples = _enrolling['samples']
+                                    _enrolling = None
+                                    if samples and pid in _profiles:
+                                        avg = np.mean(np.array(samples), axis=0).tolist()
+                                        _profiles[pid]['fingerprint']   = avg
+                                        _profiles[pid]['fp_samplerate'] = SAMPLERATE
+                                        _save_profiles()
+                                        pname = _profiles[pid].get('name', 'this profile')
+                                        speak(f"Enrollment complete for {pname}. I will recognize them next time.")
+                                    else:
+                                        speak("No samples recorded. Enrollment cancelled.")
+                                else:
+                                    fp = _make_fingerprint(a)
+                                    if fp is None:
+                                        speak("Audio too short. Say the alphabet more slowly.")
+                                    else:
+                                        _enrolling['samples'].append(fp)
+                                        r = _enrolling['round']
+                                        _enrolling['round'] += 1
+                                        n = len(_enrolling['samples'])
+                                        if r == 0:
+                                            speak("Got it! Now say the uppercase alphabet. A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z.")
+                                        else:
+                                            speak(f"{n} sample{'s' if n != 1 else ''} recorded. Say it again, or say done to finish.")
+                                return
+                            # ───────────────────────────────────────────────────
                             speaker_id, is_new = identify_speaker(a)
                             text = transcribe(a)
                             if not text or len(text) <= 2:
@@ -792,6 +824,19 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             safe = {sid: {k: v for k, v in p.items() if k != 'fingerprint'}
                     for sid, p in _profiles.items()}
             self._send_json(safe); return
+        if path == "/enroll/status":
+            if _enrolling:
+                pid = _enrolling['pid']
+                self._send_json({
+                    "active":   True,
+                    "pid":      pid,
+                    "name":     _profiles.get(pid, {}).get('name', pid),
+                    "samples":  len(_enrolling['samples']),
+                    "round":    _enrolling['round'],
+                })
+            else:
+                self._send_json({"active": False})
+            return
         self._chat_page()
 
     def do_POST(self):
@@ -895,7 +940,28 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
                 "last_seen":  time.strftime('%Y-%m-%d %H:%M'),
             }
             _save_profiles()
+            # Auto-start voice enrollment for the new profile
+            global _enrolling
+            _enrolling = {'pid': sid, 'samples': [], 'round': 0}
+            def _go(n=name):
+                speak(f"Profile created for {n}. Let's register their voice. "
+                      f"Say the lowercase alphabet. "
+                      f"a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z.")
+            threading.Thread(target=_go, daemon=True).start()
             self._send_json({"ok": True, "id": sid})
+        elif path == "/profile/enroll":
+            global _enrolling
+            pid = params.get("id", [""])[0]
+            if pid not in _profiles:
+                self._send_json({"ok": False, "error": "not found"}); return
+            _enrolling = {'pid': pid, 'samples': [], 'round': 0}
+            pname = _profiles[pid].get('name', 'this person')
+            def _go2(n=pname):
+                speak(f"Starting voice enrollment for {n}. "
+                      f"Say the lowercase alphabet. "
+                      f"a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z.")
+            threading.Thread(target=_go2, daemon=True).start()
+            self._send_json({"ok": True})
         else:
             self.send_response(404); self.send_header("Content-Length","0"); self.end_headers()
 
@@ -944,9 +1010,12 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
 .card-name{flex:1;font-size:14px;font-weight:700;cursor:pointer;user-select:none;}
 .card-name:hover{color:#38bdf8;}
 .card-sid{font-size:10px;color:#30363d;}
-.del-btn{background:none;border:none;color:#484f58;font-size:15px;cursor:pointer;
+.del-btn,.enroll-btn{background:none;border:none;font-size:15px;cursor:pointer;
   padding:2px 6px;border-radius:4px;}
+.del-btn{color:#484f58;}
 .del-btn:hover{color:#f85149;background:#2d1515;}
+.enroll-btn{color:#484f58;}
+.enroll-btn:hover{color:#3fb950;background:#0d2a1a;}
 .rank-sel{background:#21262d;border:1px solid #30363d;border-radius:5px;
   font-family:monospace;font-size:11px;padding:3px 6px;cursor:pointer;outline:none;color:#484f58;}
 .rank-sel.r1{border-color:#d29922;color:#d29922;background:#1c1500;}
@@ -1019,6 +1088,10 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
     <div class="phdr">
       <div class="hdr-l">👤 VOICE PROFILES <span id="pcnt" style="color:#484f58;font-size:11px;font-weight:normal;"></span></div>
       <button class="new-btn" id="new-btn">+ NEW</button>
+    </div>
+    <div id="enroll-banner" style="display:none;background:#0d2a1a;border:1px solid #3fb950;border-radius:6px;padding:10px 14px;margin:8px 12px 0;font-size:12px;color:#8b949e;line-height:1.6;">
+      🎤 <span id="enroll-msg">Voice enrollment in progress...</span>
+      <button onclick="document.getElementById('enroll-banner').style.display='none';clearInterval(_enrollPoll);_enrollPoll=null;" style="float:right;background:none;border:none;color:#484f58;cursor:pointer;font-size:14px;line-height:1;">×</button>
     </div>
     <div id="plist"></div>
   </div>
@@ -1108,6 +1181,7 @@ function renderProfiles(ps) {
       + '<option value="3"' + (rnk===3?' selected':'') + '>● Civilian</option>'
       + '</select>'
       + '<span class="card-sid">' + esc(sid) + '</span>'
+      + '<button class="enroll-btn" data-sid="' + esc(sid) + '" title="Enroll voice">🎤</button>'
       + '<button class="del-btn" data-sid="' + esc(sid) + '" title="Delete">🗑</button>'
       + '</div>'
       + '<div class="card-body">'
@@ -1142,6 +1216,13 @@ document.getElementById('plist').addEventListener('click', function(e) {
   var sid = t.dataset.sid;
   if (t.classList.contains('fact-x')) {
     post('/profile/fact/del', {id: sid, idx: t.dataset.idx}, loadProfiles);
+  } else if (t.classList.contains('enroll-btn')) {
+    var pname = t.closest('.card').querySelector('.card-name').textContent;
+    if (confirm('Start voice enrollment for ' + pname + '?\n\nBlue Fish will ask them to say the alphabet.')) {
+      post('/profile/enroll', {id: sid}, function(r) {
+        if (r.ok) showEnrollBanner();
+      });
+    }
   } else if (t.classList.contains('del-btn')) {
     if (confirm('Delete ' + sid + ' permanently?'))
       post('/profile/delete', {id: sid}, loadProfiles);
@@ -1231,8 +1312,32 @@ function createProfile() {
       document.getElementById('mn').value = '';
       document.getElementById('mi').value = 50;
       loadProfiles();
+      showEnrollBanner();
     }
   });
+}
+
+// ── Enrollment status banner ──
+var _enrollPoll = null;
+function showEnrollBanner() {
+  var b = document.getElementById('enroll-banner');
+  b.style.display = 'block';
+  if (_enrollPoll) clearInterval(_enrollPoll);
+  _enrollPoll = setInterval(function() {
+    fetch('/enroll/status').then(function(r){ return r.json(); }).then(function(s) {
+      if (!s.active) {
+        document.getElementById('enroll-banner').style.display = 'none';
+        clearInterval(_enrollPoll); _enrollPoll = null;
+        loadProfiles();
+      } else {
+        var msg = 'Enrolling <b>' + esc(s.name) + '</b>';
+        if (s.samples === 0) msg += ' — waiting for lowercase alphabet...';
+        else if (s.round === 1) msg += ' — waiting for uppercase alphabet...';
+        else msg += ' — ' + s.samples + ' sample' + (s.samples !== 1 ? 's' : '') + ' recorded. Say <i>done</i> to finish.';
+        document.getElementById('enroll-msg').innerHTML = msg;
+      }
+    });
+  }, 1500);
 }
 
 // ── Chat ──
