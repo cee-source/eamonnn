@@ -688,6 +688,10 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             self._login_page(); return
         if path == "/history":
             self._send_json(conversation); return
+        if path == "/profiles":
+            safe = {sid: {k: v for k, v in p.items() if k != 'fingerprint'}
+                    for sid, p in _profiles.items()}
+            self._send_json(safe); return
         self._chat_page()
 
     def do_POST(self):
@@ -727,86 +731,412 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
                     speak(reply)
                 threading.Thread(target=_reply, daemon=True).start()
             self._send_json({"ok": True})
+        elif path == "/profile/update":
+            sid   = params.get("id",    [""])[0]
+            field = params.get("field", [""])[0]
+            value = params.get("value", [""])[0]
+            if sid in _profiles and field in ("name", "intelligence"):
+                if field == "intelligence":
+                    try:    value = max(1, min(100, int(value)))
+                    except: value = 50
+                _profiles[sid][field] = value
+                _save_profiles()
+                self._send_json({"ok": True})
+            else:
+                self._send_json({"ok": False})
+        elif path == "/profile/fact/add":
+            sid  = params.get("id",   [""])[0]
+            fact = params.get("fact", [""])[0].strip()
+            if sid in _profiles and fact:
+                _profiles[sid].setdefault("facts", []).append(fact)
+                _save_profiles()
+                self._send_json({"ok": True})
+            else:
+                self._send_json({"ok": False})
+        elif path == "/profile/fact/del":
+            sid = params.get("id",  [""])[0]
+            try:    idx = int(params.get("idx", ["0"])[0])
+            except: idx = -1
+            if sid in _profiles and 0 <= idx < len(_profiles[sid].get("facts", [])):
+                _profiles[sid]["facts"].pop(idx)
+                _save_profiles()
+                self._send_json({"ok": True})
+            else:
+                self._send_json({"ok": False})
+        elif path == "/profile/delete":
+            sid = params.get("id", [""])[0]
+            if sid in _profiles:
+                del _profiles[sid]
+                _save_profiles()
+                self._send_json({"ok": True})
+            else:
+                self._send_json({"ok": False})
+        elif path == "/profile/add":
+            name  = params.get("name",  [""])[0].strip()
+            intel = params.get("intel", ["50"])[0]
+            try:    intel = max(1, min(100, int(intel)))
+            except: intel = 50
+            if not name: name = f"Person {len(_profiles)+1}"
+            n = len(_profiles) + 1
+            sid = f"person_{n:03d}"
+            while sid in _profiles:
+                n += 1; sid = f"person_{n:03d}"
+            _profiles[sid] = {
+                "name": name, "fingerprint": None,
+                "intelligence": intel, "facts": [],
+                "interactions": 0,
+                "first_seen": time.strftime('%Y-%m-%d %H:%M'),
+                "last_seen":  time.strftime('%Y-%m-%d %H:%M'),
+            }
+            _save_profiles()
+            self._send_json({"ok": True, "id": sid})
         else:
             self.send_response(404); self.send_header("Content-Length","0"); self.end_headers()
 
     def _chat_page(self):
-        self._send_html("""<!DOCTYPE html><html><head>
+        self._send_html("""<!DOCTYPE html>
+<html>
+<head>
 <meta charset="UTF-8"><title>Blue Fish v3</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
-body{background:#0d1117;color:#e6edf3;font-family:monospace;
-  display:flex;flex-direction:column;height:100dvh;}
-header{padding:14px 16px;border-bottom:1px solid #30363d;
-  color:#38bdf8;font-size:16px;font-weight:700;letter-spacing:2px;
-  display:flex;align-items:center;gap:10px;}
-#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;}
-.msg{max-width:80%;padding:10px 14px;border-radius:12px;
-  line-height:1.5;font-size:14px;word-break:break-word;}
+body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;height:100dvh;}
+.app{display:grid;grid-template-columns:1fr 420px;height:100dvh;}
+.phdr{padding:12px 16px;border-bottom:1px solid #30363d;display:flex;
+  align-items:center;gap:8px;font-size:14px;font-weight:700;letter-spacing:2px;}
+/* ── Chat ── */
+.chat{display:flex;flex-direction:column;}
+.chat .phdr{color:#38bdf8;border-right:1px solid #30363d;}
+.dot{width:8px;height:8px;border-radius:50%;background:#3fb950;flex-shrink:0;
+  animation:pulse 2s ease-in-out infinite;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+#log{flex:1;overflow-y:auto;padding:14px;display:flex;
+  flex-direction:column;gap:8px;border-right:1px solid #30363d;}
+.msg{max-width:85%;padding:9px 13px;border-radius:10px;
+  line-height:1.5;font-size:13px;word-break:break-word;}
 .user{background:#21262d;align-self:flex-end;border:1px solid #30363d;}
 .bot{background:#0c2d4a;align-self:flex-start;border:1px solid #1f4e79;color:#7dd3fc;}
 .typing{color:#484f58;font-style:italic;}
-form{display:flex;gap:8px;padding:12px 16px;border-top:1px solid #30363d;}
-input{flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;
-  border-radius:8px;padding:10px 14px;font-family:monospace;font-size:14px;outline:none;}
-input:focus{border-color:#38bdf8;}
-button{background:#38bdf8;color:#0d1117;border:none;border-radius:8px;
-  padding:10px 18px;font-family:monospace;font-size:14px;font-weight:700;cursor:pointer;}
-button:active{background:#0ea5e9;}
-</style></head><body>
-<header>🐟 BLUE FISH v3.0</header>
-<div id="log"></div>
-<form id="f">
-  <input id="i" placeholder="Type a message..." autocomplete="off">
-  <button type="submit">Send</button>
-</form>
+.cf{display:flex;gap:8px;padding:10px 14px;border-top:1px solid #30363d;border-right:1px solid #30363d;}
+.cf input{flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;
+  border-radius:7px;padding:9px 13px;font-family:monospace;font-size:13px;outline:none;}
+.cf input:focus{border-color:#38bdf8;}
+.cf button{background:#38bdf8;color:#0d1117;border:none;border-radius:7px;
+  padding:9px 16px;font-weight:700;cursor:pointer;font-family:monospace;font-size:13px;}
+/* ── Profiles panel ── */
+.profs{display:flex;flex-direction:column;min-height:0;}
+.profs .phdr{color:#a5d6a7;justify-content:space-between;}
+.hdr-l{display:flex;align-items:center;gap:8px;}
+.new-btn{background:#1a3a2a;color:#3fb950;border:1px solid #3fb950;border-radius:6px;
+  padding:4px 11px;font-family:monospace;font-size:12px;cursor:pointer;letter-spacing:1px;}
+.new-btn:hover{background:#3fb950;color:#0d1117;}
+#plist{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;}
+/* ── Card ── */
+.card{background:#161b22;border:1px solid #30363d;border-radius:10px;overflow:hidden;}
+.card-head{padding:10px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid #21262d;}
+.card-name{flex:1;font-size:14px;font-weight:700;cursor:pointer;user-select:none;}
+.card-name:hover{color:#38bdf8;}
+.card-sid{font-size:10px;color:#30363d;}
+.del-btn{background:none;border:none;color:#484f58;font-size:15px;cursor:pointer;
+  padding:2px 6px;border-radius:4px;}
+.del-btn:hover{color:#f85149;background:#2d1515;}
+.card-body{padding:12px 14px;display:flex;flex-direction:column;gap:9px;}
+/* IQ */
+.iq-row{display:flex;align-items:center;gap:8px;}
+.iq-lbl{font-size:10px;color:#484f58;width:16px;}
+.iq-bar{flex:1;height:7px;background:#21262d;border-radius:4px;overflow:hidden;}
+.iq-fill{height:100%;border-radius:4px;transition:width .4s,background .4s;}
+.iq-val{font-size:13px;font-weight:700;cursor:pointer;min-width:28px;text-align:right;}
+.iq-val:hover{text-decoration:underline;}
+/* Stats */
+.stats{font-size:11px;color:#484f58;line-height:1.7;}
+/* Facts */
+.facts-lbl{font-size:10px;color:#484f58;letter-spacing:1px;margin-bottom:5px;}
+.fact-item{display:flex;align-items:flex-start;gap:5px;padding:2px 0;}
+.fact-txt{flex:1;font-size:12px;color:#c9d1d9;line-height:1.4;}
+.fact-x{background:none;border:none;color:#484f58;cursor:pointer;
+  font-size:14px;line-height:1;padding:0 2px;flex-shrink:0;}
+.fact-x:hover{color:#f85149;}
+.fact-add{display:flex;gap:6px;margin-top:4px;}
+.fact-add input{flex:1;background:#0d1117;color:#e6edf3;border:1px solid #30363d;
+  border-radius:5px;padding:5px 9px;font-family:monospace;font-size:12px;outline:none;}
+.fact-add input:focus{border-color:#38bdf8;}
+.fact-add button{background:#0c2d4a;color:#38bdf8;border:1px solid #1f4e79;
+  border-radius:5px;padding:5px 10px;font-family:monospace;font-size:12px;cursor:pointer;}
+.fact-add button:hover{background:#1f4e79;}
+.empty{color:#484f58;font-size:12px;text-align:center;padding:36px 12px;line-height:1.8;}
+/* inline edit */
+.e-inp{background:#0d1117!important;color:#e6edf3!important;border:1px solid #38bdf8!important;
+  border-radius:5px;padding:3px 7px;font-family:monospace;font-size:13px;outline:none;width:100%;}
+/* modal */
+.mbg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);
+  z-index:100;align-items:center;justify-content:center;}
+.mbg.show{display:flex;}
+.modal{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:24px;width:280px;}
+.modal h3{color:#a5d6a7;letter-spacing:2px;font-size:13px;margin-bottom:14px;}
+.mlbl{font-size:10px;color:#484f58;margin-top:12px;margin-bottom:4px;letter-spacing:1px;}
+.modal input{width:100%;background:#0d1117;color:#e6edf3;border:1px solid #30363d;
+  border-radius:6px;padding:8px 11px;font-family:monospace;font-size:13px;outline:none;}
+.modal input:focus{border-color:#38bdf8;}
+.mbtns{display:flex;gap:8px;margin-top:18px;}
+.mbtns button{flex:1;padding:9px;border-radius:6px;border:none;
+  font-family:monospace;font-size:13px;font-weight:700;cursor:pointer;}
+.bok{background:#3fb950;color:#0d1117;}
+.bok:hover{background:#4fc761;}
+.bno{background:#21262d;color:#e6edf3;}
+.bno:hover{background:#30363d;}
+/* responsive */
+@media(max-width:720px){
+  .app{grid-template-columns:1fr;grid-template-rows:1fr 1fr;}
+  .chat{border-right:none;}
+  #log,.cf{border-right:none;}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="chat">
+    <div class="phdr"><div class="dot"></div>🐟 BLUE FISH v3.0</div>
+    <div id="log"></div>
+    <form class="cf" id="cf">
+      <input id="ci" placeholder="Type a message..." autocomplete="off">
+      <button type="submit">Send</button>
+    </form>
+  </div>
+  <div class="profs">
+    <div class="phdr">
+      <div class="hdr-l">👤 VOICE PROFILES <span id="pcnt" style="color:#484f58;font-size:11px;font-weight:normal;"></span></div>
+      <button class="new-btn" id="new-btn">+ NEW</button>
+    </div>
+    <div id="plist"></div>
+  </div>
+</div>
+<div class="mbg" id="modal">
+  <div class="modal">
+    <h3>NEW PROFILE</h3>
+    <div class="mlbl">NAME</div>
+    <input id="mn" placeholder="e.g. Eamonn">
+    <div class="mlbl">INTELLIGENCE (1–100)</div>
+    <input id="mi" type="number" min="1" max="100" value="50">
+    <div class="mbtns">
+      <button class="bno" id="mcx">Cancel</button>
+      <button class="bok" id="mok">Create</button>
+    </div>
+  </div>
+</div>
 <script>
 var pending = false;
 
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function iqColor(v) {
+  if (v < 34) return '#f85149';
+  if (v < 67) return '#d29922';
+  return '#3fb950';
+}
+function ago(str) {
+  if (!str) return '—';
+  var d = new Date(str.replace(' ','T'));
+  if (isNaN(d)) return str;
+  var s = Math.floor((Date.now() - d) / 1000);
+  if (s < 60)    return 'just now';
+  if (s < 3600)  return Math.floor(s/60) + 'm ago';
+  if (s < 86400) return Math.floor(s/3600) + 'h ago';
+  return Math.floor(s/86400) + 'd ago';
+}
+function post(url, data, cb) {
+  var body = Object.keys(data).map(function(k){ return k+'='+encodeURIComponent(data[k]); }).join('&');
+  fetch(url, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:body})
+    .then(function(r){ return r.json(); }).then(cb || function(){}).catch(console.error);
+}
+
+function renderProfiles(ps) {
+  var el = document.getElementById('plist');
+  var ids = Object.keys(ps);
+  document.getElementById('pcnt').textContent = ids.length ? '(' + ids.length + ')' : '';
+  if (!ids.length) {
+    el.innerHTML = '<div class="empty">No voice profiles yet.<br>Blue Fish creates one automatically<br>the first time it hears a new voice.<br><br>Or tap <strong style="color:#3fb950">+ NEW</strong> to add one manually.</div>';
+    return;
+  }
+  el.innerHTML = '';
+  ids.forEach(function(sid) {
+    var p = ps[sid];
+    var iq = parseInt(p.intelligence) || 50;
+    var col = iqColor(iq);
+    var facts = p.facts || [];
+
+    var factsHtml = '';
+    if (facts.length) {
+      factsHtml = '<div><div class="facts-lbl">FACTS</div>';
+      facts.forEach(function(f, i) {
+        factsHtml += '<div class="fact-item">'
+          + '<span class="fact-txt">' + esc(f) + '</span>'
+          + '<button class="fact-x" data-sid="' + esc(sid) + '" data-idx="' + i + '">×</button>'
+          + '</div>';
+      });
+      factsHtml += '</div>';
+    }
+
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      '<div class="card-head">'
+      + '<span class="card-name" data-sid="' + esc(sid) + '">' + esc(p.name || sid) + '</span>'
+      + '<span class="card-sid">' + esc(sid) + '</span>'
+      + '<button class="del-btn" data-sid="' + esc(sid) + '" title="Delete">🗑</button>'
+      + '</div>'
+      + '<div class="card-body">'
+      + '<div class="iq-row">'
+      + '<span class="iq-lbl">IQ</span>'
+      + '<div class="iq-bar"><div class="iq-fill" style="width:' + iq + '%;background:' + col + '"></div></div>'
+      + '<span class="iq-val" data-sid="' + esc(sid) + '" data-iq="' + iq + '">' + iq + '</span>'
+      + '</div>'
+      + '<div class="stats">'
+      + esc(p.interactions || 0) + ' interactions'
+      + ' &nbsp;·&nbsp; joined ' + esc(p.first_seen || '—')
+      + '<br>last seen: ' + ago(p.last_seen)
+      + (p.fingerprint ? '' : ' &nbsp;<span style="color:#484f58;font-size:10px;">(manual)</span>')
+      + '</div>'
+      + factsHtml
+      + '<div class="fact-add">'
+      + '<input class="fa-inp" data-sid="' + esc(sid) + '" placeholder="Add a fact...">'
+      + '<button class="fa-btn" data-sid="' + esc(sid) + '">+</button>'
+      + '</div>'
+      + '</div>';
+    el.appendChild(card);
+  });
+}
+
+function loadProfiles() {
+  fetch('/profiles').then(function(r){ return r.json(); }).then(renderProfiles).catch(console.error);
+}
+
+// ── Event delegation for all profile interactions ──
+document.getElementById('plist').addEventListener('click', function(e) {
+  var t = e.target;
+  var sid = t.dataset.sid;
+  if (t.classList.contains('fact-x')) {
+    post('/profile/fact/del', {id: sid, idx: t.dataset.idx}, loadProfiles);
+  } else if (t.classList.contains('del-btn')) {
+    if (confirm('Delete ' + sid + ' permanently?'))
+      post('/profile/delete', {id: sid}, loadProfiles);
+  } else if (t.classList.contains('card-name')) {
+    editName(sid, t.textContent, t);
+  } else if (t.classList.contains('iq-val')) {
+    editIQ(sid, t.dataset.iq, t);
+  } else if (t.classList.contains('fa-btn')) {
+    var inp = document.querySelector('.fa-inp[data-sid="' + sid + '"]');
+    if (inp) submitFact(sid, inp);
+  }
+});
+document.getElementById('plist').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' && e.target.classList.contains('fa-inp')) {
+    e.preventDefault();
+    submitFact(e.target.dataset.sid, e.target);
+  }
+});
+function submitFact(sid, inp) {
+  var f = (inp.value || '').trim();
+  if (!f) return;
+  post('/profile/fact/add', {id: sid, fact: f}, function(){ inp.value = ''; loadProfiles(); });
+}
+
+// ── Inline edit: name ──
+function editName(sid, cur, el) {
+  var inp = document.createElement('input');
+  inp.className = 'e-inp'; inp.value = cur;
+  el.textContent = ''; el.appendChild(inp);
+  inp.focus(); inp.select();
+  inp.onblur = function() {
+    var v = (inp.value || '').trim();
+    if (!v) { loadProfiles(); return; }
+    post('/profile/update', {id: sid, field: 'name', value: v}, loadProfiles);
+  };
+  inp.onkeydown = function(e) {
+    if (e.key === 'Enter') inp.blur();
+    if (e.key === 'Escape') { inp.value = cur; inp.blur(); }
+  };
+}
+
+// ── Inline edit: IQ ──
+function editIQ(sid, cur, el) {
+  var inp = document.createElement('input');
+  inp.className = 'e-inp'; inp.type = 'number'; inp.min = 1; inp.max = 100;
+  inp.value = cur; inp.style.width = '52px'; inp.style.textAlign = 'center';
+  el.textContent = ''; el.appendChild(inp);
+  inp.focus(); inp.select();
+  inp.onblur = function() {
+    var v = Math.max(1, Math.min(100, parseInt(inp.value) || 50));
+    post('/profile/update', {id: sid, field: 'intelligence', value: v}, loadProfiles);
+  };
+  inp.onkeydown = function(e) {
+    if (e.key === 'Enter') inp.blur();
+    if (e.key === 'Escape') { inp.value = cur; inp.blur(); }
+  };
+}
+
+// ── Add profile modal ──
+document.getElementById('new-btn').onclick = function() {
+  document.getElementById('modal').classList.add('show');
+  document.getElementById('mn').focus();
+};
+document.getElementById('mcx').onclick = closeModal;
+document.getElementById('mok').onclick = createProfile;
+document.getElementById('modal').onclick = function(e) { if (e.target === this) closeModal(); };
+document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeModal(); });
+document.getElementById('mn').onkeydown = function(e) { if (e.key === 'Enter') document.getElementById('mi').focus(); };
+document.getElementById('mi').onkeydown = function(e) { if (e.key === 'Enter') createProfile(); };
+
+function closeModal() { document.getElementById('modal').classList.remove('show'); }
+function createProfile() {
+  var name  = document.getElementById('mn').value.trim();
+  var intel = Math.max(1, Math.min(100, parseInt(document.getElementById('mi').value) || 50));
+  if (!name) return;
+  post('/profile/add', {name: name, intel: intel}, function(r) {
+    if (r.ok) {
+      closeModal();
+      document.getElementById('mn').value = '';
+      document.getElementById('mi').value = 50;
+      loadProfiles();
+    }
+  });
+}
+
+// ── Chat ──
 function addMsg(text, cls) {
   var log = document.getElementById('log');
   var m = document.createElement('div');
-  m.className = 'msg ' + cls;
-  m.textContent = text;
-  log.appendChild(m);
-  log.scrollTop = log.scrollHeight;
+  m.className = 'msg ' + cls; m.textContent = text;
+  log.appendChild(m); log.scrollTop = log.scrollHeight;
   return m;
 }
-
-document.getElementById('f').addEventListener('submit', function(e) {
+document.getElementById('cf').addEventListener('submit', function(e) {
   e.preventDefault();
   if (pending) return;
-  var msg = document.getElementById('i').value.trim();
+  var msg = document.getElementById('ci').value.trim();
   if (!msg) return;
   addMsg(msg, 'user');
-  document.getElementById('i').value = '';
+  document.getElementById('ci').value = '';
   pending = true;
-
-  var typing = addMsg('thinking...', 'bot typing');
-
-  fetch('/chat', {method:'POST',
-    headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:'msg=' + encodeURIComponent(msg)});
-
+  var t = addMsg('thinking...', 'bot typing');
+  fetch('/chat', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'msg='+encodeURIComponent(msg)});
   var known = document.querySelectorAll('.bot:not(.typing)').length;
-
-  function poll() {
-    fetch('/history').then(r => r.json()).then(h => {
-      var bots = h.filter(m => m.role === 'assistant');
-      if (bots.length > known) {
-        typing.remove();
-        addMsg(bots[bots.length - 1].content, 'bot');
-        pending = false;
-      } else {
-        setTimeout(poll, 500);
-      }
+  (function poll() {
+    fetch('/history').then(function(r){ return r.json(); }).then(function(h) {
+      var bs = h.filter(function(m){ return m.role === 'assistant'; });
+      if (bs.length > known) { t.remove(); addMsg(bs[bs.length-1].content, 'bot'); pending = false; }
+      else setTimeout(poll, 500);
     });
-  }
-  setTimeout(poll, 600);
+  })();
 });
+
+loadProfiles();
+setInterval(loadProfiles, 20000);
 </script>
-</body></html>""")
+</body>
+</html>""")
 
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
