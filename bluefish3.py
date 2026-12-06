@@ -5,7 +5,12 @@ import os, sys, json, time, threading, subprocess, queue, secrets, re, wave, glo
 sys.stdout.reconfigure(line_buffering=True)
 
 import numpy as np
-import whisper
+try:
+    from faster_whisper import WhisperModel as _WhisperModel
+    _USE_FASTER_WHISPER = True
+except ImportError:
+    import whisper
+    _USE_FASTER_WHISPER = False
 import urllib.request
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
@@ -514,15 +519,21 @@ def ask_ollama(user_text):
 
 # ── Whisper STT ───────────────────────────────────────────────────────────────
 print("[Whisper] Loading...")
-whisper_model = whisper.load_model("tiny")
-print("[Whisper] Ready")
+if _USE_FASTER_WHISPER:
+    whisper_model = _WhisperModel("tiny", device="cpu", compute_type="int8")
+    print("[Whisper] Ready (faster-whisper)")
+else:
+    whisper_model = whisper.load_model("tiny")
+    print("[Whisper] Ready (openai-whisper) — install faster-whisper for 4x speed")
 
 def transcribe(audio_np):
     audio_f32 = audio_np.astype(np.float32) / 32768.0
     if SAMPLERATE != 16000:
-        import scipy.signal
-        audio_f32 = scipy.signal.resample_poly(
-            audio_f32, 16000, SAMPLERATE).astype(np.float32)
+        step = max(1, SAMPLERATE // 16000)
+        audio_f32 = audio_f32[::step]
+    if _USE_FASTER_WHISPER:
+        segs, _ = whisper_model.transcribe(audio_f32, language="en", beam_size=1, vad_filter=True)
+        return " ".join(s.text for s in segs).strip()
     return whisper_model.transcribe(audio_f32, fp16=False, language="en")["text"].strip()
 
 # ── Microphone loop ───────────────────────────────────────────────────────────
