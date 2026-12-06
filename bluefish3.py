@@ -133,7 +133,7 @@ def speak(text):
         try:
             r = subprocess.run(
                 ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX,
-                 "vol", "0.3",           # safe level for USB amp
+                 "vol", "0.45",          # safe level for USB amp (alan peaks lower than ryan)
                  "equalizer", "3000", "1.5q", "3",  # +3dB at 3kHz — JARVIS crispness
                  "reverb", "8"],         # barely-there room quality
                 capture_output=True, timeout=30
