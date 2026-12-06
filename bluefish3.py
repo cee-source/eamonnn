@@ -868,6 +868,8 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
         if not self._check_session():
             self.send_response(403); self.send_header("Content-Length","0"); self.end_headers(); return
 
+        global _enrolling
+
         if path == "/chat":
             msg = params.get("msg", [""])[0].strip()
             if msg:
@@ -941,7 +943,6 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             }
             _save_profiles()
             # Auto-start voice enrollment for the new profile
-            global _enrolling
             _enrolling = {'pid': sid, 'samples': [], 'round': 0}
             def _go(n=name):
                 speak(f"Profile created for {n}. Let's register their voice. "
@@ -950,7 +951,6 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             threading.Thread(target=_go, daemon=True).start()
             self._send_json({"ok": True, "id": sid})
         elif path == "/profile/enroll":
-            global _enrolling
             pid = params.get("id", [""])[0]
             if pid not in _profiles:
                 self._send_json({"ok": False, "error": "not found"}); return
