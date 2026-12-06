@@ -138,37 +138,20 @@ def speak(text):
             framerate = wf.getframerate()
             pcm_data  = wf.readframes(wf.getnframes())
 
-        # ONE persistent aplay pipe — USB device stays open, no reinit gaps between chunks.
-        # 300ms speech + 25ms silence repeated keeps each burst well under the 800ms USB limit
-        # and the silence gap may reset the device's internal timer.
-        CHUNK_S = 0.30
-        GAP_S   = 0.025
-        chunk_bytes = int(framerate * CHUNK_S) * channels * sampwidth
-        gap_silence = b'\x00' * (int(framerate * GAP_S) * channels * sampwidth)
-
-        offset = 0
-        while offset < len(pcm_data):
-            spk = _find_speaker()
-            aplay_proc = subprocess.Popen(
-                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(framerate), '-c', str(channels)],
-                stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-            )
-            try:
-                while offset < len(pcm_data):
-                    end   = min(offset + chunk_bytes, len(pcm_data))
-                    chunk = pcm_data[offset:end]
-                    offset = end
-                    aplay_proc.stdin.write(chunk)
-                    if offset < len(pcm_data):
-                        aplay_proc.stdin.write(gap_silence)
-                    aplay_proc.stdin.flush()
-                aplay_proc.stdin.close()
-                aplay_proc.wait(timeout=30)
-                break
-            except BrokenPipeError:
-                # USB device disconnected mid-stream — wait for re-enumeration then resume
-                aplay_proc.kill()
-                time.sleep(1.0)
+        # Stream all audio in one continuous block — vol 0.3 prevents USB overload,
+        # so no chunking needed. If the device drops anyway, BrokenPipeError catches it.
+        spk = _find_speaker()
+        aplay_proc = subprocess.Popen(
+            ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(framerate), '-c', str(channels)],
+            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
+        try:
+            aplay_proc.stdin.write(pcm_data)
+            aplay_proc.stdin.close()
+            aplay_proc.wait(timeout=30)
+        except BrokenPipeError:
+            aplay_proc.kill()
+            time.sleep(0.8)
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
