@@ -23,6 +23,7 @@ WEB_PORT     = 8080
 # ── Gemini (primary AI) — get free key at aistudio.google.com ────────────────
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "YOUR_GEMINI_KEY_HERE")
 GEMINI_MODEL   = "gemini-1.5-flash"
+BYPASS_CODE    = "omega seven"      # say this + "intel" / "profile" / "report" to access profiles
 
 SYSTEM_PROMPT = (
     "You are Blue Fish — a real physical AI robot built by Eamonn (pronounced 'A-mun'), age 11. "
@@ -75,6 +76,148 @@ conversation   = []            # grows as chat goes — Blue Fish remembers ever
 valid_sessions = set()
 sessions_lock  = threading.Lock()
 audio_queue    = queue.Queue()
+
+# ── Voice Profiles ─────────────────────────────────────────────────────────────
+PROFILES_FILE = os.path.expanduser("~/bf_profiles.json")
+_profiles     = {}
+_pending_name = None   # speaker_id whose next utterance is their name
+
+def _load_profiles():
+    global _profiles
+    try:
+        if os.path.exists(PROFILES_FILE):
+            with open(PROFILES_FILE) as f:
+                _profiles = json.load(f)
+            print(f"[Profiles] {len(_profiles)} profile(s) loaded")
+    except Exception as e:
+        print(f"[Profiles] Load error: {e}"); _profiles = {}
+
+def _save_profiles():
+    try:
+        with open(PROFILES_FILE, 'w') as f:
+            json.dump(_profiles, f, indent=2)
+    except Exception as e:
+        print(f"[Profiles] Save error: {e}")
+
+def _make_fingerprint(audio_np):
+    """40-value MFCC fingerprint. Returns None on failure."""
+    try:
+        import librosa
+        y    = audio_np.astype(np.float32) / 32768.0
+        y16  = librosa.resample(y, orig_sr=SAMPLERATE, target_sr=16000)
+        mfcc = librosa.feature.mfcc(y=y16, sr=16000, n_mfcc=20)
+        return np.concatenate([mfcc.mean(axis=1), mfcc.std(axis=1)]).tolist()
+    except Exception as e:
+        print(f"[Profiles] Fingerprint error: {e}")
+        return None
+
+def _cosine(a, b):
+    a, b = np.array(a), np.array(b)
+    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))
+
+def identify_speaker(audio_np):
+    """Return (speaker_id, is_new). Registers a fresh profile for unknown voices."""
+    if len(audio_np) < SAMPLERATE:        # need ≥1 s for a reliable print
+        return "unknown", False
+    fp = _make_fingerprint(audio_np)
+    if fp is None:
+        return "unknown", False
+
+    best_id, best_sim = None, 0.0
+    for sid, p in _profiles.items():
+        stored = p.get('fingerprint')
+        if stored:
+            sim = _cosine(fp, stored)
+            if sim > best_sim:
+                best_sim, best_id = sim, sid
+
+    if best_id and best_sim >= 0.82:
+        _profiles[best_id]['last_seen'] = time.strftime('%Y-%m-%d %H:%M')
+        _save_profiles()
+        return best_id, False
+
+    # New voice — register
+    n   = len(_profiles) + 1
+    sid = f"person_{n:03d}"
+    _profiles[sid] = {
+        'name':         f"Person {n}",
+        'fingerprint':  fp,
+        'intelligence': 50,
+        'facts':        [],
+        'interactions': 0,
+        'first_seen':   time.strftime('%Y-%m-%d %H:%M'),
+        'last_seen':    time.strftime('%Y-%m-%d %H:%M'),
+    }
+    _save_profiles()
+    print(f"[Profiles] New speaker registered: {sid}")
+    return sid, True
+
+def _update_profile(speaker_id, text):
+    """Background: ask AI to extract facts + adjust intelligence score."""
+    p = _profiles.get(speaker_id)
+    if not p:
+        return
+    p['interactions'] = p.get('interactions', 0) + 1
+
+    prompt = (
+        f'Analyze this person\'s speech. Return ONLY valid JSON, nothing else.\n'
+        f'They said: "{text}"\n'
+        f'Return exactly this structure: {{"facts":["fact"],"iq_delta":0}}\n'
+        f'"facts": up to 2 short observations about them (interests, personality, age clues, '
+        f'knowledge level). Max 8 words each. Empty list if nothing new.\n'
+        f'"iq_delta": int from -3 to +3. Positive for complex vocabulary/reasoning, '
+        f'negative for very simple speech, 0 for average.'
+    )
+    try:
+        raw = ask_gemini(prompt) if GEMINI_API_KEY != "YOUR_GEMINI_KEY_HERE" else ask_ollama(prompt)
+        m = re.search(r'\{[^{}]*\}', raw, re.DOTALL)
+        if m:
+            data = json.loads(m.group())
+            for fact in data.get('facts', []):
+                if fact and len(fact) > 2 and fact not in p.get('facts', []):
+                    p.setdefault('facts', []).append(fact[:80])
+            delta = max(-5, min(5, int(data.get('iq_delta', 0))))
+            p['intelligence'] = max(1, min(100, p.get('intelligence', 50) + delta))
+    except Exception as e:
+        print(f"[Profiles] AI update error: {e}")
+    _save_profiles()
+
+def intel_report(speaker_id=None):
+    """Generate a spoken intel report for one profile, or all profiles."""
+    if not _profiles:
+        return "No profiles on record."
+    targets = ([speaker_id] if speaker_id and speaker_id in _profiles
+               else list(_profiles.keys()))
+    parts = []
+    for sid in targets:
+        p  = _profiles[sid]
+        nm = p.get('name', sid)
+        iq = p.get('intelligence', 50)
+        n  = p.get('interactions', 0)
+        fs = p.get('first_seen', 'unknown')
+        facts = p.get('facts', [])
+        s = (f"{nm}. Intelligence index {iq} out of 100. "
+             f"{n} interaction{'s' if n != 1 else ''}. First contact {fs}.")
+        if facts:
+            s += " Observations: " + "; ".join(facts[:5]) + "."
+        parts.append(s)
+    return "Intel report. " + "  Next subject: ".join(parts)
+
+def _check_intel_command(text):
+    """Return intel report string if bypass code + trigger word detected, else None."""
+    tl = text.lower()
+    if BYPASS_CODE.lower() not in tl:
+        return None
+    if not any(w in tl for w in ['profile', 'intel', 'report', 'scan', 'status', 'who']):
+        return None
+    # Check if a specific person's name was mentioned
+    for sid, p in _profiles.items():
+        name = p.get('name', '').lower()
+        if name and 'person' not in name and name in tl:
+            return intel_report(sid)
+    return intel_report()
+
+_load_profiles()
 
 # ── TTS (Piper) ───────────────────────────────────────────────────────────────
 _TMP_WAV = "/tmp/bf_speak.wav"
@@ -403,11 +546,48 @@ def listen_loop():
                     buf.clear(); silence_chunks = 0; in_speech = False
                     if len(audio_np) > SAMPLERATE * 0.5:
                         def _process(a=audio_np):
+                            global _pending_name
+                            speaker_id, is_new = identify_speaker(a)
                             text = transcribe(a)
-                            if text and len(text) > 2:
-                                print(f"You: {text}")
-                                reply = route_query(text)
-                                speak(reply)
+                            if not text or len(text) <= 2:
+                                return
+
+                            # Capture name if a new speaker was just registered
+                            if _pending_name:
+                                waiting_id    = _pending_name
+                                _pending_name = None
+                                clean = text.strip().split('\n')[0][:40]
+                                if waiting_id in _profiles:
+                                    _profiles[waiting_id]['name'] = clean
+                                    _save_profiles()
+                                    speak(f"Profile created. I'll remember you as {clean}.")
+                                    return
+
+                            name = _profiles.get(speaker_id, {}).get('name', 'You')
+                            print(f"{name}: {text}")
+
+                            # Bypass code intel report
+                            intel = _check_intel_command(text)
+                            if intel:
+                                speak(intel)
+                                return
+
+                            reply = route_query(text)
+                            speak(reply)
+
+                            # Greet new speaker and ask for their name
+                            if is_new and speaker_id != "unknown":
+                                _pending_name = speaker_id
+                                speak("New voice detected. What should I call you?")
+                                return
+
+                            # Background profile update
+                            if speaker_id != "unknown":
+                                threading.Thread(
+                                    target=_update_profile,
+                                    args=(speaker_id, text), daemon=True
+                                ).start()
+
                         threading.Thread(target=_process, daemon=True).start()
     finally:
         proc.terminate()
