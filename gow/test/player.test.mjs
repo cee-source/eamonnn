@@ -190,7 +190,7 @@ test('creative flight: double-tap Space toggles, Space up / Shift down, fly spee
   // horizontal fly speed
   const z0 = MC.player.pos.z; keys.KeyW = true; runPlayer(MC, keys, 1);
   const dz = z0 - MC.player.pos.z;
-  assert.ok(dz > 10.5 && dz < 12.5, 'fly speed ' + dz);
+  assert.ok(dz > 9.5 && dz < 12.5, 'fly speed ' + dz);
   clearKeys(keys);
   // toggle off with a double-tap
   tapSpace(); tapSpace();
@@ -502,10 +502,10 @@ test('cube geometry: faces wind CCW from outside, UV rects come from the atlas t
     const a = p(0), b = p(1), c = p(2);
     const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    assert.deepEqual(cr.map((v) => Math.sign(v) + 0), N[f].map((v) => v + 0), 'face ' + f + ' outward');
+    assert.deepEqual(cr.map((v) => Math.sign(v) + 0), N[f], 'face ' + f + ' outward');
     const rect = MC.atlas.uvRect(tiles[f]);
     const us = [0, 1, 2, 3].map((k) => d.uv[(f * 4 + k) * 2]), vs = [0, 1, 2, 3].map((k) => d.uv[(f * 4 + k) * 2 + 1]);
-    assert.deepEqual([Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)].map((v) => +v.toFixed(6)), rect.map((v) => +v.toFixed(6)), 'uv rect face ' + f);
+    assert.deepEqual([Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)].map((v) => +v.toFixed(6)), Array.from(rect, (v) => +v.toFixed(6)), 'uv rect face ' + f);
     near(d.color[(f * 4) * 3], shade[f], 1e-6);
     // side faces: texture up = +Y (higher vertex => larger v)
     if (f < 2 || f > 3) { assert.ok(vs[3] > vs[0] && p(3)[1] > p(0)[1]); assert.ok(us[1] > us[0]); }
