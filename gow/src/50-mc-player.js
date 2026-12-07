@@ -25,6 +25,7 @@
   const AIR_MAX = 15, DOUBLE_TAP = 0.3, FOV_KICK = 8, FOV_RATE = 10;
   const SWING_TIME = 0.25;
   const EMPTY = {};
+  const _in = { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false, flyUp: false, flyDown: false, yaw: 0 }; // reused Body input
 
   let env = null;
   let body = null;
@@ -179,7 +180,7 @@
     } else {
       opts.map = iconTexture(id); opts.side = T.DoubleSide;
     }
-    if (forHand) opts.depthTest = false;
+    if (forHand) { opts.depthTest = false; opts.fog = false; }
     m = new T.MeshBasicMaterial(opts);
     if (forHand) handMats.push(m);
     cache.set(id, m);
@@ -294,7 +295,9 @@
       const sprint = fwd > 0 && !sneak && (ctrl || S.sprintLatch);
       const world = MC.world;
       if (world) {
-        b.step(world, { fwd: fwd, strafe: str, jump: jump, sneak: sneak, sprint: sprint, yaw: e && e.getYaw ? e.getYaw() : 0 }, dt);
+        _in.fwd = fwd; _in.strafe = str; _in.jump = jump; _in.sneak = sneak; _in.sprint = sprint;
+        _in.yaw = e && e.getYaw ? e.getYaw() : 0;
+        b.step(world, _in, dt);
         if (S.sprintLatch && b.collidedH) S.sprintLatch = false;
         if (b.flying && b.onGround && sneak) b.setFlying(false);
       }

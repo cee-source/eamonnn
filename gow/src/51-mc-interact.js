@@ -413,7 +413,7 @@
 
   function dropItem(x, y, z, itemId, count, vx, vy, vz, delay) {
     itemId = itemId | 0; count = count | 0;
-    if (itemId <= 0 || count <= 0) return null;
+    if (itemId <= 0 || count <= 0) return false;
     let d = null;
     for (let i = 0; i < drops.length; i++) if (!drops[i].on) { d = drops[i]; break; }
     if (!d) {
@@ -431,7 +431,7 @@
     d.delay = delay === undefined ? DROP_DELAY : delay;
     d.phase = rng() * 6.28;
     if (d.mesh) d.mesh.visible = false;
-    return d;
+    return true;
   }
   function removeDrop(d) {
     if (!d.on) return;
