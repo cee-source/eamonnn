@@ -395,7 +395,7 @@
 
   // ---- hand model -------------------------------------------------------------------------------------------------------------
   // rig: camera -> group (base pose + animation offsets) -> held mesh (block cube / item quad) | arm box
-  const BASE = { x: 0.42, y: -0.40, z: -0.72 };
+  const BASE = { x: 0.40, y: -0.24, z: -0.60 }; // NDC-checked at fov 70 / 16:9: cube spans x 0.36..0.72, y -1.08..-0.29
   const HAND = { dipDown: 0.12, dipUp: 0.18 };
 
   function attachHand(camera) {
@@ -407,9 +407,9 @@
       const held = new T.Mesh(blockGeometry(MC.B ? MC.B.STONE : 3) || undefined, itemMaterial(MC.B ? MC.B.STONE : 3, true) || undefined);
       held.frustumCulled = false; held.renderOrder = 999; held.visible = false;
       const armMat = new T.MeshBasicMaterial({ color: 0xc89a78, depthTest: false });
-      const arm = new T.Mesh(new T.BoxGeometry(0.2, 0.2, 0.75), armMat);
+      const arm = new T.Mesh(new T.BoxGeometry(0.14, 0.14, 0.7), armMat);
       arm.frustumCulled = false; arm.renderOrder = 999;
-      arm.position.set(0.05, -0.08, 0.1); arm.rotation.set(0.35, 0.35, 0);
+      arm.position.set(0.1, -0.22, 0); arm.rotation.set(-0.9, 0.4, 0);
       group.add(arm); group.add(held);
       handMeshObj = {
         group: group, held: held, arm: arm, T: T,
@@ -446,11 +446,11 @@
     h.held.visible = !!(g && m);
     const isBlock = id < 256 && MC.BLOCKS[id];
     if (isBlock && MC.BLOCKS[id].shape !== 'cross') {
-      h.held.scale.set(0.36, 0.36, 0.36); h.held.position.set(0, 0, 0); h.held.rotation.set(0.25, -0.75, 0.05);
+      h.held.scale.set(0.18, 0.18, 0.18); h.held.position.set(0, 0, 0); h.held.rotation.set(0.25, -0.75, 0.05);
     } else if (isBlock) {
-      h.held.scale.set(0.5, 0.5, 0.5); h.held.position.set(0, 0.05, 0); h.held.rotation.set(0.1, -0.4, 0);
+      h.held.scale.set(0.3, 0.3, 0.3); h.held.position.set(0, 0.03, 0); h.held.rotation.set(0.1, -0.4, 0);
     } else {
-      h.held.scale.set(0.62, 0.62, 0.62); h.held.position.set(-0.02, 0.06, 0); h.held.rotation.set(0.15, -0.55, -0.35);
+      h.held.scale.set(0.32, 0.32, 0.32); h.held.position.set(-0.02, 0.06, 0); h.held.rotation.set(0.15, -0.55, -0.35);
     }
   }
 
@@ -459,7 +459,7 @@
     let x = BASE.x, y = BASE.y, z = BASE.z, rx = 0, ry = 0, rz = 0;
     if (swingT >= 0) {
       const t = swingT > 1 ? 1 : swingT, s = sin(t * PI), q = sin(sqrt(t) * PI), q2 = sin(sqrt(t) * 2 * PI);
-      x -= 0.3 * q; y += 0.12 * q2; z -= 0.2 * s;
+      x -= 0.22 * q; y += 0.1 * q2; z -= 0.15 * s;
       rx = -1.0 * q; ry = 0.35 * sin(t * t * PI); rz = -0.25 * q;
     }
     y -= h.dip * 0.65; rx -= h.dip * 0.4;

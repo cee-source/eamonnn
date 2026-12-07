@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "html": "/home/user/eamonnn/index.html",
+  "html": "/home/user/eamonnn/gow/out/index.html",
   "scenario": "play",
   "pageErrors": [],
   "consoleErrors": [],
@@ -21,7 +21,7 @@
     "/home/user/eamonnn/gow/harness/out/smoke/play-1.png"
   ],
   "logs": [
-    "camera before/after W [21,1.6,29] [21,1.6,51.58479999999977]"
+    "camera before/after W [21,1.6,29] [21,1.6,48.76239999999476]"
   ],
   "mockTHREEnames": [
     "BackSide",
