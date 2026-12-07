@@ -1,0 +1,12 @@
+name: WarriorDiary
+version: 0.1.0
+main: com.eamonn.warrior.WarriorPlugin
+api-version: "1.20"
+description: Noob-to-warrior adventure with levels, quests and custom items.
+commands:
+  warrior:
+    description: Warrior stats, items and admin tools
+    usage: /warrior [stats|quest|items|give <id>|npc]
+  quest:
+    description: Show your current quest
+    usage: /quest
