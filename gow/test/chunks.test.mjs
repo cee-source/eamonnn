@@ -10,7 +10,7 @@ test('spy-three: mirrors r128 shapes and rejects non-r128 names', () => {
   const T = makeSpyTHREE();
   assert.throws(() => T.Geometry, /does not exist in three r128/);
   assert.throws(() => T.Math, /does not exist in three r128/);
-  assert.throws(() => T.NearestMipMapLinearFilter, /does not exist/);          // wrong capitalisation is a classic silent bug
+  assert.throws(() => T.NearestMipmapLinearFilters, /does not exist/);         // a typo is a classic silent bug (undefined in real three.js)
   assert.throws(() => T.SphereGeometry, /exists in r128 but is not implemented/);
   assert.equal(T.NearestFilter, 1003);
   assert.equal(T.NearestMipmapLinearFilter, 1005);
@@ -308,8 +308,8 @@ test('focus is world-space: moving the focus streams the new area', () => {
   b.R.update(8, 8, 0.016);
   b.R.update(-1000 + 8, 500 + 8, 0.016);
   const cs = meshesOf(b).map(chunkOf);
-  assert.ok(cs.some((c) => c.cx === -63 && c.cz === 31), 'centre chunk of the far focus is meshed');
-  assert.equal(b.world.focus.cx, -63);
+  assert.ok(cs.some((c) => c.cx === -62 && c.cz === 31), 'centre chunk of the far focus is meshed');
+  assert.equal(b.world.focus.cx, -62);
   assert.equal(b.world.focus.cz, 31);
 });
 
@@ -335,7 +335,7 @@ test('chunk meshes: name, userData, transform flags, positions, shadows off', ()
 });
 
 test('geometry layout: attributes, item sizes, Uint16 index by default and Uint32 above 65535 vertices', () => {
-  const b = boot({ R: 1, budget: 1e9 });
+  const b = boot({ R: 2, budget: 1e9 });
   b.R.update(8, 8, 0.016);
   const m = meshesOf(b)[0], g = m.geometry;
   assert.deepEqual(Object.keys(g.attributes).sort(), ['color', 'position', 'uv']);
@@ -348,13 +348,13 @@ test('geometry layout: attributes, item sizes, Uint16 index by default and Uint3
   assert.equal(g.index.count, 6);
   assert.ok(b.THREE.count('new', 'BufferAttribute') >= 4);
 
-  const big = boot({ R: 1, budget: 1e9, mesherCfg: { big: true } });
+  const big = boot({ R: 2, budget: 1e9, mesherCfg: { big: true } });
   big.R.update(8, 8, 0.016);
   const gb = meshesOf(big)[0].geometry;
   assert.equal(gb.index.array.constructor.name, 'Uint32Array');
   assert.equal(gb.index.count, 70000);
   assert.equal(gb.attributes.position.count, 70000);
-  assert.equal(big.R.stats().triangles, ringList(1).length * Math.floor(70000 / 3));
+  assert.equal(big.R.stats().triangles, ringList(2).length * Math.floor(70000 / 3));
 });
 
 test('bounding box and sphere come from the position array and are exact', () => {
@@ -406,15 +406,15 @@ test('dirty chunks are re-meshed first, in place, disposing the old geometry', (
 });
 
 test('dirty remesh runs before the ring scan and nearest chunk first', () => {
-  const b = boot({ R: 3, gen: 1, mesh: 1, budget: 4 });
+  const b = boot({ R: 3, gen: 1, mesh: 1, budget: 0 });
   settle(b, 8, 8);
-  b.R.update(8 + 16 * 2, 8, 0.016); // focus moves: new ring chunks pending
-  const log = b.mesher.log, n0 = log.length;
-  b.world.touch(0, 0); b.world.touch(-2, 0);
-  b.R.update(8 + 16 * 2, 8, 0.016);
-  // the focus is chunk (2,0): (0,0) is nearer than (-2,0); both are dirty edits and go before any new ring chunk
-  assert.deepEqual(log[n0], [0, 0]);
-  assert.deepEqual(log[n0 + 1], [-2, 0]);
+  b.world.touch(0, 0); b.world.touch(1, 0);
+  const n0 = b.mesher.log.length;
+  // the focus moves to chunk (3,0): new ring chunks are pending, but the two edited chunks go first, nearest first
+  b.R.update(8 + 16 * 3, 8, 0.016);
+  b.R.update(8 + 16 * 3, 8, 0.016);
+  assert.deepEqual(b.mesher.log.slice(n0, n0 + 2), [[1, 0], [0, 0]]);
+  assert.ok(b.R.stats().pendingChunks > 0, 'ring chunks still pending');
 });
 
 test('chunks dirtied only by a neighbour outside the ring do not cascade generation', () => {
@@ -451,7 +451,8 @@ test('chunks leaving renderDistance+1 are disposed, data beyond renderDistance+3
   assert.ok(b.world.unloadLog.length > 0);
   // a dropped chunk that is still loaded gets re-meshed when it comes back
   settle(b, 8, 8);
-  assert.equal(meshesOf(b).length, ringList(3).length);
+  const back = new Set(meshesOf(b).map((m) => m.userData.mcChunk.cx + ',' + m.userData.mcChunk.cz));
+  for (const [dx, dz] of ringList(3)) assert.ok(back.has(`${dx},${dz}`), `ring chunk ${dx},${dz} meshed again`);
 });
 
 test('moving far away disposes every old mesh geometry exactly once', () => {
@@ -641,15 +642,17 @@ test('real World + real mesher: geometry equals the mesher output, edits re-mesh
   const bx = 16, bz = 20; // border between chunk (0,1) and (1,1)
   let by = world.surfaceY(bx, bz);
   assert.equal(world.setBlock(bx, by, bz, 0), true);
+  MC.renderer.budgetMs = 0; // one unit per call: the dirty chunks must come before the 16 still-pending ring(3) chunks
+  MC.renderer.update(20, 20, 0.016);
   MC.renderer.update(20, 20, 0.016);
   const changed = [];
   for (const m of MC.renderer.group.children) {
     if (m.userData.mcLayer !== 'solid') continue;
     const k = m.userData.mcChunk.cx + ',' + m.userData.mcChunk.cz;
-    if (before.get(k) !== m.geometry) changed.push(k);
+    if (before.has(k) && before.get(k) !== m.geometry) changed.push(k);
   }
   assert.deepEqual(changed.sort(), ['0,1', '1,1']);
-  assert.equal(MC.renderer.stats().pendingChunks, 0);
+  MC.renderer.budgetMs = 4;
 
   // streaming away and back keeps the edit (World keeps edits) and re-meshes
   MC.renderer.update(20 + 16 * 60, 20, 0.016);

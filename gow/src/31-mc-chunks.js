@@ -339,7 +339,9 @@
     },
 
     setRenderDistance: function (n) {
-      n = Math.max(MIN_RD, Math.min(MAX_RD, Math.round(+n || S.R)));
+      n = +n;
+      if (n !== n) return;
+      n = Math.max(MIN_RD, Math.min(MAX_RD, Math.round(n)));
       if (n === S.R) return;
       S.R = n; renderer.renderDistance = n;
       S.fcx = S.fcz = 0x7fffffff; // next update() re-runs the focus bookkeeping (unload, rescan)
