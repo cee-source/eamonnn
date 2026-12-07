@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
   <title>Game of War</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -440,10 +441,104 @@
       background:rgba(255,60,60,0.85);
       box-shadow:0 0 30px rgba(255,80,80,0.60);
     }
+    /* MC: touch action buttons (jump / mine / place / inventory); the touch UI had none of these */
+    .mmc-btn {
+      position:fixed; display:none; align-items:center; justify-content:center;
+      width:clamp(48px,13vmin,68px); height:clamp(48px,13vmin,68px); border-radius:0;
+      background:rgba(0,0,0,0.42); border:2px solid rgba(255,255,255,0.55); color:#fff;
+      font:bold clamp(18px,5.5vmin,28px) 'Courier New',monospace; text-shadow:2px 2px #3f3f3f;
+      z-index:200; touch-action:none; user-select:none; -webkit-user-select:none;
+    }
+    .mmc-btn.mmc-on { background:rgba(255,255,255,0.4); }
+    #mmc-jump  { bottom:calc(8vh + clamp(60px,16vmin,88px) + 12px); right:4vw; }
+    #mmc-mine  { bottom:8vh; right:calc(4vw + clamp(60px,16vmin,88px) + 12px); }
+    #mmc-place { bottom:calc(8vh + clamp(48px,13vmin,68px) + 12px); right:calc(4vw + clamp(60px,16vmin,88px) + 12px); }
+    #mmc-inv   { top:10px; right:64px; width:40px; height:40px; font-size:20px; }
     #mobile-look-area {
       position:fixed; top:0; right:0; width:55%; height:100%;
       z-index:100; touch-action:none; display:none;
     }
+
+    /* ══════════════════════════════════════════════════════════
+       MC LAYER (Integration B). Everything here needs body.mc-on (set by MC.init), except the death screen and slider helpers.
+    ══════════════════════════════════════════════════════════ */
+    body.mc-on #hud {
+      background: rgba(0,0,0,0.5); border: 0; border-radius: 0; padding: 4px 12px; font-size: 14px; letter-spacing: 0;
+      font-family: 'Courier New', monospace; color: #fff; text-shadow: 2px 2px #3f3f3f; white-space: nowrap; max-width: 92vw; overflow: hidden;
+    }
+    body.mc-on #fullscreen-btn { border-radius: 0; background: rgba(0,0,0,0.55); border: 2px solid #555; }
+    body.mc-on #crosshair { mix-blend-mode: difference; }
+    body.mc-on #crosshair::before { top: 50%; left: 50%; width: 2px; height: 18px; background: #fff; transform: translate(-50%,-50%); }
+    body.mc-on #crosshair::after  { top: 50%; left: 50%; height: 2px; width: 18px; background: #fff; transform: translate(-50%,-50%); }
+    body.mc-on #player-hp-wrap { display: none !important; }
+    body.mc-dead #crosshair { display: none !important; }
+    body.mc-on:not(.mc-wand) #ammo-wrap { display: none !important; }
+    body.mc-on #ammo-wrap { bottom: 62px; right: 14px; border-radius: 0; }
+    body.mc-on #minimap-wrap { top: 46px; right: 14px; }
+    body.mc-on #minimap { image-rendering: pixelated; border: 2px solid #373737; }
+    body.mc-on #gold-wrap { top: 186px; right: 14px; border-radius: 0; border: 2px solid #373737; background: rgba(0,0,0,0.55); padding: 3px 9px; }
+    body.mc-on #chat-log { border: 0; border-radius: 0; background: rgba(0,0,0,0.45); color: #fff; text-shadow: 1px 1px #3f3f3f; font-family: 'Courier New', monospace; font-size: 12px; }
+    body.mc-on #chat-log .cmd { color: #aef; }
+    body.mc-on #chat-log .sys { color: #ffd37a; }
+    body.mc-on #chat-in { border-radius: 0; background: rgba(0,0,0,0.6); border: 1px solid #888; font-family: 'Courier New', monospace; }
+    body.mc-on #cmd-menu { bottom: 175px; }
+    body.mc-on #possess-hint { border-radius: 0; font-family: 'Courier New', monospace; }
+    @media (max-width: 1000px) { body.mc-on #chat-wrap { width: 220px; } }
+
+    /* ── Minecraft style GUI buttons (title screen, death screen) ── */
+    .mc-btn, body.mc-on .ts-btn {
+      width: 100%; padding: 10px 0; background: #8b8b8b; border: 2px solid #000; border-radius: 0;
+      box-shadow: inset 2px 2px 0 #c6c6c6, inset -2px -2px 0 #555;
+      color: #e0e0e0; text-shadow: 2px 2px #3f3f3f; font-family: 'Courier New', monospace; font-size: 16px;
+      letter-spacing: 0; text-transform: none; cursor: pointer; transition: none;
+    }
+    .mc-btn:hover, body.mc-on .ts-btn:hover:not(.ts-disabled) {
+      background: #6e7ba8; color: #ffffa0; border-color: #000; box-shadow: inset 2px 2px 0 #a9b4dc, inset -2px -2px 0 #3d4770;
+    }
+    body.mc-on .ts-btn.ts-disabled { background: #707070; color: #a0a0a0; border-color: #000; box-shadow: inset 2px 2px 0 #909090, inset -2px -2px 0 #555; cursor: default; }
+    body.mc-on #title-screen {
+      background-color: #8c8c8c; background-size: 96px 96px; image-rendering: pixelated; background-blend-mode: multiply;
+      box-shadow: inset 0 0 200px rgba(0,0,0,0.55);
+    }
+    body.mc-on .ts-title {
+      font-family: 'Courier New', monospace; font-weight: 900; font-size: 64px; letter-spacing: 4px; color: #d4d4d4; animation: none;
+      text-shadow: 4px 4px 0 #3f3f3f, 7px 7px 0 #151515;
+    }
+    body.mc-on .ts-subtitle { color: #ffff55; font-size: 14px; letter-spacing: 3px; text-shadow: 2px 2px #3f3f00; margin-top: 14px; }
+    body.mc-on .ts-title-sm { font-family: 'Courier New', monospace; font-size: 24px; letter-spacing: 2px; color: #fff; text-shadow: 3px 3px #3f3f3f; }
+    body.mc-on .ts-panel { min-width: 340px; margin-top: 30px; gap: 8px; }
+    body.mc-on .ts-back {
+      margin-top: 20px; padding: 9px 36px; background: #8b8b8b; border: 2px solid #000; color: #e0e0e0; font-size: 15px; letter-spacing: 0;
+      box-shadow: inset 2px 2px 0 #c6c6c6, inset -2px -2px 0 #555; text-shadow: 2px 2px #3f3f3f;
+    }
+    body.mc-on .ts-back:hover { background: #6e7ba8; color: #ffffa0; }
+    body.mc-on .ts-divider { background: rgba(255,255,255,0.18); }
+    body.mc-on .ts-ctrl-row { color: #d8d8d8; font-size: 12px; text-shadow: 1px 1px #3f3f3f; }
+    body.mc-on .ts-ctrl-row span:last-child { color: #a8a8a8; }
+    body.mc-on .ts-hdr { color: #ffff55 !important; letter-spacing: 3px !important; text-shadow: 2px 2px #3f3f00; }
+    body.mc-on .ts-ctrl-card { background: #8b8b8b; border: 2px solid #000; border-radius: 0; box-shadow: inset 2px 2px 0 #c6c6c6, inset -2px -2px 0 #555; transform: none; transition: none; }
+    body.mc-on .ts-ctrl-card:hover { background: #6e7ba8; transform: none; }
+    body.mc-on .ts-ctrl-label { color: #e0e0e0; text-shadow: 2px 2px #3f3f3f; letter-spacing: 1px; font-size: 14px; }
+    body.mc-on .ts-ctrl-desc { color: #c6c6c6; letter-spacing: 0; font-size: 11px; }
+    body.mc-on .ts-save-item { background: rgba(0,0,0,0.6); border: 2px solid #555; border-radius: 0; color: #e0e0e0; font-size: 13px; text-shadow: 1px 1px #3f3f3f; transition: none; }
+    body.mc-on .ts-save-item:hover { background: rgba(110,123,168,0.55); border-color: #fff; color: #ffffa0; }
+    body.mc-on .ts-save-date { color: #aaa; }
+    body.mc-on .ts-server-item { background: rgba(0,0,0,0.5); border: 2px solid #444; border-radius: 0; color: #888; }
+    .ts-field { width: 100%; display: flex; flex-direction: column; gap: 5px; color: #c6c6c6; font: 13px 'Courier New', monospace; text-shadow: 2px 2px #3f3f3f; }
+    .ts-field input[type=text] { background: #000; border: 2px solid #a0a0a0; border-radius: 0; color: #fff; font: 15px 'Courier New', monospace; padding: 8px 9px; outline: none; }
+    .ts-field input[type=text]:focus { border-color: #fff; }
+    .ts-field input[type=range] { width: 100%; accent-color: #9aa3c8; cursor: pointer; }
+    .ts-hint { color: #a8a8a8; font: 11px 'Courier New', monospace; text-shadow: 1px 1px #3f3f3f; text-align: center; width: 100%; }
+
+    /* ── Death screen (survival): separate from the castle game-over ── */
+    #mc-death {
+      display: none; position: fixed; inset: 0; z-index: 210; background: rgba(90,0,0,0.62);
+      flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      font-family: 'Courier New', monospace; color: #fff; text-shadow: 3px 3px #3f3f3f;
+    }
+    #mc-death .mcd-title { font-size: 52px; font-weight: 900; }
+    #mc-death .mcd-sub { font-size: 16px; color: #e8d0d0; margin-bottom: 14px; text-align: center; padding: 0 16px; }
+    #mc-death .mc-btn { width: 300px; }
   </style>
 </head>
 <body>
@@ -462,7 +557,7 @@
     <div class="ts-panel">
       <button class="ts-btn" onclick="tsNav('ts-world')">⚔ &nbsp;Singleplayer</button>
       <button class="ts-btn" onclick="tsNav('ts-multi')">⚑ &nbsp;Multiplayer</button>
-      <button class="ts-btn" onclick="tsNav('ts-settings')">⚙ &nbsp;Settings</button>
+      <button class="ts-btn" onclick="tsOpenSettings()">⚙ &nbsp;Settings</button>
     </div>
   </div>
 
@@ -470,10 +565,24 @@
   <div class="ts-section" id="ts-world">
     <div class="ts-title-sm">WORLD SELECT</div>
     <div class="ts-panel">
-      <button class="ts-btn" onclick="tsNav('ts-ctrl-pick')">⚔ &nbsp;Create New World</button>
+      <button class="ts-btn" onclick="tsOpenNewWorld()">⚔ &nbsp;Create New World</button>
       <button class="ts-btn ts-disabled" id="ts-load-btn" onclick="tsLoadWorld()">📜 &nbsp;Load Past World</button>
     </div>
     <div class="ts-back" onclick="tsNav('ts-main')">← &nbsp;BACK</div>
+  </div>
+
+  <!-- ── New World options (MC) ──────────────────────────────── -->
+  <div class="ts-section" id="ts-newworld">
+    <div class="ts-title-sm">CREATE NEW WORLD</div>
+    <div class="ts-panel">
+      <button class="ts-btn" id="ts-mode-btn" onclick="tsCycleMode()">Game Mode: Survival</button>
+      <div class="ts-hint" id="ts-mode-desc">Mine, craft and survive. Hunger and health matter.</div>
+      <div class="ts-field"><label for="ts-seed">Seed for the world generator</label>
+        <input id="ts-seed" type="text" maxlength="24" placeholder="leave blank for a random seed" autocomplete="off" spellcheck="false"></div>
+      <button class="ts-btn" id="ts-rd-btn" onclick="tsCycleRD()">Render Distance: 6 chunks</button>
+      <button class="ts-btn" onclick="tsCreateWorld()">Create New World</button>
+    </div>
+    <div class="ts-back" onclick="tsNav('ts-world')">Cancel</div>
   </div>
 
   <!-- ── Control Mode Picker ───────────────────────────────── -->
@@ -526,21 +635,35 @@
   <!-- ── Settings ───────────────────────────────────────────── -->
   <div class="ts-section" id="ts-settings">
     <div class="ts-title-sm">SETTINGS</div>
-    <div class="ts-panel" style="align-items:flex-start;width:360px">
-      <div style="color:#9a8050;font-size:10px;letter-spacing:5px;margin-bottom:10px">CONTROLS</div>
-      <div class="ts-ctrl-row"><span>WASD</span><span>Move Commander</span></div>
-      <div class="ts-ctrl-row"><span>Mouse</span><span>Look Around</span></div>
-      <div class="ts-ctrl-row"><span>F</span><span>Lock / Unlock Mouse</span></div>
-      <div class="ts-ctrl-row"><span>E</span><span>Possess Unit / Use Ability</span></div>
-      <div class="ts-ctrl-row"><span>Space (hold)</span><span>Voice Radio Command</span></div>
-      <div class="ts-ctrl-row"><span>Click Unit</span><span>Select / Possess</span></div>
-      <div class="ts-ctrl-row"><span>/</span><span>Command Menu</span></div>
-      <div class="ts-ctrl-row"><span>Ctrl+S</span><span>Save World</span></div>
+    <div class="ts-panel" style="align-items:flex-start;width:380px;margin-top:18px;max-height:70vh;overflow-y:auto">
+      <div class="ts-hdr" style="color:#9a8050;font-size:10px;letter-spacing:5px;margin-bottom:4px">VIDEO &amp; MOUSE</div>
+      <button class="ts-btn" id="st-rd" onclick="tsSettingCycle('renderDistance')">Render Distance: 6 chunks</button>
+      <div class="ts-field"><label id="st-fov-l">FOV: 70</label><input type="range" id="st-fov" min="50" max="110" step="1" value="70" oninput="tsSetting('fov', +this.value)"></div>
+      <div class="ts-field"><label id="st-sens-l">Mouse Sensitivity: 100%</label><input type="range" id="st-sens" min="25" max="300" step="5" value="100" oninput="tsSetting('mouseSens', this.value/100)"></div>
+      <button class="ts-btn" id="st-clouds" onclick="tsSettingToggle('clouds')">Clouds: On</button>
       <div class="ts-divider"></div>
-      <div style="color:#9a8050;font-size:10px;letter-spacing:5px;margin-bottom:10px">AUDIO</div>
+      <div class="ts-hdr" style="color:#9a8050;font-size:10px;letter-spacing:5px;margin-bottom:6px">CONTROLS</div>
+      <div class="ts-ctrl-row"><span>WASD</span><span>Move</span></div>
+      <div class="ts-ctrl-row"><span>Mouse</span><span>Look around</span></div>
+      <div class="ts-ctrl-row"><span>Space</span><span>Jump (double tap: fly in Creative)</span></div>
+      <div class="ts-ctrl-row"><span>Shift / Ctrl</span><span>Sneak / Sprint (or double tap W)</span></div>
+      <div class="ts-ctrl-row"><span>Left click</span><span>Mine / attack / possess friendly unit</span></div>
+      <div class="ts-ctrl-row"><span>Right click</span><span>Place block / use / talk / eat</span></div>
+      <div class="ts-ctrl-row"><span>1-9 / Wheel</span><span>Select hotbar slot</span></div>
+      <div class="ts-ctrl-row"><span>E</span><span>Inventory and crafting</span></div>
+      <div class="ts-ctrl-row"><span>Q</span><span>Drop item</span></div>
+      <div class="ts-ctrl-row"><span>G</span><span>Possess the unit / fort you look at</span></div>
+      <div class="ts-ctrl-row"><span>V (hold)</span><span>Voice radio command</span></div>
+      <div class="ts-ctrl-row"><span>T / Enter</span><span>Chat and commands</span></div>
+      <div class="ts-ctrl-row"><span>F</span><span>Lock / unlock mouse, leave possession</span></div>
+      <div class="ts-ctrl-row"><span>/</span><span>Command menu</span></div>
+      <div class="ts-ctrl-row"><span>F3</span><span>Debug screen</span></div>
+      <div class="ts-ctrl-row"><span>F6 / Ctrl+Shift+S</span><span>Save world</span></div>
+      <div class="ts-divider"></div>
+      <div class="ts-hdr" style="color:#9a8050;font-size:10px;letter-spacing:5px;margin-bottom:10px">AUDIO</div>
       <div style="color:#6a5838;font-size:11px">Procedural Web Audio API — no external files required.</div>
     </div>
-    <div class="ts-back" onclick="tsNav('ts-main')">← &nbsp;BACK</div>
+    <div class="ts-back" onclick="tsNav('ts-main')">Done</div>
   </div>
 
 </div>
@@ -595,6 +718,14 @@
     <div class="go-sub">THE WAR IS LOST.</div>
     <button class="go-restart" onclick="location.reload()">RESTART</button>
   </div>
+</div>
+
+<!-- Survival death screen (MC.die / MC.respawn) -->
+<div id="mc-death">
+  <div class="mcd-title">You died!</div>
+  <div class="mcd-sub"></div>
+  <button class="mc-btn" onclick="mcRespawn()">Respawn</button>
+  <button class="mc-btn" onclick="tsToTitle()">Title Screen</button>
 </div>
 
 <!-- Victory overlay -->
@@ -690,6 +821,7 @@ function updatePlayerHPBar(){
 }
 function damagePlayer(amt){
   if(_gameOver) return;
+  if(MC.on && MC.hurt(amt)) return; // MC: creative takes no damage; survival death = respawn screen (the castle game-over stays for a lost war)
   playerHP=Math.max(0,playerHP-amt);
   updatePlayerHPBar();
   if(playerHP<=0) triggerGameOver();
@@ -910,7 +1042,7 @@ function _initWind(){
 }
 function tickWind(){
   if(!_windGain||gameState!=='PLAYING') return;
-  const dx=camera.position.x-KEEP_POS.x, dz=camera.position.z-KEEP_POS.z;
+  const _wp=_cpos(), dx=_wp.x-KEEP_POS.x, dz=_wp.z-KEEP_POS.z; // MC: world eye
   const dist=Math.sqrt(dx*dx+dz*dz);
   const vol=Math.min(0.60, Math.max(0,(dist-30)/200)*0.60);
   _windGain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.8);
@@ -1472,7 +1604,7 @@ function destroyTower(tower){
     const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),rMat);
     m.position.set(x,y,z); m.rotation.y=ry; m.castShadow=m.receiveShadow=true; rubble.add(m);
   });
-  rubble.position.set(tower.wx,0.4,tower.wz); scene.add(rubble);
+  rubble.position.set(tower.wx,tower.mesh.position.y,tower.wz); scene.add(rubble);
   spawnShockwave(new THREE.Vector3(tower.wx,4,tower.wz));
   playAt(new THREE.Vector3(tower.wx,4,tower.wz),SND_CASTLE_FALL,15,1.5);
   chatPrint(`💥 Tower destroyed at (${Math.round(tower.wx)}, ${Math.round(tower.wz)})!`,'sys');
@@ -1481,7 +1613,7 @@ function destroyTower(tower){
 function tickTowerHPBars(){
   for(const t of towers){
     if(t.dead||!t._hpBar) continue;
-    t._hpBar.pivot.position.set(t.wx, 11.5, t.wz);
+    t._hpBar.pivot.position.set(t.wx, t.mesh.position.y+11.1, t.wz); // MC: relative to the tower base (0.4 + 11.1 = 11.5)
     t._hpBar.pivot.lookAt(camera.position);
     const ratio=Math.max(0,t.hp/t.maxHp);
     t._hpBar.fill.scale.x=Math.max(0.001,ratio);
@@ -1560,7 +1692,7 @@ function tickShieldMen(dt){
     // Move toward guard target, keep within ~1.2 CS
     if(u!==possessedUnit){
       const tp=u._guardingPlayer
-        ?new THREE.Vector3(camera.position.x,0,camera.position.z)
+        ?new THREE.Vector3(_cpos().x,0,_cpos().z)
         :u._guardTarget?new THREE.Vector3(u._guardTarget.mesh.position.x,0,u._guardTarget.mesh.position.z):null;
       if(tp){
         const dx=tp.x-u.mesh.position.x, dz=tp.z-u.mesh.position.z;
@@ -1575,8 +1707,8 @@ function tickShieldMen(dt){
     // Update protection link line
     const hasTarget=u._guardingPlayer||(u._guardTarget&&units.includes(u._guardTarget));
     if(hasTarget){
-      const tgt=u._guardingPlayer?camera.position:u._guardTarget.mesh.position;
-      u._linkGeo.setFromPoints([u.mesh.position.clone().setY(0.8),tgt.clone().setY(0.8)]);
+      const tgt=u._guardingPlayer?_cpos():u._guardTarget.mesh.position;
+      u._linkGeo.setFromPoints([u.mesh.position.clone().setY(u.mesh.position.y+0.4),tgt.clone().setY(u.mesh.position.y+0.4)]); // MC: relative height
       u._linkLine.visible=true;
     } else { u._linkLine.visible=false; }
   }
@@ -1680,7 +1812,7 @@ function tickMedics(dt){
             }
           }
           // Heal player commander if nearby
-          const cdx=camera.position.x-u.mesh.position.x, cdz=camera.position.z-u.mesh.position.z;
+          const cdx=_cpos().x-u.mesh.position.x, cdz=_cpos().z-u.mesh.position.z;
           if(cdx*cdx+cdz*cdz<MEDIC_HEAL_RANGE*MEDIC_HEAL_RANGE && playerHP<PLAYER_MAX_HP){
             playerHP=Math.min(PLAYER_MAX_HP, playerHP+MEDIC_HEAL_RATE*0.5);
             healed=true;
@@ -1810,11 +1942,9 @@ function tickCatapults(dt){
     }
     if(!target) continue;
     cat.cooldown = 6.0 + Math.random()*3;
-    const origin = new THREE.Vector3(cat.wx, 2.8, cat.wz);
-    const dest = new THREE.Vector3(
-      target.x + (Math.random()-0.5)*2.5, 0.5,
-      target.z + (Math.random()-0.5)*2.5
-    );
+    const origin = new THREE.Vector3(cat.wx, cat.mesh.position.y+2.4, cat.wz); // MC: relative to the catapult base
+    const _dtx = target.x + (Math.random()-0.5)*2.5, _dtz = target.z + (Math.random()-0.5)*2.5;
+    const dest = new THREE.Vector3(_dtx, MC.on ? MC.groundY(_dtx,_dtz)+0.1 : 0.5, _dtz);
     const bMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.38,8,6),
       new THREE.MeshStandardMaterial({color:0x5a5555, roughness:0.96, metalness:0.1})
@@ -1835,9 +1965,10 @@ function tickBoulders(dt){
     b.mesh.position.lerpVectors(b.origin, b.dest, p);
     b.mesh.position.y = THREE.MathUtils.lerp(b.origin.y, b.dest.y, p) + Math.sin(p*Math.PI)*14;
     b.mesh.rotation.x += dt*4;
-    if(p >= 1){
-      const imp = b.dest.clone();
-      const tr = b.targetRef;
+    const _blk = MC.on && p > 0.05 && p < 0.96 && MC.isSolidAt(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z); // MC: terrain in the flight path
+    if(p >= 1 || _blk){
+      const imp = _blk ? b.mesh.position.clone() : b.dest.clone();
+      const tr = _blk ? {} : b.targetRef; // blocked boulders hurt no structure
       if(tr.isCastle && !tr.obj.ruined){
         tr.obj.hp = Math.max(0, tr.obj.hp-55);
         playAt(imp, SND_BOULDER_HIT, 18, 1.4);
@@ -1853,7 +1984,8 @@ function tickBoulders(dt){
         const dx=u.mesh.position.x-imp.x, dz=u.mesh.position.z-imp.z;
         if(dx*dx+dz*dz<16){ u.hp-=30; if(u.hp<=0) killUnit(u); }
       }
-      spawnShockwave(imp.clone().setY(0.5));
+      if(MC.on) MC.explode(imp.x, imp.y, imp.z, 2.6, {}); // MC: small crater
+      spawnShockwave(imp.clone().setY(MC.on ? imp.y+0.4 : 0.5));
       scene.remove(b.mesh); boulders.splice(i,1);
     }
   }
@@ -2270,7 +2402,7 @@ let _vNameIdx=0;
 function pickVillagerName(){ return VILLAGER_NAMES[_vNameIdx++%VILLAGER_NAMES.length]; }
 
 // ─── Day / Night cycle ────────────────────────────────────────
-const DAY_LENGTH = 120;  // seconds per full cycle
+let   DAY_LENGTH = 120;  // seconds per full cycle  // MC: let, MC.init() stretches the day to 600 s
 let   _dayT      = 0;    // 0 = bright noon; 60 = deep night
 
 // 0 = full day, 1 = full night
@@ -2294,6 +2426,9 @@ const ARROW_GEO = new THREE.CylinderGeometry(0.04,0.04,0.5,5);
 const ARROW_MAT = new THREE.MeshLambertMaterial({color:0xffcc00});
 const BLAST_R   = 5 * CS;
 
+// MC: voxel layer boot (MC.on stays false on opt-out ?legacy=1 / localStorage gow_mc=0 / any init failure => everything below is legacy)
+MC.init();
+
 // ─── Build terrain ────────────────────────────────────────────
 const envGroup = new THREE.Group();
 scene.add(envGroup);
@@ -2302,6 +2437,8 @@ const BASE_GEO = new THREE.BoxGeometry(CS,0.4,CS); // full-width, no seams
 for(let row=0;row<ROWS;row++){
   for(let col=0;col<COLS;col++){
     const type=tileAt(col,row), wx=col*CS+CS/2, wz=row*CS+CS/2;
+    // MC: the voxel terrain replaces the legacy cells; the P1 HQ tower (created only here) is kept
+    if(MC.on){ if(type===T.HQ){ const _hq=spawnTower(col<COLS/2?BMAT.flagP1:BMAT.flagP2, wx, wz, col<COLS/2?1:2); _hq.mesh.position.y=0.4; } continue; }
     const cell=new THREE.Group(); cell.position.set(wx,0,wz); // all tiles at y=0
 
     if(type!==T.WATER){
@@ -2715,7 +2852,7 @@ function updateChunks(){
     }
   }
 }
-updateChunks(); // seed initial neighbours
+if(!MC.on) updateChunks(); // seed initial neighbours  // MC: voxel streaming replaces the legacy chunks
 
 // ─── Unit body colours ────────────────────────────────────────
 const U_COL = { 1: 0xcc2222, 2: 0x2244cc };
@@ -2884,6 +3021,11 @@ function tickFireballs(dt){
         spawnShockwave(fb.mesh.position.clone());
         hit=true; break;
       }
+    }
+    if(!hit && MC.on && MC.isSolidAt(fb.mesh.position.x, fb.mesh.position.y, fb.mesh.position.z)){ // MC: detonates on terrain, small crater
+      const _fp=fb.mesh.position;
+      units.filter(e=>{ const ex=e.mesh.position.x-_fp.x,ez=e.mesh.position.z-_fp.z; return e.player!==fb.ownerPlayer&&ex*ex+ez*ez<(2*CS)*(2*CS); }).forEach(e=>{e.hp-=12;if(e.hp<=0)killUnit(e);});
+      spawnShockwave(_fp.clone()); MC.explode(_fp.x,_fp.y,_fp.z,2.2,{}); hit=true;
     }
     if(hit||fb.traveled>fb.maxDist){ scene.remove(fb.mesh); fb.mat.dispose(); fireballs.splice(i,1); }
   }
@@ -3073,7 +3215,7 @@ function tickCombatAudio(dt){
     if(!seesEnemy) continue;
     // Acoustic fog: halve rolloff distance if a mountain tile is between unit and camera
     const uPos = u.mesh.position.clone();
-    const camPos = camera.position.clone();
+    const camPos = _cpos().clone();
     const mid = uPos.clone().lerp(camPos, 0.5);
     const mc = Math.floor(mid.x/CS), mr = Math.floor(mid.z/CS);
     const occluded = mc>=0&&mc<COLS&&mr>=0&&mr<ROWS&&tileAt(mc,mr)===T.MOUNTAIN;
@@ -3086,6 +3228,7 @@ function tickCombatAudio(dt){
 function chatPrint(msg, cls='sys'){
   const el=document.createElement('div');
   el.className=cls; el.textContent=msg; chatLog.appendChild(el);
+  while(chatLog.childNodes.length>60) chatLog.removeChild(chatLog.firstChild); // MC: the log used to grow without bound
   chatLog.scrollTop=chatLog.scrollHeight;
 }
 
@@ -3125,7 +3268,7 @@ function parseCommand(raw){
   if(/\bshield\s+me\b|\bprotect\s+me\b|\bguard\s+me\b/i.test(txt)){
     const sm=units.find(u=>u.isShieldMan&&u.player===1);
     if(sm){ sm._guardingPlayer=true; sm._guardTarget=null;
-      sm.dest=new THREE.Vector3(camera.position.x,0,camera.position.z);
+      sm.dest=new THREE.Vector3(_cpos().x,0,_cpos().z);
       chatPrint(`🛡 ${sm.unitName||'Shield Man'} → guarding Commander`,'sys'); }
     else chatPrint('No Shield Man available','sys');
     return {shield:true};
@@ -3140,7 +3283,7 @@ function parseCommand(raw){
       if(btype==='spiketrap')   btype='spike';
       if(btype==='siege')       btype='catapult';
       // Must be possessing a Builder OR standing within 5 tiles of P1 HQ
-      const nearHQ=(()=>{ const dx=camera.position.x-CS*0.5, dz=camera.position.z-CS*0.5; return dx*dx+dz*dz<(CS*5)*(CS*5); })();
+      const nearHQ=(()=>{ const dx=_cpos().x-CS*0.5, dz=_cpos().z-CS*0.5; return dx*dx+dz*dz<(CS*5)*(CS*5); })();
       const hasBuilder=isPossessing&&possessedUnit?.isBuilder;
       if(!nearHQ&&!hasBuilder){
         chatPrint('⚒ Possess a Builder or stand near your Town Center to build','sys');
@@ -3192,7 +3335,7 @@ function parseCommand(raw){
 
   // "follow me" — move toward camera
   if(/follow|come\s+here|to\s+me/i.test(rest) || (verb==='follow')){
-    unit.dest = camera.position.clone(); unit.dest.y=0;
+    unit.dest = _cpos().clone(); unit.dest.y=0;
     playAt(unit.mesh.position.clone(), SND_CMD);
     chatPrint(`${unit.unitName} → following`,'sys');
     return unit;
@@ -3267,13 +3410,16 @@ chatIn.addEventListener('keydown', ev=>{
   if(ev.code!=='Enter') return;
   ev.preventDefault();
   const raw=chatIn.value.trim(); chatIn.value='';
+  chatIn.blur(); // MC: hand the keyboard back to the game (a focused chat box used to swallow every game key)
   if(!raw) return;
   chatPrint(raw,'cmd');
   parseCommand(raw);
 });
 // Prevent chat input from triggering game keys
 chatIn.addEventListener('keyup',  ev=>ev.stopPropagation());
-chatIn.addEventListener('keydown',ev=>{ if(ev.code!=='Enter') ev.stopPropagation(); });
+chatIn.addEventListener('keydown',ev=>{ if(ev.code==='Escape'){ ev.preventDefault(); chatIn.blur(); } ev.stopPropagation(); }); // MC: Enter/Esc must not reach the game handlers (Enter opens the chat there)
+// MC: keys held while the chat box takes the keyboard would never see their keyup (stuck movement)
+chatIn.addEventListener('focus', ()=>{ if(MC.on) MC.input.clear(); else for(const k in ghostKeys) ghostKeys[k]=false; });
 
 // Spawn P1 near origin; P2 at the distant enemy base (~1050 units east)
 // Helper: place unit at exact world coords (bypasses col*CS offset maths)
@@ -3387,14 +3533,29 @@ const _right     = new THREE.Vector3();
 const _up        = new THREE.Vector3(0,1,0);
 const _flatFwd   = new THREE.Vector3();
 // Persistent yaw/pitch — avoids quaternion round-trip float drift
-let _camYaw   = Math.PI;   // camera starts looking toward -Z (into the map)
+let _camYaw   = MC.on ? 0 : Math.PI;   // camera starts looking toward -Z (into the map)  // MC: yaw 0 faces -Z
 let _camPitch = 0;
 
 // Terrain height raycaster — shoots straight down from y=100
 const _terrainRay = new THREE.Raycaster();
 const _downDir    = new THREE.Vector3(0,-1,0);
 
+// MC: world-space eye (camera.position is LOCAL while possessing a unit/fort); legacy mode returns camera.position itself.
+// MC: _cpos() replaces camera.position wherever it is read as a WORLD position: tickWind, shield-man guard + link line, medic aura, combat audio,
+// MC: build guard, follow-me, command menu (move/shield/train), fog of war, intel, terrain reveal, minimap (centre + drag target).
+function _cpos(){ return MC.on ? MC.eyeWorld() : camera.position; }
+
+// MC: per-entity cache of hit meshes (shot ticks traversed every unit's mesh tree for every shot every frame); legacy mode rebuilds each call
+function _meshesOf(o){
+  const m=o.mesh;
+  if(!MC.on){ const a=[]; m.traverse(c=>{if(c.isMesh)a.push(c);}); return a; }
+  const n=m.children.length;
+  if(o._hitMeshes===undefined || o._hitN!==n){ const a=[]; m.traverse(c=>{if(c.isMesh)a.push(c);}); o._hitMeshes=a; o._hitN=n; }
+  return o._hitMeshes;
+}
+
 function getGroundY(x, z){
+  if(MC.on) return MC.groundY(x, z); // MC: voxel surface instead of scene raycasts
   _terrainRay.set(new THREE.Vector3(x, 100, z), _downDir);
   // Only check the static terrain groups, not units/rings/audio anchors
   const targets = [envGroup, ...chunks.values()];
@@ -3407,6 +3568,7 @@ function getGroundY(x, z){
 }
 
 function tickGhost(dt){
+  if(MC.on) return; // MC: MC.tick -> MC.player.tick drives the commander (gravity, jump, swim; no slope drain)
   if(!ghostLocked) return;
   // Project camera direction onto XZ plane for flat walking
   camera.getWorldDirection(_flatFwd);
@@ -3447,9 +3609,10 @@ function possessUnit(unit){
   unit.mesh.add(camera);
   camera.position.set(0, 1.5, 0.5);   // eyes inside unit
   camera.rotation.set(0, 0, 0, 'YXZ');
-  selRing.position.set(unit.mesh.position.x, 0.42, unit.mesh.position.z);
+  selRing.position.set(unit.mesh.position.x, unit.mesh.position.y+0.02, unit.mesh.position.z); // MC: relative to feet
   selRing.visible = true;
   document.getElementById('possess-hint').style.display = 'block';
+  document.body.classList.add('possessing'); // MC: hides the hotbar / mana bar
   if(unit.isMedic) setHUD(`✚ Medic — Hold E to activate Healing Aura | F to exit`);
   else setHUD(`👁 Possessing P${unit.player} unit — F to exit`);
 }
@@ -3464,10 +3627,11 @@ function exitPossession(){
   cameraMode    = 'ghost';
   selRing.visible = false;
   document.getElementById('possess-hint').style.display = 'none';
+  document.body.classList.remove('possessing');
   // Re-sync persistent yaw/pitch from restored camera quaternion
   const e = new THREE.Euler(0,0,0,'YXZ'); e.setFromQuaternion(camera.quaternion,'YXZ');
   _camYaw = e.y; _camPitch = e.x;
-  setHUD('WASD move | Mouse look | Click unit/fort to possess | F = unlock');
+  setHUD(_hintPlay());
 }
 
 function tickPossess(dt){
@@ -3484,6 +3648,7 @@ function tickPossess(dt){
   const speedMod = u._resting ? 0 : 1;
   const spd = UNIT_SPD * dt * (u.isAssassin ? 2 : 1) * (u.isCavalry ? 1.16 : 1) * (u.isShieldMan ? 0.70 : 1) * (u.isMedic ? 0.85 : 1) * speedMod;
 
+  const _ppx=mesh.position.x, _ppz=mesh.position.z; // MC: previous spot for the cliff test
   if(ghostKeys['KeyW']) mesh.translateZ(-spd);
   if(ghostKeys['KeyS']) mesh.translateZ( spd);
   if(ghostKeys['KeyA']) mesh.translateX(-spd);
@@ -3491,9 +3656,9 @@ function tickPossess(dt){
 
   mesh.position.x = Math.max(-WORLD_BOUND, Math.min(WORLD_BOUND, mesh.position.x));
   mesh.position.z = Math.max(-WORLD_BOUND, Math.min(WORLD_BOUND, mesh.position.z));
-  mesh.position.y = 0.4;
+  if(MC.on) MC.constrain(mesh, _ppx, _ppz, null); else mesh.position.y = 0.4; // MC: y follows the voxel surface (MC.snapMovers)
 
-  selRing.position.set(mesh.position.x, 0.42, mesh.position.z);
+  selRing.position.set(mesh.position.x, mesh.position.y+0.02, mesh.position.z);
 
   // Assassin backstab: check contact with enemy while moving forward
   if(u.isAssassin && ghostKeys['KeyW']){
@@ -3534,6 +3699,7 @@ function _requestLock(){
 (function _initFullscreenBtn(){
   const btn = document.getElementById('fullscreen-btn');
   btn.addEventListener('click', ()=>{
+    btn.blur(); // MC: a focused button would also fire on Space (jump) / Enter (chat)
     if(!document.fullscreenElement){
       (document.documentElement.requestFullscreen?.() || Promise.resolve())
         .then(()=>{ setTimeout(_requestLock, 120); })
@@ -3553,11 +3719,12 @@ let _noLock = false;
 
 document.addEventListener('pointerlockchange', ()=>{
   if(_noLock) return; // fallback mode — don't let this event override ghostLocked
+  if(MC.on && MC.input.onLockChange(!!document.pointerLockElement)) return; // MC: the inventory / death screen released the lock on purpose: keep possession
   ghostLocked = !!document.pointerLockElement;
   document.getElementById('crosshair').style.display = ghostLocked ? 'block' : 'none';
   if(ghostLocked){
     _lockTime = performance.now(); // discard events for 150ms after lock — browser queues huge delta
-    setHUD('WASD move | Mouse look | Click unit/fort to possess | F = unlock');
+    setHUD(_hintPlay());
   } else {
     if(cameraMode==='possess') exitPossession();
     if(cameraMode==='fort')    exitFortPossession();
@@ -3569,17 +3736,21 @@ document.addEventListener('pointerlockchange', ()=>{
 
 // Pointer lock denied (sandboxed iframe) → enable no-lock fallback
 document.addEventListener('pointerlockerror', ()=>{
+  if(MC.on && MC.input.onLockError()) return; // MC: a refused RE-lock (after the inventory) is not a sandboxed iframe
   _noLock = true;
   ghostLocked = true;
-  setHUD('WASD move  |  Right-drag: look  |  Click unit/fort: possess  |  F: exit');
+  setHUD(MC.on ? 'WASD move | Space jump | Drag: look | Hold LMB: mine | RMB: place | F: exit' : 'WASD move  |  Right-drag: look  |  Click unit/fort: possess  |  F: exit');
 });
 
 // ─── Key events ───────────────────────────────────────────────
 document.addEventListener('keydown', e=>{
+  if(gameState!=='PLAYING') return; // MC: title screen keys must not reach the game (F used to grab the pointer there)
+  if(document.activeElement===chatIn) return; // MC: chat owns the keyboard
   ghostKeys[e.code]=true;
 
-  // Ctrl+S — save world
-  if(e.code==='KeyS' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); saveWorld(); return; }
+  // Ctrl+S — save world. MC: plain Ctrl+S is sprint + back while the mouse is captured: F6 / Ctrl+Shift+S save instead
+  if(MC.on){ if(MC.input.keySave(e)) return; }
+  else if(e.code==='KeyS' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); saveWorld(); return; }
 
   // ── Command Menu intercepts (highest priority) ────────────────
   if(_cmdVisible){
@@ -3597,6 +3768,9 @@ document.addEventListener('keydown', e=>{
     if(_dn>=1&&_dn<=4){ e.preventDefault(); execCmdMenu(_dn); return; }
   }
 
+  // MC: UI-open intercept, dead guard, hotbar digits, Q drop, E inventory, T chat, F3 / F5 / F6
+  if(MC.on && MC.input.key(e)) return;
+
   // '/' opens the menu (ghost mode, not typing in chat)
   if(e.code==='Slash' && ghostLocked && cameraMode==='ghost' && document.activeElement!==chatIn){
     e.preventDefault();
@@ -3605,8 +3779,8 @@ document.addEventListener('keydown', e=>{
   }
   if(e.code==='Escape' && ghostLocked){ hideCmdMenu(); }
 
-  if(e.code==='Space'){
-    e.preventDefault();
+  if(e.code==='Space') e.preventDefault(); // MC: Space is the jump key (MC.player reads it through ghostKeys); push-to-talk moved to V
+  if(e.code===(MC.on?'KeyV':'Space') && !e.repeat){
     if(ghostLocked && cameraMode==='ghost' && document.activeElement!==chatIn){
       // Check for a nearby villager first — talk to them instead of radioing
       const nearby=villagers.find(v=>{
@@ -3619,20 +3793,20 @@ document.addEventListener('keydown', e=>{
     }
   }
 
-  if(e.code==='KeyF'){
+  if(e.code==='KeyF' && !e.repeat){
     if(!ghostLocked){ _requestLock(); }
     else if(cameraMode==='possess') exitPossession();
     else if(cameraMode==='fort')    exitFortPossession();
     else if(!_noLock)               document.exitPointerLock();
     // In no-lock mode, F just exits possession (no pointer lock to release)
   }
-  // E in ghost mode = possess unit/fort you're looking at
-  if(e.code==='KeyE' && cameraMode==='ghost' && ghostLocked){
+  // E in ghost mode = possess unit/fort you're looking at (MC: E opens the inventory, so the keyboard possess moved to G)
+  if(e.code===(MC.on?'KeyG':'KeyE') && cameraMode==='ghost' && ghostLocked && !e.repeat){
     raycaster.setFromCamera(screenCentre, camera);
-    const uTargets=units.flatMap(u=>{const a=[];u.mesh.traverse(c=>{if(c.isMesh)a.push(c);});return a;});
+    const uTargets=units.flatMap(_meshesOf);
     const uHits=raycaster.intersectObjects(uTargets,false);
     if(uHits.length){ const unit=uHits[0].object.userData.unitRef; if(unit){ possessUnit(unit); return; } }
-    const fTargets=forts.flatMap(f=>{const a=[];f.mesh.traverse(c=>{if(c.isMesh)a.push(c);});return a;});
+    const fTargets=forts.flatMap(_meshesOf);
     const fHits=raycaster.intersectObjects(fTargets,false);
     if(fHits.length){ const fort=fHits[0].object.userData.fortRef; if(fort){ possessFort(fort); return; } }
   }
@@ -3657,8 +3831,10 @@ document.addEventListener('keydown', e=>{
     if((u.teleportCooldown||0)<=0){
       const dir=new THREE.Vector3(); u.mesh.getWorldDirection(dir);
       u.mesh.position.addScaledVector(dir,10*CS);
+      if(!MC.on){ // MC: the voxel world is not limited to the home grid (tickPossess clamps to WORLD_BOUND)
       u.mesh.position.x=Math.max(0.5,Math.min(COLS*CS-0.5,u.mesh.position.x));
       u.mesh.position.z=Math.max(0.5,Math.min(ROWS*CS-0.5,u.mesh.position.z));
+      }
       u.teleportCooldown=8;
       setHUD('✨ Teleported!');
     } else { setHUD(`✨ Teleport cooldown: ${u.teleportCooldown.toFixed(1)}s`); }
@@ -3692,7 +3868,7 @@ document.addEventListener('keydown', e=>{
 });
 document.addEventListener('keyup', e=>{
   ghostKeys[e.code]=false;
-  if(e.code==='Space') _voiceStop();
+  if(e.code===(MC.on?'KeyV':'Space')) _voiceStop();
 });
 
 // ─── Mobile controls ──────────────────────────────────────────
@@ -3769,7 +3945,7 @@ function _initMobileControls(){
       if(t.identifier!==_lookTouchId) continue;
       const dx=t.clientX-_lookLX, dy=t.clientY-_lookLY;
       _lookLX=t.clientX; _lookLY=t.clientY;
-      const s=0.003;
+      const s=0.003*MC.sens();
       if(cameraMode==='ghost'||cameraMode==='fort'){
         _camYaw-=dx*s; _camPitch-=dy*s;
         _camPitch=Math.max(-Math.PI/2+0.01,Math.min(Math.PI/2-0.01,_camPitch));
@@ -3789,6 +3965,20 @@ function _initMobileControls(){
     for(const t of e.changedTouches)
       if(t.identifier===_lookTouchId) _lookTouchId=null;
   },{passive:false}));
+
+  // MC: jump / mine / place / inventory buttons (hold = Space / LMB / RMB through the same code paths as keyboard and mouse)
+  if(MC.on){
+    const _mmc=(id,down,up)=>{
+      const el=document.getElementById(id); if(!el) return;
+      el.style.display='flex';
+      el.addEventListener('touchstart', e=>{ e.preventDefault(); el.classList.add('mmc-on'); down(); },{passive:false});
+      ['touchend','touchcancel'].forEach(ev=>el.addEventListener(ev, e=>{ e.preventDefault(); el.classList.remove('mmc-on'); up(); },{passive:false}));
+    };
+    _mmc('mmc-jump',  ()=>{ ghostKeys.Space=true; }, ()=>{ ghostKeys.Space=false; });
+    _mmc('mmc-mine',  ()=>MC.input.touchAction(0,true), ()=>MC.input.touchAction(0,false));
+    _mmc('mmc-place', ()=>MC.input.touchAction(2,true), ()=>MC.input.touchAction(2,false));
+    _mmc('mmc-inv',   ()=>{ if(!MC.S.dead && cameraMode==='ghost') MC.hud.toggleInventory('hand'); }, ()=>{});
+  }
 
   // Mobile radio button
   _mobileRadioEl.addEventListener('touchstart', e=>{
@@ -3819,10 +4009,20 @@ renderer.domElement.addEventListener('mousedown', e=>{
     _drag=true; _dragMoved=false; _dragX=e.clientX; _dragY=e.clientY;
   }
   e.preventDefault();
+  if(MC.on){ // MC: unified dispatcher (entity vs voxel). preventDefault above would keep a focused chat box focused, so blur it explicitly
+    if(document.activeElement && document.activeElement!==document.body && document.activeElement.blur) document.activeElement.blur();
+    MC.input.mouseDown(e);
+  }
 });
-document.addEventListener('mouseup', e=>{ if(e.button===0||e.button===2) _drag=false; });
+document.addEventListener('mouseup', e=>{ if(e.button===0||e.button===2) _drag=false; if(MC.on) MC.input.mouseUp(e); });
+document.addEventListener('wheel', e=>{ if(MC.on) MC.input.wheel(e); }, {passive:false}); // MC: hotbar
+// MC: alt-tab / hidden tab must not leave keys or buttons stuck (runaway walking) and the game autosaves when the tab goes away
+window.addEventListener('blur', ()=>{ if(MC.on) MC.input.clear(); else for(const k in ghostKeys) ghostKeys[k]=false; });
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden){ if(MC.on){ MC.input.clear(); autoSave(); } else for(const k in ghostKeys) ghostKeys[k]=false; } });
+window.addEventListener('pagehide', ()=>{ if(MC.on) autoSave(); });
 
 document.addEventListener('mousemove', e=>{
+  if(MC.on && !document.pointerLockElement) MC.input.mouseMove(e); // MC: hold-to-mine detection in the iframe fallback
   if(!ghostLocked) return;
   let mx, my;
   if(document.pointerLockElement){
@@ -3840,14 +4040,14 @@ document.addEventListener('mousemove', e=>{
 
   if(cameraMode==='ghost' || cameraMode==='fort'){
     // Use persistent yaw/pitch — no quaternion round-trip, no float drift
-    _camYaw   -= mx * 0.002;
-    _camPitch -= my * 0.002;
+    _camYaw   -= mx * 0.002 * MC.sens();
+    _camPitch -= my * 0.002 * MC.sens();
     _camPitch  = Math.max(-Math.PI/2+0.01, Math.min(Math.PI/2-0.01, _camPitch));
     camera.quaternion.setFromEuler(new THREE.Euler(_camPitch, _camYaw, 0, 'YXZ'));
   }
   if(isPossessing && possessedUnit){
-    possessedUnit.mesh.rotation.y -= mx * 0.002;
-    possessPitch -= my * 0.002;
+    possessedUnit.mesh.rotation.y -= mx * 0.002 * MC.sens();
+    possessPitch -= my * 0.002 * MC.sens();
     possessPitch  = Math.max(-Math.PI/3, Math.min(Math.PI/3, possessPitch));
     camera.rotation.x = possessPitch;
   }
@@ -3858,6 +4058,7 @@ const raycaster = new THREE.Raycaster();
 const screenCentre = new THREE.Vector2(0,0);   // pointer-locked = always screen centre
 
 renderer.domElement.addEventListener('click', e=>{
+  if(MC.on) return; // MC: mousedown / mouseup (MC.input) dispatch every action
   if(_dragMoved){ _dragMoved=false; return; } // was a drag-look, not a tap
   if(!ghostLocked){ _requestLock(); return; }
 
@@ -3871,10 +4072,10 @@ renderer.domElement.addEventListener('click', e=>{
           ((e.clientX - rect.left) / rect.width)  *  2 - 1,
          -((e.clientY - rect.top)  / rect.height) *  2 + 1);
     raycaster.setFromCamera(pt, camera);
-    const uTargets=units.flatMap(u=>{const a=[];u.mesh.traverse(c=>{if(c.isMesh)a.push(c);});return a;});
+    const uTargets=units.flatMap(_meshesOf);
     const uHit=raycaster.intersectObjects(uTargets,false)[0];
     if(uHit){ const u=uHit.object.userData.unitRef; if(u&&u.player===1){ possessUnit(u); return; } }
-    const fTargets=forts.flatMap(f=>{const a=[];f.mesh.traverse(c=>{if(c.isMesh)a.push(c);});return a;});
+    const fTargets=forts.flatMap(_meshesOf);
     const fHit=raycaster.intersectObjects(fTargets,false)[0];
     if(fHit){ const f=fHit.object.userData.fortRef; if(f&&f.player===1){ possessFort(f); return; } }
     if(playerMana >= SHOT_COST) spawnPlayerShot();
@@ -3926,8 +4127,10 @@ function tickUnitMovement(dt){
     const shieldSlowMod = unit.isShieldMan ? 0.70 : 1;
     const cavalryMod   = unit.isCavalry   ? 1.16 : 1;
     const move = Math.min(UNIT_SPD * shieldSlowMod * cavalryMod * dt, dist);
+    const _umx=unit.mesh.position.x, _umz=unit.mesh.position.z; // MC: previous spot for the cliff test
     unit.mesh.position.x += (dx/dist) * move;
     unit.mesh.position.z += (dz/dist) * move;
+    if(MC.on) MC.constrain(unit.mesh, _umx, _umz, unit);
     unit.mesh.rotation.y  = Math.atan2(-dx, -dz);
   }
 }
@@ -3949,6 +4152,7 @@ function possessFort(fort){
   camera.position.set(0, 3.9, 0);
   camera.rotation.set(0, 0, 0, 'YXZ');
   document.getElementById('possess-hint').style.display = 'block';
+  document.body.classList.add('possessing');
   setHUD('🏰 Fort possessed — Mouse to aim | Click to fire | F to exit');
 }
 function exitFortPossession(){
@@ -3957,9 +4161,10 @@ function exitFortPossession(){
   possessedFort = null;
   cameraMode    = 'ghost';
   document.getElementById('possess-hint').style.display = 'none';
+  document.body.classList.remove('possessing');
   const ef = new THREE.Euler(0,0,0,'YXZ'); ef.setFromQuaternion(camera.quaternion,'YXZ');
   _camYaw = ef.y; _camPitch = ef.x;
-  setHUD('👻 Ghost Mode — click unit/fort to possess | F to exit');
+  setHUD(MC.on ? _hintPlay() : '👻 Ghost Mode — click unit/fort to possess | F to exit');
 }
 
 // ─── Arrows ───────────────────────────────────────────────────
@@ -3976,6 +4181,7 @@ function tickArrows(dt){
     const step=a.speed*dt;
     a.traveled+=step;
     a.mesh.position.addScaledVector(a.dir, step);
+    if(MC.on && MC.isSolidAt(a.mesh.position.x, a.mesh.position.y, a.mesh.position.z)){ scene.remove(a.mesh); a.mesh=null; arrows.splice(i,1); continue; } // MC: stops on blocks
     let hit=false;
     // Check castle damage (minimal — arrows barely scratch stone)
     for(const c of castles){
@@ -4104,6 +4310,9 @@ function explode(unit){
     }
   }
 
+  if(MC.on){
+    MC.explodeTNT(pos); // MC: voxel crater + soot instead of the flat disc (kill radius BLAST_R is unchanged)
+  } else {
   // Scorched crater — persistent burnt ground marking
   const craterMat = new THREE.MeshStandardMaterial({
     color:0x0d0500, roughness:0.98, metalness:0.0
@@ -4114,6 +4323,7 @@ function explode(unit){
   craterMesh.receiveShadow = true;
   scene.add(craterMesh);
   craters.push(craterMesh);
+  }
 
   spawnShockwave(pos);
 }
@@ -4183,7 +4393,7 @@ function tickPlayerShots(dt){
     _shotRay.far = step + 0.15;
 
     // --- enemy unit hit ---
-    const uTargets = units.flatMap(u=>{const a=[];u.mesh.traverse(c=>{if(c.isMesh)a.push(c);});return a;});
+    const uTargets = units.flatMap(_meshesOf);
     const uHits = _shotRay.intersectObjects(uTargets, false);
     if(uHits.length){
       const unit = uHits[0].object.userData.unitRef;
@@ -4240,7 +4450,7 @@ function tickPlayerShots(dt){
     if(towerHit) continue;
 
     // --- terrain hit ---
-    const tHits = _shotRay.intersectObjects([envGroup, ...chunks.values()], true);
+    const tHits = MC.on ? MC.shotHit(prevPos, s.dir, step) : _shotRay.intersectObjects([envGroup, ...chunks.values()], true); // MC: voxel DDA
     if(tHits.length){
       spawnSpark(tHits[0].point);
       scene.remove(s.mesh); s.mesh.material.dispose();
@@ -4390,12 +4600,13 @@ function tickUnitShots(dt){
     const prevPos = s.mesh.position.clone();
     s.traveled += step;
     s.mesh.position.addScaledVector(s.dir, step);
+    if(MC.on && MC.isSolidAt(s.mesh.position.x, s.mesh.position.y, s.mesh.position.z)){ scene.remove(s.mesh); s.mat.dispose(); unitShots.splice(i,1); continue; } // MC: stops on blocks
 
     _unitShotRay.set(prevPos, s.dir);
     _unitShotRay.far = step + 0.15;
 
     const enemies = units.filter(u => u.player !== s.ownerPlayer);
-    const targets = enemies.flatMap(u=>{ const a=[]; u.mesh.traverse(c=>{if(c.isMesh)a.push(c);}); return a; });
+    const targets = enemies.flatMap(_meshesOf);
     const hits = _unitShotRay.intersectObjects(targets, false);
     if(hits.length){
       const unit = hits[0].object.userData.unitRef;
@@ -4491,6 +4702,7 @@ function makeGhostMesh(type){
 
 // Raycast from camera crosshair onto terrain — returns world position
 function getGhostPlacementPos(){
+  if(MC.on) return MC.placementPos(); // MC: voxel top surface under the crosshair, snapped to the block grid
   const _r=new THREE.Raycaster();
   _r.setFromCamera(new THREE.Vector2(0,0),camera);
   const hits=_r.intersectObjects([envGroup,...chunks.values()],true);
@@ -4510,39 +4722,41 @@ function placeGhost(type, pos){
   playerGold -= BLDG_COST[type];
   updateGoldHUD();
   const mesh=makeGhostMesh(type);
-  mesh.position.set(pos.x, 0.4, pos.z);
+  const _gy = MC.on ? pos.y : 0.4; // MC: surface height from MC.placementPos
+  mesh.position.set(pos.x, _gy, pos.z);
   scene.add(mesh);
-  ghosts.push({type, mesh, pos:new THREE.Vector3(pos.x,0.4,pos.z), progress:0, builders:[]});
+  ghosts.push({type, mesh, pos:new THREE.Vector3(pos.x,_gy,pos.z), progress:0, builders:[]});
   chatPrint(`🔵 Blueprint: ${type} — builders will construct automatically`,'sys');
   playUI(SND_CMD);
 }
 
 function completeBuilding(ghost){
   const p=ghost.pos;
+  if(MC.on) p.y=MC.levelFoundation(p.x, p.z, ghost.type); // MC: flatten the ground under the footprint, build on it
   let built;
   switch(ghost.type){
-    case 'tower':    spawnTower(BMAT.flagP1,p.x,p.z,1); return; // registered, early-out
+    case 'tower':    { const _tw=spawnTower(BMAT.flagP1,p.x,p.z,1); _tw.mesh.position.y=p.y; return; } // registered, early-out
     case 'wall':     built=makeWall(p.x,p.z); break;
     case 'barracks': built=makeBarracks(p.x,p.z); break;
     case 'cauldron':{
-      const cm=makeOilCauldronMesh(); cm.position.set(p.x,0.4,p.z); scene.add(cm);
+      const cm=makeOilCauldronMesh(); cm.position.set(p.x,p.y,p.z); scene.add(cm);
       oilCauldrons.push({mesh:cm,pos:p.clone(),triggered:false,radius:CS*2.2,oilMesh:null,_dmgTimer:0});
       chatPrint(`🏺 Oil Cauldron ready — say "[name], pour the oil" to trigger`,'sys');
       return;
     }
     case 'spike':{
-      const sm=makeSpikeTrapMesh(); sm.position.set(p.x,0.4,p.z); scene.add(sm);
+      const sm=makeSpikeTrapMesh(); sm.position.set(p.x,p.y,p.z); scene.add(sm);
       spikeTraps.push({mesh:sm,pos:p.clone(),radius:CS*0.85});
       chatPrint(`🗡 Spike Trap set — invisible to enemies`,'sys');
       return;
     }
     case 'catapult':{
-      spawnCatapult(1, p.x, p.z);
+      { const _ct=spawnCatapult(1, p.x, p.z); _ct.mesh.position.y=p.y; }
       chatPrint(`🪨 Catapult built — auto-fires boulders at enemy structures!`,'sys');
       return;
     }
   }
-  if(built){ built.position.set(p.x,0.4,p.z); scene.add(built); }
+  if(built){ built.position.set(p.x,p.y,p.z); scene.add(built); }
   chatPrint(`✅ ${ghost.type} complete!`,'sys');
   playAt(p.clone(), SND_CMD, CS, 2);
 }
@@ -4627,7 +4841,7 @@ function triggerOilCauldron(cauldron){
     color:0x0d0800, transparent:true, opacity:0.78, roughness:0.04, metalness:0.2
   });
   const oilMesh=new THREE.Mesh(new THREE.CircleGeometry(cauldron.radius,20),oilMat);
-  oilMesh.rotation.x=-Math.PI/2; oilMesh.position.set(cauldron.pos.x,0.43,cauldron.pos.z);
+  oilMesh.rotation.x=-Math.PI/2; oilMesh.position.set(cauldron.pos.x,cauldron.pos.y+0.03,cauldron.pos.z);
   scene.add(oilMesh); cauldron.oilMesh=oilMesh;
   chatPrint('🔥 Oil poured — enemies in the slick take 20 dmg/s!','sys');
 }
@@ -4671,7 +4885,7 @@ function tickFogOfWar(){
   for(const u of units){
     if(u.player===1) continue;
     let vis = false;
-    const cdx=camera.position.x-u.mesh.position.x, cdz=camera.position.z-u.mesh.position.z;
+    const cdx=_cpos().x-u.mesh.position.x, cdz=_cpos().z-u.mesh.position.z;
     if(cdx*cdx+cdz*cdz < FOG_RANGE*FOG_RANGE) vis=true;
     if(!vis) for(const f of units){
       if(f.player!==1) continue;
@@ -4693,8 +4907,8 @@ function tickIntel(){
   for(const enemy of units){
     if(enemy.player===1) continue;
     let spotted=false, spotterPos=null;
-    const cdx=camera.position.x-enemy.mesh.position.x, cdz=camera.position.z-enemy.mesh.position.z;
-    if(cdx*cdx+cdz*cdz < FOG_RANGE*FOG_RANGE){ spotted=true; spotterPos=camera.position.clone(); }
+    const cdx=_cpos().x-enemy.mesh.position.x, cdz=_cpos().z-enemy.mesh.position.z;
+    if(cdx*cdx+cdz*cdz < FOG_RANGE*FOG_RANGE){ spotted=true; spotterPos=_cpos().clone(); }
     if(!spotted) for(const f of units){
       if(f.player!==1) continue;
       const dx=f.mesh.position.x-enemy.mesh.position.x, dz=f.mesh.position.z-enemy.mesh.position.z;
@@ -4729,7 +4943,7 @@ function _revealAt(wx, wz){
 }
 
 function tickTerrainReveal(){
-  _revealAt(camera.position.x, camera.position.z);
+  _revealAt(_cpos().x, _cpos().z);
   for(const u of units){ if(u.player===1) _revealAt(u.mesh.position.x, u.mesh.position.z); }
 }
 
@@ -4803,7 +5017,7 @@ _miniCanvas.addEventListener('mousedown', e=>{
   if(gameState !== 'PLAYING') return;
   const r=_miniCanvas.getBoundingClientRect();
   const mx=(e.clientX-r.left)/_MINI_W, mz=(e.clientY-r.top)/_MINI_H;
-  const camX=camera.position.x, camZ=camera.position.z;
+  const camX=_cpos().x, camZ=_cpos().z;
   let best=null, bestD2=(0.07*0.07);
   for(const u of units){
     if(u.player!==1||u===possessedUnit) continue;
@@ -4819,8 +5033,8 @@ _miniCanvas.addEventListener('mouseup', e=>{
   const r=_miniCanvas.getBoundingClientRect();
   const fx=(e.clientX-r.left)/_MINI_W - 0.5, fz=(e.clientY-r.top)/_MINI_H - 0.5;
   _miniDragUnit.dest=new THREE.Vector3(
-    camera.position.x + fx*MINI_VIEW, 0,
-    camera.position.z + fz*MINI_VIEW);
+    _cpos().x + fx*MINI_VIEW, 0,
+    _cpos().z + fz*MINI_VIEW);
   _miniDragUnit.combatTarget=null;
   chatPrint(`📍 ${_miniDragUnit.unitName||'Unit'} → moving via map`,'sys');
   _miniDragUnit=null;
@@ -4828,13 +5042,14 @@ _miniCanvas.addEventListener('mouseup', e=>{
 _miniCanvas.addEventListener('mouseleave', ()=>{ _miniDragUnit=null; });
 
 function drawMiniMap(){
+  if(MC.on && !MC.miniDue()) return; // MC: ~15 Hz is plenty (the canvas keeps the last image)
   const ctx=_miniCtx, W=_MINI_W, H=_MINI_H;
   ctx.clearRect(0,0,W,H);
   ctx.save();
   ctx.beginPath(); ctx.arc(W/2,H/2,W/2,0,Math.PI*2); ctx.clip();
   ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
 
-  const camX=camera.position.x, camZ=camera.position.z;
+  const camX=_cpos().x, camZ=_cpos().z;
   const cellPx = W / (MINI_VIEW / REVEAL_CELL); // pixels per reveal-grid cell
 
   // Revealed terrain cells (world-space, camera-centred)
@@ -4847,6 +5062,11 @@ function drawMiniMap(){
     const wx=gcx*REVEAL_CELL, wz=gcz*REVEAL_CELL;
     const px=(wx-camX)/MINI_VIEW*W+W/2;
     const pz=(wz-camZ)/MINI_VIEW*H+H/2;
+    if(MC.on){ // MC: real terrain colours, 2x2 samples per reveal cell
+      const hh=cellPx*0.5;
+      for(let sy=0;sy<2;sy++) for(let sx=0;sx<2;sx++){ ctx.fillStyle=MC.mapColor(wx+2.5+sx*5, wz+2.5+sy*5); ctx.fillRect(px+sx*hh, pz+sy*hh, hh+0.5, hh+0.5); }
+      continue;
+    }
     // Colour-code: P1 territory (west), neutral, enemy territory (east)
     const ex=wx/(ENEMY_BASE_X+50);
     ctx.fillStyle = ex>0.88 ? '#5a2a2a' : ex>0.15 ? '#2e4a35' : '#3a6a3a';
@@ -4924,6 +5144,7 @@ function drawMiniMap(){
 
 // ─── HUD helper ───────────────────────────────────────────────
 function setHUD(msg){ document.getElementById('hud').textContent = msg; }
+function _hintPlay(){ return MC.on ? MC.hintPlay() : 'WASD move | Mouse look | Click unit/fort to possess | F = unlock'; } // MC: bindings changed
 
 // ═══════════════════════════════════════════════════════════════
 // RADIO COMMANDER — Space/hold → Web Speech API → parseCommand
@@ -4971,7 +5192,7 @@ function _speechInit(){
     _radioHUD.classList.remove('active');
     _barsStop();
     setHUD(controlMode==='touch'?'Joystick: move  |  Drag right: look  |  🎙 hold: radio'
-                                :'WASD move | Mouse look | Click unit/fort to possess | F = unlock');
+                                :_hintPlay());
   };
   return rec;
 }
@@ -4986,7 +5207,7 @@ function _voiceStart(){
     playUI(SND_RADIO_KEY);
     _radioHUD.classList.add('active');
     _barsStart();
-    setHUD('📻 TRANSMITTING… release Space to send');
+    setHUD('📻 TRANSMITTING… release '+(MC.on?'V':'Space')+' to send');
   } catch(e){ /* already started */ }
 }
 
@@ -5008,6 +5229,7 @@ function _voiceStop(){
 // ─── Day / Night cycle ────────────────────────────────────────
 function tickDayNight(dt){
   _dayT=(_dayT+dt)%DAY_LENGTH;
+  if(MC.on){ MC.onDayNight(); return; } // MC: voxel sky/fog/light retune (menu and play)
   const n=nightness();
   // Day: bright blue-white sky; Night: pitch black
   _ambLight.intensity = 1.4*(1-n*0.98);  // day=1.4, night≈0.028 (almost zero)
@@ -5155,8 +5377,10 @@ function tickVillagers(dt){
       } else {
         const spd=(v.sprinting?VILLAGER_SPD_SPRINT:VILLAGER_SPD)*dt;
         const mv=Math.min(spd,dist);
+        const _vmx=v.mesh.position.x, _vmz=v.mesh.position.z; // MC: previous spot for the cliff test
         v.mesh.position.x+=(dx/dist)*mv; v.mesh.position.z+=(dz/dist)*mv;
-        v.mesh.position.y=0.4+Math.abs(Math.sin(performance.now()*0.006+villagers.indexOf(v)))*0.042;
+        if(MC.on) MC.constrain(v.mesh, _vmx, _vmz, v); // MC: y comes from MC.snapMovers
+        else v.mesh.position.y=0.4+Math.abs(Math.sin(performance.now()*0.006+villagers.indexOf(v)))*0.042;
         v.mesh.rotation.y=Math.atan2(-dx,-dz);
       }
     }
@@ -5198,7 +5422,7 @@ function hideCmdMenu(){
   _cmdMenuEl.classList.remove('cmd-visible');
   _cmdVisible = false;
   _cmdUpdateHighlight(0);
-  if(ghostLocked) setHUD('WASD move | Mouse look | Click unit/fort to possess | F = unlock');
+  if(ghostLocked) setHUD(_hintPlay());
 }
 
 function execCmdMenu(n){
@@ -5208,7 +5432,7 @@ function execCmdMenu(n){
   switch(n){
     case 1: // Move to Me
       if(!u){ chatPrint('No unit selected — possess or click a unit first','sys'); return; }
-      u.dest = camera.position.clone(); u.dest.y = 0; u.combatTarget = null;
+      u.dest = _cpos().clone(); u.dest.y = 0; u.combatTarget = null;
       playAt(u.mesh.position.clone(), SND_CMD, CS, 2);
       chatPrint(`📡 ${u.unitName} → moving to Commander`,'sys'); break;
     case 2: // Scout Forward
@@ -5223,15 +5447,15 @@ function execCmdMenu(n){
     case 3: // Shield Me
       { const sm=units.find(s=>s.isShieldMan&&s.player===1);
         if(sm){ sm._guardingPlayer=true; sm._guardTarget=null;
-          sm.dest=new THREE.Vector3(camera.position.x,0,camera.position.z);
+          sm.dest=new THREE.Vector3(_cpos().x,0,_cpos().z);
           chatPrint(`📡 🛡 Shield Man → guarding Commander`,'sys'); }
         else chatPrint('No Shield Man available','sys'); }
       break;
     case 4: // Train Unit — spawn a fresh soldier for 50 gold
       { if(playerGold<50){ playUI(SND_NO_GOLD); chatPrint('⚜ Training costs 50 gold','sys'); return; }
         playerGold-=50; updateGoldHUD();
-        const tx=Math.round(camera.position.x/CS), tz=Math.round(camera.position.z/CS);
-        const nu=spawnUnit(1, Math.max(0,Math.min(COLS-1,tx)), Math.max(0,Math.min(ROWS-1,tz)));
+        const tx=Math.round(_cpos().x/CS), tz=Math.round(_cpos().z/CS);
+        const nu=MC.on ? spawnUnit(1, tx, tz) : spawnUnit(1, Math.max(0,Math.min(COLS-1,tx)), Math.max(0,Math.min(ROWS-1,tz))); // MC: any ground, not only the home grid
         nu.unitName=pickName(); nu._warnTimer=Math.random()*5;
         nu.maxHp=nu.hp=20; nu.attackTimer=Math.random()*2; nu._flashTimer=0;
         nu.stamina=100; nu.maxStamina=100; nu.scouting=false; nu.scoutTimer=0;
@@ -5262,7 +5486,7 @@ let gameState = 'TITLE'; // 'TITLE' | 'PLAYING'
 
 // Hide HUD on load; check for any existing saves
 (function _initMenuState(){
-  document.getElementById('game-canvas').classList.add('menu-blur');
+  if(!MC.on) document.getElementById('game-canvas').classList.add('menu-blur'); // MC: the dirt title background is opaque: no blur pass over a hidden canvas
   const hudIds=['hud','crosshair','radio-hud','possess-hint','chat-wrap',
                 'ammo-wrap','minimap-wrap','gold-wrap','build-status',
                 'player-hp-wrap','medic-supply-wrap','cmd-menu'];
@@ -5270,7 +5494,13 @@ let gameState = 'TITLE'; // 'TITLE' | 'PLAYING'
     const el=document.getElementById(id);
     if(el){ el.dataset.origDisplay=el.style.display||''; el.style.display='none'; }
   });
-  const hasSave=!!localStorage.getItem('gow_saves')||!!localStorage.getItem('gow_save');
+  MC.settings.applyAll(); // MC: saved FOV / mouse sensitivity
+  if(MC.on){ // MC: Minecraft dirt background for the menus
+    const url=MC.dirtDataURL(), ts=document.getElementById('title-screen');
+    if(url&&ts) ts.style.backgroundImage='url('+url+')';
+  }
+  let hasSave=false;
+  try{ hasSave=!!localStorage.getItem('gow_saves')||!!localStorage.getItem('gow_save'); }catch(e){}
   if(hasSave){
     const btn=document.getElementById('ts-load-btn');
     if(btn) btn.classList.remove('ts-disabled');
@@ -5278,7 +5508,8 @@ let gameState = 'TITLE'; // 'TITLE' | 'PLAYING'
 })();
 
 function _setHUDVisible(visible){
-  const hudIds=['hud','chat-wrap','ammo-wrap','minimap-wrap','gold-wrap','build-status','player-hp-wrap'];
+  // MC: radio-hud and cmd-menu were hidden by _initMenuState and never restored (the command menu / radio banner never showed)
+  const hudIds=['hud','chat-wrap','ammo-wrap','minimap-wrap','gold-wrap','build-status','player-hp-wrap','radio-hud','cmd-menu'];
   hudIds.forEach(id=>{
     const el=document.getElementById(id);
     if(el) el.style.display=visible?(el.dataset.origDisplay||''):'none';
@@ -5290,9 +5521,53 @@ function tsNav(sectionId){
   document.getElementById(sectionId).classList.add('ts-active');
 }
 
+// ─── MC: new-world options + settings (title screen) ─────────
+const _tsNew = { mode:'survival', seed:'', rd:6, chosen:false };
+function _tsRefreshNew(){
+  const m=document.getElementById('ts-mode-btn'), r=document.getElementById('ts-rd-btn'), d=document.getElementById('ts-mode-desc');
+  const cr=_tsNew.mode==='creative';
+  if(m) m.textContent='Game Mode: '+(cr?'Creative':'Survival');
+  if(r) r.textContent='Render Distance: '+_tsNew.rd+' chunks';
+  if(d) d.textContent=cr?'Unlimited blocks, flight, no damage.':'Mine, craft and survive. Hunger and health matter.';
+}
+function tsOpenNewWorld(){
+  if(!MC.on){ tsNav('ts-ctrl-pick'); return; } // legacy fallback: no mode / seed options
+  _tsNew.rd=(MC.settings.get('renderDistance',6)|0)||6;
+  if(_tsNew.rd<3) _tsNew.rd=3; if(_tsNew.rd>12) _tsNew.rd=12;
+  _tsRefreshNew();
+  tsNav('ts-newworld');
+}
+function tsCycleMode(){ _tsNew.mode=_tsNew.mode==='survival'?'creative':'survival'; _tsRefreshNew(); }
+function tsCycleRD(){ _tsNew.rd=_tsNew.rd>=12?3:_tsNew.rd+1; _tsRefreshNew(); }
+function tsCreateWorld(){
+  const el=document.getElementById('ts-seed');
+  _tsNew.seed=el?el.value:'';
+  _tsNew.chosen=true;
+  tsNav('ts-ctrl-pick');
+}
+function _tsRefreshSettings(){
+  const g=(k,d)=>MC.settings.get(k,d);
+  const t=(id,txt)=>{ const el=document.getElementById(id); if(el) el.textContent=txt; };
+  const v=(id,val)=>{ const el=document.getElementById(id); if(el) el.value=val; };
+  const rd=(g('renderDistance',6)|0)||6, fov=Math.round(+g('fov',70)||70), sens=Math.round((+g('mouseSens',1)||1)*100);
+  t('st-rd','Render Distance: '+rd+' chunks'); t('st-fov-l','FOV: '+fov); t('st-sens-l','Mouse Sensitivity: '+sens+'%');
+  t('st-clouds','Clouds: '+(g('clouds',true)===false?'Off':'On'));
+  v('st-fov',fov); v('st-sens',sens);
+}
+function tsOpenSettings(){ _tsRefreshSettings(); tsNav('ts-settings'); }
+function tsSetting(k,val){ MC.settings.set(k,val); _tsRefreshSettings(); }
+function tsSettingCycle(k){
+  if(k==='renderDistance'){ let n=((MC.settings.get(k,6)|0)||6)+1; if(n>12) n=3; tsSetting(k,n); }
+}
+function tsSettingToggle(k){ tsSetting(k, MC.settings.get(k,true)===false); }
+
 // Called by control-mode picker cards
 function tsPickControl(mode){
   controlMode=mode;
+  if(MC.on && _tsNew.chosen){ // MC: apply mode / seed / render distance chosen on the new-world screen BEFORE the game starts
+    _tsNew.chosen=false;
+    MC.createWorld({mode:_tsNew.mode, seed:_tsNew.seed, renderDistance:_tsNew.rd});
+  }
   _doStartPlaying();
 }
 
@@ -5303,10 +5578,11 @@ function tsLoadWorld(){
 
   const list=document.getElementById('ts-save-list');
   list.innerHTML='';
-  const slots=JSON.parse(localStorage.getItem('gow_saves')||'[]');
-  // Include legacy single save if present
-  const legacy=localStorage.getItem('gow_save');
-  if(legacy&&!slots.find(s=>s.slot==='legacy')) slots.push({slot:'legacy',name:'Legacy Save',date:'—'});
+  let slots=[];
+  try{ slots=JSON.parse(localStorage.getItem('gow_saves')||'[]'); if(!Array.isArray(slots)) slots=[]; }catch(e){ slots=[]; }
+  // Legacy single save: older versions wrote it as a duplicate of the newest slot, so it only counts when no slots exist (MC: the duplicate row is gone)
+  let legacy=null; try{ legacy=localStorage.getItem('gow_save'); }catch(e){}
+  if(legacy&&!slots.length) slots.push({slot:'legacy',name:'Legacy Save',date:'—'});
 
   if(!slots.length){
     list.innerHTML='<div style="color:rgba(140,120,70,0.5);font-family:Courier New;font-size:11px;padding:8px 0">No saved worlds found.</div>';
@@ -5314,7 +5590,12 @@ function tsLoadWorld(){
     slots.forEach(save=>{
       const item=document.createElement('div');
       item.className='ts-save-item';
-      item.innerHTML=`<span>${save.name||'World'}</span><span class="ts-save-date">${save.date||''}</span>`;
+      const nm=document.createElement('span');
+      let label=save.slot==='autosave'?'Autosave':(save.name||'World');
+      if(save.mc) label+=' · '+(save.mc.mode==='creative'?'Creative':'Survival')+' · seed '+save.mc.seed;
+      nm.textContent=label;
+      const dt=document.createElement('span'); dt.className='ts-save-date'; dt.textContent=save.date||'';
+      item.appendChild(nm); item.appendChild(dt);
       item.onclick=()=>tsLoadSlot(save.slot);
       list.appendChild(item);
     });
@@ -5322,20 +5603,29 @@ function tsLoadWorld(){
   tsNav('ts-load-list');
 }
 
+// MC: standing height for a restored unit (the old literal 0.4 is only right on the legacy flat ground)
+function _loadY(x,z){
+  if(!MC.on) return 0.4;
+  const y=MC.standY(x,z);
+  return y===y ? y : MC.groundY(x,z);
+}
+
 function tsLoadSlot(slot){
   let raw;
   if(slot==='legacy'){
     raw=localStorage.getItem('gow_save');
   } else {
-    const saves=JSON.parse(localStorage.getItem('gow_saves')||'[]');
+    let saves=[]; try{ saves=JSON.parse(localStorage.getItem('gow_saves')||'[]'); }catch(e){}
     const entry=saves.find(s=>s.slot===slot);
     raw=entry?JSON.stringify(entry):null;
   }
   if(!raw) return;
   try{
     const save=JSON.parse(raw);
+    // MC: seed + voxel edits + inventory + position first (units are placed on the restored terrain below). Old saves have no .mc and keep the current world.
+    if(MC.on && save.mc){ if(!MC.deserialize(save.mc, MC.loadVox(slot))) console.warn('MC world restore failed'); }
     if(save.gold!=null){ playerGold=save.gold; updateGoldHUD(); }
-    if(save.playerHP!=null){ playerHP=save.playerHP; updatePlayerHPBar(); }
+    if(save.playerHP!=null && !(MC.on && save.mc)){ playerHP=save.playerHP; updatePlayerHPBar(); }
     const typeFlag={
       normal:u=>!(u.isTNT||u.isWizard||u.isCook||u.isSpy||u.isRanger||u.isAssassin||u.isFunny||u.isBuilder||u.isShieldMan||u.isMedic),
       tnt:u=>u.isTNT, wizard:u=>u.isWizard, cook:u=>u.isCook,
@@ -5353,7 +5643,7 @@ function tsLoadSlot(slot){
     for(const s of (save.units||[])){
       const k=`${s.player}:${s.type}`,pool=typed[k]||[],idx=usedIdx[k]||0;
       const u=pool[idx]; usedIdx[k]=idx+1;
-      if(u){ u.mesh.position.set(s.x,0.4,s.z); u.hp=Math.max(1,Math.min(s.hp,u.maxHp||s.maxHp)); }
+      if(u){ u.mesh.position.set(s.x,_loadY(s.x,s.z),s.z); u.hp=Math.max(1,Math.min(s.hp,u.maxHp||s.maxHp)); }
     }
     if(save.revealed&&Array.isArray(save.revealed)){
       save.revealed.forEach(k=>{ if(typeof k==='string') _revealedCells.add(k); });
@@ -5363,6 +5653,7 @@ function tsLoadSlot(slot){
   _doStartPlaying();
 }
 
+let _autoSaveTimer=null;
 function _doStartPlaying(){
   gameState='PLAYING';
   const ts=document.getElementById('title-screen');
@@ -5371,8 +5662,10 @@ function _doStartPlaying(){
   _setHUDVisible(true);
   setTimeout(()=>{ ts.style.display='none'; }, 700);
   if(audioCtx.state==='suspended') audioCtx.resume();
+  if(MC.on && !_autoSaveTimer) _autoSaveTimer=setInterval(autoSave, 60000); // MC: rewrite the autosave slot every minute
   if(controlMode==='touch'){
     _initMobileControls();
+    document.getElementById('crosshair').style.display = 'block'; // MC: block targeting needs it (touch used to have none)
     setHUD('Joystick: move  |  Drag right: look  |  🎙 hold: radio');
   } else {
     // Try pointer lock; if the browser blocks it (sandboxed iframe / artifact),
@@ -5381,38 +5674,60 @@ function _doStartPlaying(){
     document.getElementById('crosshair').style.display = 'block';
     _noLock=true; ghostLocked=true; // enable play immediately without pointer lock
     _requestLock(); // also attempt real pointer lock — if it works, even better
-    setHUD('WASD move  |  Drag to look  |  Click unit/fort: possess  |  F: exit');
+    setHUD(MC.on ? _hintPlay() : 'WASD move  |  Drag to look  |  Click unit/fort: possess  |  F: exit');
   }
 }
 
-// Save world — multi-slot with timestamp, keeps latest 5
-function saveWorld(){
-  if(gameState!=='PLAYING') return;
+// Save world — multi-slot with timestamp, keeps latest 5 manual saves (+ one autosave slot in MC mode)
+function saveWorld(auto){
+  if(gameState!=='PLAYING') return false;
+  if(MC.on && MC.S.dead) return false;
+  auto = auto===true;
   const now=new Date();
   const dateStr=now.toLocaleDateString()+' '+now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-  const saveData={
-    slot:'slot_'+Date.now(), name:'World', date:dateStr, controlMode,
-    gold:playerGold, playerHP,
-    units:units.map(u=>{
-      let type='normal';
-      if(u.isTNT) type='tnt'; else if(u.isWizard) type='wizard';
-      else if(u.isCook) type='cook'; else if(u.isSpy) type='spy';
-      else if(u.isRanger) type='ranger'; else if(u.isAssassin) type='assassin';
-      else if(u.isFunny) type='funnyMan'; else if(u.isBuilder) type='builder';
-      else if(u.isShieldMan) type='shieldMan'; else if(u.isMedic) type='medic';
-      return {player:u.player, x:u.mesh.position.x, z:u.mesh.position.z, hp:u.hp, maxHp:u.maxHp, type};
-    }),
-    revealed:[..._revealedCells]
-  };
-  let slots=JSON.parse(localStorage.getItem('gow_saves')||'[]');
-  slots.unshift(saveData); slots=slots.slice(0,5);
-  localStorage.setItem('gow_saves',JSON.stringify(slots));
-  localStorage.setItem('gow_save',JSON.stringify(saveData)); // legacy compat
-  chatPrint(`💾 World saved (${dateStr})`,'sys');
+  try{
+    const saveData={
+      slot: auto?'autosave':'slot_'+Date.now(), name: auto?'Autosave':'World', date:dateStr, controlMode, ver: MC.on?2:1,
+      gold:playerGold, playerHP,
+      units:units.map(u=>{
+        let type='normal';
+        if(u.isTNT) type='tnt'; else if(u.isWizard) type='wizard';
+        else if(u.isCook) type='cook'; else if(u.isSpy) type='spy';
+        else if(u.isRanger) type='ranger'; else if(u.isAssassin) type='assassin';
+        else if(u.isFunny) type='funnyMan'; else if(u.isBuilder) type='builder';
+        else if(u.isShieldMan) type='shieldMan'; else if(u.isMedic) type='medic';
+        return {player:u.player, x:u.mesh.position.x, z:u.mesh.position.z, hp:u.hp, maxHp:u.maxHp, type};
+      }),
+      revealed:[..._revealedCells]
+    };
+    if(MC.on){
+      saveData.mc=MC.serialize(); // seed, mode, position, inventory, hunger, time; voxel edits go to gow_vox_<slot>
+      const r=MC.storeSave(saveData, auto);
+      if(!r.ok){ chatPrint('⚠ '+r.error,'sys'); return false; }
+    } else {
+      let slots=JSON.parse(localStorage.getItem('gow_saves')||'[]');
+      slots.unshift(saveData); slots=slots.slice(0,5);
+      localStorage.setItem('gow_saves',JSON.stringify(slots));
+      localStorage.setItem('gow_save',JSON.stringify(saveData)); // legacy compat
+    }
+    if(!auto){
+      chatPrint(`💾 World saved (${dateStr})`,'sys');
+      if(MC.on) MC.hud.toast('Game saved');
+    }
+    return true;
+  } catch(e){
+    // MC: storage errors (quota, blocked) used to throw out of the key handler without a word
+    chatPrint('⚠ Could not save the world: '+(e&&e.name?e.name:'error'),'sys');
+    return false;
+  }
 }
+function autoSave(){ if(gameState==='PLAYING' && !_gameOver) saveWorld(true); }
+function mcRespawn(){ MC.respawn(); }
+function tsToTitle(){ location.reload(); } // the autosave (every 60 s) keeps the world; "Load Past World" brings it back
 
 // ─── Animate ──────────────────────────────────────────────────
 const clock = new THREE.Clock();
+let _menuFrame = 0;
 
 function animate(){
   requestAnimationFrame(animate);
@@ -5423,11 +5738,13 @@ function animate(){
   if(gameState !== 'PLAYING'){
     tickDayNight(dt);
     flagMeshes.forEach((f,i)=>{ f.rotation.y = Math.sin(t*1.8+i*1.3)*0.25; });
-    renderer.render(scene, camera);
+    if(MC.on) MC.tickMenu(dt); // MC: terrain streaming + sky behind the title screen
+    // MC: the dirt title background is opaque, so the hidden 3D scene only needs a frame now and then (keeps shaders compiled + chunks uploaded)
+    if(!MC.on || _menuFrame++<40 || (_menuFrame%15)===0) renderer.render(scene, camera);
     return;
   }
 
-  if(_gameOver){ renderer.render(scene, camera); return; }
+  if(_gameOver){ if(MC.on) MC.onGameOver(); /* MC: freeze path hides the voxel HUD */ renderer.render(scene, camera); return; }
 
   // Flag wave
   flagMeshes.forEach((f,i)=>{ f.rotation.y = Math.sin(t*1.8+i*1.3)*0.25; });
@@ -5443,8 +5760,8 @@ function animate(){
   if(playerMana < MAX_MANA){ playerMana = Math.min(MAX_MANA, playerMana + MANA_REGEN * dt); }
   updateAmmoBar();
   // Commander HP slow regen (1 HP/sec when not being shot)
-  if(playerHP < PLAYER_MAX_HP && !_gameOver) playerHP = Math.min(PLAYER_MAX_HP, playerHP + 1*dt);
-  updatePlayerHPBar();
+  if(!MC.on && playerHP < PLAYER_MAX_HP && !_gameOver) playerHP = Math.min(PLAYER_MAX_HP, playerHP + 1*dt); // MC: hunger-driven regeneration (MC.survivalTick)
+  if(!MC.on) updatePlayerHPBar();
 
   tickPlayerShots(dt);
   tickSparks(dt);
@@ -5484,14 +5801,16 @@ function animate(){
   drawMiniMap();
   tickWind();
   for(const u of units){ if(u.isWizard){ if(u.fireballCooldown>0) u.fireballCooldown-=dt; if(u.teleportCooldown>0) u.teleportCooldown-=dt; } }
-  updateChunks();
+  if(!MC.on) updateChunks(); // MC: voxel streaming is part of MC.tick
   if(cameraMode==='ghost')        tickGhost(dt);
   else if(cameraMode==='possess') tickPossess(dt);
   // 'fort' mode: camera parented to fort mesh, mousemove handles rotation
+  if(MC.on) MC.tick(dt); // MC: player physics, interaction, ground snap of units/villagers, sky, chunk streaming, HUD
 
-  _updateGrain();
+  if(!MC.on) _updateGrain();
   renderer.render(scene, camera);
 }
+MC.live = true; // MC: from here on the legacy lets (cameraMode, gameState...) can be read by the MC layer
 animate();
 
 // Expose title-screen functions to global/window scope for HTML onclick handlers.
@@ -5500,6 +5819,16 @@ animate();
 window.tsNav          = tsNav;
 window.tsPickControl  = tsPickControl;
 window.tsLoadWorld    = tsLoadWorld;
+window.tsOpenNewWorld = tsOpenNewWorld;
+window.tsCycleMode    = tsCycleMode;
+window.tsCycleRD      = tsCycleRD;
+window.tsCreateWorld  = tsCreateWorld;
+window.tsOpenSettings = tsOpenSettings;
+window.tsSetting      = tsSetting;
+window.tsSettingCycle = tsSettingCycle;
+window.tsSettingToggle= tsSettingToggle;
+window.mcRespawn      = mcRespawn;
+window.tsToTitle      = tsToTitle;
 </script>
 
 <!-- Mobile virtual joystick -->
@@ -5510,6 +5839,7 @@ window.tsLoadWorld    = tsLoadWorld;
 </div>
 <!-- Mobile radio / voice button -->
 <div id="mobile-radio-btn">🎙</div>
+<div class="mmc-btn" id="mmc-jump">▲</div><div class="mmc-btn" id="mmc-mine">⛏</div><div class="mmc-btn" id="mmc-place">▣</div><div class="mmc-btn" id="mmc-inv">🎒</div>
 <!-- Transparent right-half touch area for camera look -->
 <div id="mobile-look-area"></div>
 </body>

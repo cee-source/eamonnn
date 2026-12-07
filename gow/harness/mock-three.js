@@ -24,7 +24,7 @@
         if (!(p in t)) t[p] = autoMock(name + '.' + String(p));
         return t[p];
       },
-      set(t, p, v) { t[p] = v; return true; },
+      set(t, p, v) { try { t[p] = v; } catch (e) { Object.defineProperty(t, p, { value: v, writable: true, configurable: true, enumerable: true }); } return true; }, // function-valued mocks have a read-only `name`/`length`
       apply() { return proxy; },
       construct() { return proxy; },
       has() { return true; },
@@ -141,6 +141,12 @@
       }
       if (update !== false) this._cb(); return this;
     }
+    setFromUnitVectors(a, b) {
+      let r = a.x * b.x + a.y * b.y + a.z * b.z + 1;
+      if (r < 1e-6) { r = 0; if (Math.abs(a.x) > Math.abs(a.z)) { this._x = -a.y; this._y = a.x; this._z = 0; } else { this._x = 0; this._y = -a.z; this._z = a.y; } }
+      else { this._x = a.y * b.z - a.z * b.y; this._y = a.z * b.x - a.x * b.z; this._z = a.x * b.y - a.y * b.x; }
+      this._w = r; const l = Math.hypot(this._x, this._y, this._z, this._w) || 1; this._x /= l; this._y /= l; this._z /= l; this._w /= l; this._cb(); return this;
+    }
     setFromAxisAngle(axis, angle) {
       const h = angle / 2, s = Math.sin(h);
       this._x = axis.x * s; this._y = axis.y * s; this._z = axis.z * s; this._w = Math.cos(h); this._cb(); return this;
@@ -232,7 +238,8 @@
   }
   class InstancedMesh extends Mesh {
     constructor(g, m, count) { super(g, m); this.count = count; this.instanceMatrix = { needsUpdate: false, array: new Float32Array(count * 16) }; this.instanceColor = null; }
-    setMatrixAt() {} getMatrixAt() {} setColorAt() {}
+    setColorAt(i, c) { if (!this.instanceColor) this.instanceColor = { needsUpdate: false, array: new Float32Array(this.count * 3) }; }
+    setMatrixAt() {} getMatrixAt() {}
   }
   class Camera extends Object3D {
     constructor() { super(); this.type = 'Camera'; this.projectionMatrix = autoMock('Matrix4'); this.matrixWorldInverse = autoMock('Matrix4'); }

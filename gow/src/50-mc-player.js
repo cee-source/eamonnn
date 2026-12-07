@@ -398,6 +398,8 @@
   const BASE = { x: 0.40, y: -0.24, z: -0.60 }; // NDC-checked at fov 70 / 16:9: cube spans x 0.36..0.72, y -1.08..-0.29
   const HAND = { dipDown: 0.12, dipUp: 0.18 };
 
+  const NO_RAYCAST = function () { /* hand meshes are never hit by rays */ };
+
   function attachHand(camera) {
     const T = THREE_();
     if (!T || !camera) return null;
@@ -410,6 +412,8 @@
       const arm = new T.Mesh(new T.BoxGeometry(0.14, 0.14, 0.7), armMat);
       arm.frustumCulled = false; arm.renderOrder = 999;
       arm.position.set(0.1, -0.22, 0); arm.rotation.set(-0.9, 0.4, 0);
+      // the camera becomes a child of a possessed unit: the hand meshes would then be part of that unit's mesh tree and swallow raycast hits (enemy shots, clicks)
+      held.raycast = arm.raycast = NO_RAYCAST;
       group.add(arm); group.add(held);
       handMeshObj = {
         group: group, held: held, arm: arm, T: T,

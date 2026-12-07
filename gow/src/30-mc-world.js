@@ -291,6 +291,9 @@
       const rng = opts.rng || MC.rng(MC.hash3(Math.round(x * 4), Math.round(y * 4), Math.round(z * 4), 0x7e57));
       const removed = [];
       if (!(radius > 0)) return removed;
+      // absurd input (a legacy mover that ran far away, a corrupt save): at |x| > 2^53 the cell loops below never advance
+      if (!(Math.abs(x) < 1e9 && Math.abs(y) < 1e9 && Math.abs(z) < 1e9)) return removed;
+      if (radius > 20) radius = 20;   // TNT is 4.5; a sphere of radius r removes ~4r^3 cells
       const cy = y - MC.CFG.Y_OFF; // block space
       const R = Math.ceil(radius * 1.25) + 1;
       const x0 = Math.floor(x) - R, x1 = Math.floor(x) + R;
