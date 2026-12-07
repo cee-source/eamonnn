@@ -51,6 +51,9 @@
   #dl:hover:not(:disabled) { background: #7acb4a; }
   #dl:active:not(:disabled) { transform: translateY(3px); border-bottom-width: 5px; }
   #dl:disabled { opacity: 0.7; cursor: progress; }
+  .btn2 { display: block; width: 100%; max-width: 420px; font: 700 17px/1 var(--font-display); letter-spacing: 0.05em; text-transform: uppercase; text-align: center; text-decoration: none; color: #151515; background: var(--stone); border: 3px solid #0f0a06; border-bottom-width: 6px; border-bottom-color: var(--stone-deep); padding: 13px 20px 9px; }
+  .btn2:hover { background: #bdbdbd; }
+  .btn2:active { transform: translateY(2px); border-bottom-width: 4px; }
   #dl:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
   .meta { margin: 0; font: 13px/1.4 var(--font-key); color: var(--muted); overflow-wrap: anywhere; }
   #msg { margin: 0; min-height: 1.5em; color: var(--text); }
@@ -79,7 +82,7 @@
     .panel { padding: 16px; }
     .keys { grid-template-columns: 1fr; }
   }
-  @media (prefers-reduced-motion: reduce) { #dl:active:not(:disabled) { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #dl:active:not(:disabled), .btn2:active { transform: none; } }
 </style>
 
 <main>
@@ -96,7 +99,8 @@
     <button id="dl" type="button">Download the game</button>
     <p class="meta">{{FILE_NAME}} · {{SIZE_KB}} KB · build {{BUILD_ID}} · {{BUILD_DATE}}</p>
     <p id="msg" role="status" aria-live="polite"></p>
-    <p class="alt">If the button does nothing, <a id="open" href="{{FILE_NAME}}" target="_blank" rel="noopener">open the game in a new tab</a>. You can play it from there, or press Ctrl+S (Cmd+S on a Mac) to save it.</p>
+    <a class="btn2" id="open" href="{{FILE_NAME}}" target="_blank" rel="noopener">Or play it in a new tab</a>
+    <p class="alt">The new tab version starts right away. If the download button does nothing, use this one and press Ctrl+S (Cmd+S on a Mac) to keep a copy.</p>
   </section>
 
   <section class="panel" aria-labelledby="steps-h">
@@ -168,6 +172,10 @@
   }
   getBlob().catch(function () {});
 
+  function withTimeout(promise, ms) {
+    return Promise.race([promise, new Promise(function (resolve) { setTimeout(function () { resolve(null); }, ms); })]);
+  }
+
   var downloadsPromise = Promise.resolve(null);
   try {
     if (window.claude && typeof window.claude.use === "function") {
@@ -178,9 +186,9 @@
   btn.addEventListener("click", function () {
     btn.disabled = true;
     say("Getting the file ready...", "");
-    downloadsPromise.then(function (downloads) {
+    withTimeout(downloadsPromise, 5000).then(function (downloads) {
       if (!downloads) {
-        say("Saving from this page is not available here. Use the link below to open the game, then press Ctrl+S (Cmd+S on a Mac).", "warn");
+        say("Saving from this page is not available here. Use the grey button below to open the game, then press Ctrl+S (Cmd+S on a Mac) to keep a copy.", "warn");
         return null;
       }
       return getBlob().then(function (blob) {
@@ -192,7 +200,7 @@
       var code = err && err.code;
       if (code === "declined") say("Cancelled. Press the button again when you are ready.", "");
       else if (code === "host_unavailable") say("This app cannot save files. Open this page in a web browser on a computer.", "warn");
-      else say("The download did not work here. Use the link below instead.", "warn");
+      else say("The download did not work here. Use the grey button below instead.", "warn");
     }).then(function () { btn.disabled = false; });
   });
 })();
