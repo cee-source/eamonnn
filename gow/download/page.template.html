@@ -1,0 +1,199 @@
+<title>Game of War Download</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap">
+<style>
+  /* Layout: one centred column over a tiled dirt backdrop. A chunky grass-green download button leads, then the three real steps, then a key-cap controls grid. */
+  :root {
+    --dirt: #2b1f16;
+    --dirt-lit: #3a2a1c;
+    --line: #5d4531;
+    --text: #f3eadb;
+    --muted: #c2b296;
+    --grass: #6cb83d;
+    --grass-deep: #3f7a22;
+    --grass-ink: #10250a;
+    --stone: #a3a3a3;
+    --stone-deep: #4b4b4b;
+    --warn: #f0b35a;
+    --font-display: "Pixelify Sans", "Courier New", ui-monospace, monospace;
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --font-key: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding-block: 28px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    background-color: var(--dirt);
+    background-image: linear-gradient(rgba(24, 16, 10, 0.78), rgba(24, 16, 10, 0.78)), url("data:image/png;base64,{{DIRT_PNG}}");
+    background-size: auto, 96px 96px;
+    image-rendering: pixelated;
+    color: var(--text);
+    font: 16px/1.5 var(--font-body);
+  }
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 22px; }
+  header { display: flex; align-items: center; gap: 18px; min-width: 0; }
+  header img { width: 96px; height: 96px; flex: none; image-rendering: pixelated; }
+  h1 { margin: 0; font: 700 clamp(30px, 7vw, 46px)/1.05 var(--font-display); letter-spacing: 0.04em; text-transform: uppercase; text-wrap: balance; }
+  header p { margin: 6px 0 0; color: var(--muted); max-width: 46ch; }
+  .panel { background: var(--dirt-lit); border: 3px solid var(--line); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.28), 0 4px 0 rgba(0, 0, 0, 0.35); padding: 20px; }
+  .get { display: grid; gap: 12px; justify-items: start; }
+  #dl {
+    font: 700 clamp(20px, 5vw, 26px)/1 var(--font-display); letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--grass-ink); background: var(--grass); border: 3px solid #0f0a06;
+    border-bottom-width: 8px; border-bottom-color: var(--grass-deep);
+    padding: 16px 28px 12px; cursor: pointer; width: 100%; max-width: 420px;
+  }
+  #dl:hover:not(:disabled) { background: #7acb4a; }
+  #dl:active:not(:disabled) { transform: translateY(3px); border-bottom-width: 5px; }
+  #dl:disabled { opacity: 0.7; cursor: progress; }
+  #dl:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .meta { margin: 0; font: 13px/1.4 var(--font-key); color: var(--muted); overflow-wrap: anywhere; }
+  #msg { margin: 0; min-height: 1.5em; color: var(--text); }
+  #msg[data-kind="ok"] { color: #9fe070; }
+  #msg[data-kind="warn"] { color: var(--warn); }
+  .alt { margin: 0; color: var(--muted); font-size: 14px; max-width: 60ch; }
+  a { color: #9fd3ff; text-underline-offset: 3px; }
+  h2 { margin: 0 0 12px; font: 700 20px/1.2 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; }
+  ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; counter-reset: step; }
+  ol li { counter-increment: step; display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: start; min-width: 0; }
+  ol li::before { content: counter(step); display: grid; place-items: center; width: 38px; height: 38px; background: var(--stone); color: #151515; border: 3px solid #0f0a06; border-bottom-width: 5px; border-bottom-color: var(--stone-deep); font: 700 18px/1 var(--font-display); }
+  ol li p { margin: 0; min-width: 0; }
+  ol li b { font-weight: 650; }
+  .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
+  .modes div { padding: 10px 12px; border: 2px solid var(--line); background: rgba(0, 0, 0, 0.18); font-size: 14px; color: var(--muted); }
+  .modes b { display: block; color: var(--text); font: 700 15px/1.3 var(--font-display); letter-spacing: 0.05em; text-transform: uppercase; }
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 8px 22px; margin: 0; padding: 0; list-style: none; }
+  .keys li { display: grid; grid-template-columns: minmax(96px, auto) 1fr; gap: 10px; align-items: center; min-width: 0; }
+  .keys li > span { min-width: 0; font-size: 15px; }
+  kbd { display: inline-block; justify-self: start; font: 600 13px/1 var(--font-key); color: #171717; background: var(--stone); border: 2px solid #0f0a06; border-bottom-width: 4px; border-bottom-color: var(--stone-deep); padding: 5px 8px 4px; white-space: nowrap; }
+  .help p { margin: 0 0 8px; max-width: 62ch; }
+  .help p:last-child { margin: 0; }
+  footer { color: var(--muted); font-size: 13px; }
+  @media (max-width: 520px) {
+    header { flex-direction: column; align-items: flex-start; gap: 10px; }
+    .panel { padding: 16px; }
+    .keys { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { #dl:active:not(:disabled) { transform: none; } }
+</style>
+
+<main>
+  <header>
+    <img alt="" width="96" height="96" src="data:image/png;base64,{{GRASS_PNG}}">
+    <div>
+      <h1>Game of War</h1>
+      <p>A blocky strategy shooter that runs in your web browser. One file, nothing to install.</p>
+    </div>
+  </header>
+
+  <section class="panel get" aria-labelledby="get-h">
+    <h2 id="get-h">Get the game</h2>
+    <button id="dl" type="button">Download the game</button>
+    <p class="meta">{{FILE_NAME}} · {{SIZE_KB}} KB · build {{BUILD_ID}} · {{BUILD_DATE}}</p>
+    <p id="msg" role="status" aria-live="polite"></p>
+    <p class="alt">If the button does nothing, <a id="open" href="{{FILE_NAME}}" target="_blank" rel="noopener">open the game in a new tab</a>. You can play it from there, or press Ctrl+S (Cmd+S on a Mac) to save it.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="steps-h">
+    <h2 id="steps-h">How to start</h2>
+    <ol>
+      <li><p><b>Download the file</b> with the green button. It is saved in your Downloads folder.</p></li>
+      <li><p><b>Double-click it.</b> It opens in your browser (Chrome, Edge or Firefox on a computer works best). It needs an internet connection because it loads the 3D library from the web.</p></li>
+      <li>
+        <div>
+          <p><b>Start a world.</b> Click Singleplayer, then Create New World, pick a game mode, then pick Keyboard.</p>
+          <div class="modes">
+            <div><b>Creative</b>Unlimited blocks, no damage, and you can fly.</div>
+            <div><b>Survival</b>Health, hunger, mining and crafting.</div>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="panel" aria-labelledby="keys-h">
+    <h2 id="keys-h">Controls</h2>
+    <ul class="keys">
+      <li><kbd>W A S D</kbd><span>Move</span></li>
+      <li><kbd>Mouse</kbd><span>Look. Click the game once to capture the mouse.</span></li>
+      <li><kbd>Space</kbd><span>Jump. In Creative, tap twice to fly (Space up, Shift down).</span></li>
+      <li><kbd>Shift</kbd><span>Sneak</span></li>
+      <li><kbd>Ctrl</kbd><span>Sprint (or double-tap W)</span></li>
+      <li><kbd>Left click</kbd><span>Break a block, or hit what you are aiming at</span></li>
+      <li><kbd>Right click</kbd><span>Place a block, open a crafting table or furnace, eat</span></li>
+      <li><kbd>1 – 9</kbd><span>Pick a hotbar slot (the mouse wheel works too)</span></li>
+      <li><kbd>E</kbd><span>Inventory and crafting</span></li>
+      <li><kbd>Q</kbd><span>Drop the item in your hand</span></li>
+      <li><kbd>G</kbd><span>Take control of a friendly unit you are looking at</span></li>
+      <li><kbd>F</kbd><span>Free the mouse, or leave the unit you control</span></li>
+      <li><kbd>V</kbd><span>Hold to talk on the radio</span></li>
+      <li><kbd>T</kbd><span>Chat</span></li>
+      <li><kbd>F3</kbd><span>Debug info (frame rate, position)</span></li>
+      <li><kbd>F6</kbd><span>Save the world (it also saves by itself)</span></li>
+    </ul>
+  </section>
+
+  <section class="panel help" aria-labelledby="help-h">
+    <h2 id="help-h">Spot something odd?</h2>
+    <p>Tell whoever sent you this link what you were doing, which browser you use, and what you saw. A screenshot helps, and so does the F3 panel.</p>
+    <p>A black screen, upside-down or stretched textures, missing ground, or a game that feels slow are all worth reporting.</p>
+  </section>
+
+  <footer>On a phone the game switches to touch controls, but it plays much better on a computer.</footer>
+</main>
+
+<script>
+(function () {
+  var FILE = "{{FILE_NAME}}";
+  var btn = document.getElementById("dl");
+  var msg = document.getElementById("msg");
+  var blobPromise = null;
+
+  function say(text, kind) { msg.textContent = text; msg.setAttribute("data-kind", kind || ""); }
+
+  function getBlob() {
+    if (!blobPromise) {
+      blobPromise = fetch(FILE).then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.blob();
+      });
+      blobPromise.catch(function () { blobPromise = null; });
+    }
+    return blobPromise;
+  }
+  getBlob().catch(function () {});
+
+  var downloadsPromise = Promise.resolve(null);
+  try {
+    if (window.claude && typeof window.claude.use === "function") {
+      downloadsPromise = Promise.resolve(window.claude.use("downloads")).catch(function () { return null; });
+    }
+  } catch (e) { downloadsPromise = Promise.resolve(null); }
+
+  btn.addEventListener("click", function () {
+    btn.disabled = true;
+    say("Getting the file ready...", "");
+    downloadsPromise.then(function (downloads) {
+      if (!downloads) {
+        say("Saving from this page is not available here. Use the link below to open the game, then press Ctrl+S (Cmd+S on a Mac).", "warn");
+        return null;
+      }
+      return getBlob().then(function (blob) {
+        return downloads.save({ filename: FILE, data: blob });
+      }).then(function () {
+        say("Saved. Open the file from your Downloads folder.", "ok");
+      });
+    }).catch(function (err) {
+      var code = err && err.code;
+      if (code === "declined") say("Cancelled. Press the button again when you are ready.", "");
+      else if (code === "host_unavailable") say("This app cannot save files. Open this page in a web browser on a computer.", "warn");
+      else say("The download did not work here. Use the link below instead.", "warn");
+    }).then(function () { btn.disabled = false; });
+  });
+})();
+</script>
