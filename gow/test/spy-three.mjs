@@ -158,6 +158,15 @@ export function makeSpyTHREE(options) {
     clone() { return new Quaternion(this._x, this._y, this._z, this._w); }
     setFromAxisAngle(axis, angle) { const h = angle / 2, s = Math.sin(h); this._x = axis.x * s; this._y = axis.y * s; this._z = axis.z * s; this._w = Math.cos(h); return this; }
     identity() { return this.set(0, 0, 0, 1); }
+    setFromRotationMatrix(m) {
+      const te = m.elements, m11 = te[0], m12 = te[4], m13 = te[8], m21 = te[1], m22 = te[5], m23 = te[9], m31 = te[2], m32 = te[6], m33 = te[10];
+      const trace = m11 + m22 + m33;
+      if (trace > 0) { const s = 0.5 / Math.sqrt(trace + 1.0); this._w = 0.25 / s; this._x = (m32 - m23) * s; this._y = (m13 - m31) * s; this._z = (m21 - m12) * s; }
+      else if (m11 > m22 && m11 > m33) { const s = 2.0 * Math.sqrt(1.0 + m11 - m22 - m33); this._w = (m32 - m23) / s; this._x = 0.25 * s; this._y = (m12 + m21) / s; this._z = (m13 + m31) / s; }
+      else if (m22 > m33) { const s = 2.0 * Math.sqrt(1.0 + m22 - m11 - m33); this._w = (m13 - m31) / s; this._x = (m12 + m21) / s; this._y = 0.25 * s; this._z = (m23 + m32) / s; }
+      else { const s = 2.0 * Math.sqrt(1.0 + m33 - m11 - m22); this._w = (m21 - m12) / s; this._x = (m13 + m31) / s; this._y = (m23 + m32) / s; this._z = 0.25 * s; }
+      return this;
+    }
   }
   Quaternion.prototype.isQuaternion = true;
 
@@ -205,6 +214,21 @@ export function makeSpyTHREE(options) {
       te[4] = (xy - wz) * sy; te[5] = (1 - (xx + zz)) * sy; te[6] = (yz + wx) * sy; te[7] = 0;
       te[8] = (xz + wy) * sz; te[9] = (yz - wx) * sz; te[10] = (1 - (xx + yy)) * sz; te[11] = 0;
       te[12] = position.x; te[13] = position.y; te[14] = position.z; te[15] = 1;
+      return this;
+    }
+    decompose(position, quaternion, scale) {
+      const te = this.elements;
+      let sx = Math.hypot(te[0], te[1], te[2]);
+      const sy = Math.hypot(te[4], te[5], te[6]), sz = Math.hypot(te[8], te[9], te[10]);
+      const det = te[0] * (te[5] * te[10] - te[9] * te[6]) - te[4] * (te[1] * te[10] - te[9] * te[2]) + te[8] * (te[1] * te[6] - te[5] * te[2]);
+      if (det < 0) sx = -sx;
+      position.x = te[12]; position.y = te[13]; position.z = te[14];
+      const m = new Matrix4().copy(this), isx = 1 / sx, isy = 1 / sy, isz = 1 / sz;
+      m.elements[0] *= isx; m.elements[1] *= isx; m.elements[2] *= isx;
+      m.elements[4] *= isy; m.elements[5] *= isy; m.elements[6] *= isy;
+      m.elements[8] *= isz; m.elements[9] *= isz; m.elements[10] *= isz;
+      quaternion.setFromRotationMatrix(m);
+      scale.x = sx; scale.y = sy; scale.z = sz;
       return this;
     }
     multiplyMatrices(a, b) {
@@ -618,6 +642,7 @@ export function makeSpyTHREE(options) {
       if (updateChildren === true) for (const c of this.children) c.updateWorldMatrix(false, true);
     }
     getWorldPosition(target) { this.updateWorldMatrix(true, false); return target.setFromMatrixPosition(this.matrixWorld); }
+    getWorldQuaternion(target) { this.updateWorldMatrix(true, false); this.matrixWorld.decompose(new Vector3(), target, new Vector3()); return target; }
   }
   Object3D.prototype.isObject3D = true;
 
