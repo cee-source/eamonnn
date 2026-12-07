@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Smoke-test the single-file game headlessly with the offline three.js mock (see mock-three.js).
-// usage: node gow/harness/smoke.mjs [--html <file>] [--scenario boot|play|<path.mjs>] [--out <dir>] [--w 1280 --h 720]
+// usage: node gow/harness/smoke.mjs [--html <file>] [--scenario boot|play|<path.mjs>] [--out <dir>] [--w 1280 --h 720] [--three <real three.min.js>]
 // Exit code 1 on any page error, console error or failed assertion. Screenshots show DOM/HUD only (the mock draws no 3D).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,9 @@ const out = path.resolve(opt('--out', path.join(here, 'out', 'smoke')));
 const W = +opt('--w', 1280), H = +opt('--h', 720);
 fs.mkdirSync(out, { recursive: true });
 
-const mockSrc = fs.readFileSync(path.join(here, 'mock-three.js'), 'utf8');
+// --three <file>: serve a REAL three.js build (e.g. a downloaded r128 three.min.js) instead of the offline mock.
+const threeFile = opt('--three', null);
+const mockSrc = fs.readFileSync(threeFile ? path.resolve(threeFile) : path.join(here, 'mock-three.js'), 'utf8');
 const report = { ok: true, html, scenario: scenarioArg, pageErrors: [], consoleErrors: [], consoleWarnings: [], failedRequests: [], asserts: [], shots: [], logs: [] };
 
 const browser = await chromium.launch({

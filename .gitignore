@@ -12,3 +12,4 @@ build/
 # build/test scratch output
 gow/out/
 gow/harness/out/
+gow/harness/vendor/
