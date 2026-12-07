@@ -11,6 +11,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -33,9 +35,8 @@ public class WarriorListener implements Listener {
         boolean first = !plugin.players().isKnown(p.getUniqueId());
         plugin.players().get(p.getUniqueId());
         if (first) {
-            p.getInventory().addItem(plugin.items().create("noob_blade"));
-            p.sendMessage(Items.color("&6Dear Diary, today I became a warrior. I only have a wooden blade, but it's a start."));
-            p.sendMessage(Items.color("&7Find the quest villager, or type /quest."));
+            p.sendMessage(Items.color("&6Dear Diary, I woke up with empty pockets. Nothing but my own two hands."));
+            p.sendMessage(Items.color("&7Try /quest, /stats and /abilities."));
         }
     }
 
@@ -51,6 +52,7 @@ public class WarriorListener implements Listener {
         Players.Data d = plugin.players().get(p.getUniqueId());
 
         if (e.getEntity() instanceof Monster) {
+            d.kills++;
             levelUp(p, plugin.players().addXp(p.getUniqueId(), 10));
         }
 
@@ -82,6 +84,28 @@ public class WarriorListener implements Listener {
         int lvl = plugin.players().get(p.getUniqueId()).level;
         p.sendMessage(Items.color("&6Level up! You are now level " + lvl + "."));
         p.setHealth(p.getMaxHealth());
+    }
+
+    @EventHandler
+    public void onScreenClick(InventoryClickEvent e) {
+        if (!(e.getView().getTopInventory().getHolder() instanceof Screen)) return;
+        e.setCancelled(true);
+        Screen screen = (Screen) e.getView().getTopInventory().getHolder();
+        if (!screen.type.equals("abilities") || e.getClickedInventory() != e.getView().getTopInventory()) return;
+        if (!(e.getWhoClicked() instanceof Player)) return;
+        Player p = (Player) e.getWhoClicked();
+        for (int i = 0; i < Screen.ABILITY_SLOTS.length; i++) {
+            if (Screen.ABILITY_SLOTS[i] == e.getSlot()) {
+                p.closeInventory();
+                plugin.abilities().use(p, Abilities.ALL.get(i));
+                return;
+            }
+        }
+    }
+
+    @EventHandler
+    public void onScreenDrag(InventoryDragEvent e) {
+        if (e.getView().getTopInventory().getHolder() instanceof Screen) e.setCancelled(true);
     }
 
     @EventHandler

@@ -10,3 +10,12 @@ commands:
   quest:
     description: Show your current quest
     usage: /quest
+  stats:
+    description: Open your warrior stat screen
+    usage: /stats
+  abilities:
+    description: Open the ability screen
+    usage: /abilities
+  ability:
+    description: Use an ability by name
+    usage: /ability <dash|heal|slam|rage>

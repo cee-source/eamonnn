@@ -6,7 +6,10 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
 public class WarriorCommand implements CommandExecutor {
@@ -45,6 +48,18 @@ public class WarriorCommand implements CommandExecutor {
             showQuest(plugin, p);
             return true;
         }
+        String name = cmd.getName().toLowerCase();
+        if (name.equals("stats")) { Screen.openStats(plugin, p); return true; }
+        if (name.equals("abilities")) { Screen.openAbilities(plugin, p); return true; }
+        if (name.equals("ability")) {
+            Abilities.Ability a = args.length == 0 ? null : Abilities.find(args[0]);
+            if (a == null) {
+                p.sendMessage("Usage: /ability <dash|heal|slam|rage>");
+                return true;
+            }
+            plugin.abilities().use(p, a);
+            return true;
+        }
         String sub = args.length == 0 ? "stats" : args[0].toLowerCase();
         switch (sub) {
             case "stats": {
@@ -67,6 +82,39 @@ public class WarriorCommand implements CommandExecutor {
                 p.getInventory().addItem(it);
                 return true;
             }
+            case "enchant": {
+                if (!p.isOp()) { p.sendMessage("Ops only."); return true; }
+                if (args.length < 3) { p.sendMessage("Usage: /warrior enchant <name> <level 1-32767>"); return true; }
+                Enchantment en = Enchantment.getByKey(NamespacedKey.minecraft(args[1].toLowerCase()));
+                int lvl;
+                try { lvl = Integer.parseInt(args[2]); } catch (NumberFormatException ex) { lvl = -1; }
+                ItemStack held = p.getInventory().getItemInMainHand();
+                if (en == null || lvl < 1 || lvl > 32767 || held.getType().isAir()) {
+                    p.sendMessage("Hold an item and use a valid enchantment name and level 1-32767.");
+                    return true;
+                }
+                ItemMeta meta = held.getItemMeta();
+                if (meta instanceof EnchantmentStorageMeta) ((EnchantmentStorageMeta) meta).addStoredEnchant(en, lvl, true);
+                else meta.addEnchant(en, lvl, true);
+                held.setItemMeta(meta);
+                p.sendMessage("Applied " + args[1] + " " + lvl + ".");
+                return true;
+            }
+            case "potion": {
+                if (!p.isOp()) { p.sendMessage("Ops only."); return true; }
+                if (args.length < 4) { p.sendMessage("Usage: /warrior potion <effect> <level 1-256> <minutes>"); return true; }
+                int lvl, mins;
+                try { lvl = Integer.parseInt(args[2]); mins = Integer.parseInt(args[3]); }
+                catch (NumberFormatException ex) { p.sendMessage("Level and minutes must be numbers."); return true; }
+                if (lvl < 1 || lvl > Alchemy.MAX_LEVEL || mins < 1 || mins > 35000) {
+                    p.sendMessage("Level 1-" + Alchemy.MAX_LEVEL + ", minutes 1-35000.");
+                    return true;
+                }
+                ItemStack pot = plugin.alchemy().create(args[1], lvl, mins);
+                if (pot == null) { p.sendMessage("Unknown effect (try regeneration, speed, strength)."); return true; }
+                p.getInventory().addItem(pot);
+                return true;
+            }
             case "npc": {
                 if (!p.isOp()) { p.sendMessage("Ops only."); return true; }
                 Villager v = (Villager) p.getWorld().spawnEntity(p.getLocation(), org.bukkit.entity.EntityType.VILLAGER);
@@ -80,7 +128,7 @@ public class WarriorCommand implements CommandExecutor {
                 return true;
             }
             default:
-                p.sendMessage("Usage: /warrior [stats|quest|items|give <id>|npc]");
+                p.sendMessage("Usage: /warrior [stats|quest|items|give <id>|enchant|potion|npc]");
                 return true;
         }
     }

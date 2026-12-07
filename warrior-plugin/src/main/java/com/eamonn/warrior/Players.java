@@ -13,6 +13,7 @@ public class Players {
         public int xp = 0;
         public int questIndex = 0;
         public int progress = 0;
+        public int kills = 0;
     }
 
     private final WarriorPlugin plugin;
@@ -39,6 +40,7 @@ public class Players {
             d.xp = yaml.getInt(p + "xp", 0);
             d.questIndex = yaml.getInt(p + "quest", 0);
             d.progress = yaml.getInt(p + "progress", 0);
+            d.kills = yaml.getInt(p + "kills", 0);
             return d;
         });
     }
@@ -67,6 +69,7 @@ public class Players {
             yaml.set(p + "xp", e.getValue().xp);
             yaml.set(p + "quest", e.getValue().questIndex);
             yaml.set(p + "progress", e.getValue().progress);
+            yaml.set(p + "kills", e.getValue().kills);
         }
         try {
             yaml.save(file);
