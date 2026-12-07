@@ -5,7 +5,7 @@
  *
  * API
  *   MC.sky.init({scene, camera, THREE?, cloudsVisible?=true})
- *   MC.sky.update(dt, daylight /*0..1*/, sunDir /*{x,y,z} unit, eye -> sun*/, eye /*{x,y,z} world position of the viewer; default camera world position*/)
+ *   MC.sky.update(dt, daylight (0..1), sunDir ({x,y,z} unit vector pointing from the eye to the sun), eye ({x,y,z} world position of the viewer; default: camera world position))
  *   MC.sky.setCloudsVisible(b) ; MC.sky.dispose()
  *   MC.sky.colors(daylight, out?) -> {sky:[r,g,b], horizon:[r,g,b], fog:[r,g,b]} floats 0..1.  Pass a reused `out` ({sky,horizon,fog} arrays of 3)
  *                                    to avoid garbage per frame; without `out` a fresh object is returned.
@@ -109,7 +109,7 @@
       // quantise to 2x2 blocks so the clouds read as chunky shapes, two octaves; the periods divide the texture size => seamless tiling
       const qx = (x >> 1) * 2 + 1, qy = (y >> 1) * 2 + 1;
       const n = (tileNoise(qx / 10.6667, qy / 10.6667, 6, 11) + 0.5 * tileNoise(qx / 5.3333, qy / 5.3333, 12, 23)) / 1.5;
-      if (n > 0.5) put(data, w, x, y, 255, 255, 255, 255); else put(data, w, x, y, 255, 255, 255, 0);
+      if (n > 0.57) put(data, w, x, y, 255, 255, 255, 255); else put(data, w, x, y, 255, 255, 255, 0);
     }
     return { w: w, h: w, data: data };
   }
