@@ -1,4 +1,4 @@
-/* 10-mc-noise.js : seeded gradient noise (pure, deterministic, no Math.random)
+/* 10-mc-noise.js : seeded gradient noise (pure, deterministic, no unseeded randomness)
  *
  * MC.noise.create(seed) -> {
  *   n2(x,z)            improved-Perlin style 2D gradient noise, approx range [-1,1]

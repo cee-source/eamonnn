@@ -1,4 +1,4 @@
-/* 11-mc-worldgen.js : deterministic Minecraft-like terrain generator (pure; no Math.random).  Needs 00/01 + 10 (MC.noise).
+/* 11-mc-worldgen.js : deterministic Minecraft-like terrain generator (pure; no unseeded randomness).  Needs 00/01 + 10 (MC.noise).
  *
  * API (MC.gen):
  *   configure({seed, arenas:[{x0,x1,z0,z1}], home:{originX,originZ,cs,cols,rows,map,T}, blend})
@@ -28,11 +28,13 @@
  *  - Trees are placed from a global 5x5 cell grid (one candidate per cell, jittered, hash-decided); each chunk replays
  *    every candidate whose canopy can reach it, in the same global order, writing only inside the chunk.  Logs replace
  *    air/leaves/plants; leaves only fill air.  Trunk columns never sit on a cave entrance, so trees never float.
- *  - Caves: two-noise tunnels + big caverns, only below by=-6 (never within 4 blocks of any surface or lateral exposure
+ *  - Caves: two-noise tunnels + big caverns (noise sampled on a 4-block lattice and interpolated), only below by=-6 (never within 4 blocks of any surface or lateral exposure
  *    to a neighbouring column); on real hills (lowest neighbour >= 12 and >=30 from arenas) they may run up to 4 below the
  *    surface; sparse "entrance zones" (>= 30 from arenas, h >= 6) let tunnels reach the surface.
  *  - Ores are veins (random walks of small spheres) owned by chunks and replayed from the 3x3 neighbourhood, replacing
  *    STONE only.  Dirt and gravel pockets are made the same way.
+ *  - Ore/dirt/gravel veins never touch arena columns above by=-8 (arena strata stay: grass, 3-4 dirt, plain stone).
+ *  - Shore shaping (beach steepening, lake deepening, river carving) fades in beyond the blend zone so steps stay <= 1 inside it.
  *  - Bedrock: by=YMIN always, YMIN+1 with p=.7, YMIN+2 with p=.35 (never higher).
  *  - Ice: in cold (snow) biomes the top water layer (by=0) of lakes is ICE.
  */
@@ -175,8 +177,10 @@
     const hills = NT.fbm2(x * 0.02 + 7, z * 0.02 - 3, 3);
     const hmask = smooth(0.0, 0.45, NT.fbm2(x * 0.0071 + 200, z * 0.0071 - 80, 2));
     let base = 2.0 + cont * 11 + hills * (1.6 + 8 * hmask);
-    if (base < 0) { base *= 1.9; if (base < -13) base = -13; }
-    else base += 3.2 * smooth(0, 1.2, base);            // steepen the shore: narrow beaches, land clearly above sea
+    // shore shaping steepens slopes, so it fades in only beyond the blend zone (keeps neighbouring-column steps <= 1 there)
+    const gb = d >= blend + 16 ? 1 : smooth(blend * 0.9, blend + 16, d);
+    if (base < 0) { base *= 1 + 0.9 * gb; if (base < -13) base = -13; }
+    else base += 3.2 * gb * smooth(0, 1.2, base);       // narrow beaches, land clearly above sea
     // mountains -----------------------------------------------------------------------------------------------------
     const mfac = smooth(blend + 4, blend + 44, d);
     let mt = 0;
@@ -185,7 +189,7 @@
       const mmask = smooth(0.08, 0.4, mm);
       if (mmask > 0) {
         const rd = NM.ridged2(x * 0.0105 + 40, z * 0.0105 - 70, 4);
-        mt = mmask * (6 + 30 * rd + 10 * smooth(0.15, 0.6, mm)) * mfac * smooth(-5, 3, base);
+        mt = mmask * (6 + 30 * rd + 10 * smooth(0.15, 0.6, mm) + 3 * NX.n2(x * 0.09 + 13, z * 0.09 - 7)) * mfac * smooth(-5, 3, base);
       }
     }
     let hn = base + mt;
@@ -194,7 +198,7 @@
     const rn = M_abs(NR.n2(wx * 0.0052, wz * 0.0052));
     let riv = 0;
     if (rn < 0.075) {
-      riv = (1 - smooth(0.012, 0.075, rn)) * (1 - smooth(7, 16, hn));
+      riv = (1 - smooth(0.012, 0.075, rn)) * (1 - smooth(7, 16, hn)) * gb;
       if (riv > 0) {
         const bed = -2.6;
         if (hn > bed) hn = hn + (bed - hn) * riv;
@@ -243,7 +247,7 @@
     }
     c_surf = GRASS; c_sub = DIRT; c_nsub = 3 + (hash2(seed, x, z) & 1);
     if (m > 0.1) {
-      c_bi = BI_FOREST; c_tp = 0.9;
+      c_bi = BI_FOREST; c_tp = 0.72;
       const sv = NX.n2(x * 0.013 + 200, z * 0.013 - 100);
       c_sp = t < -0.14 ? T_SPRUCE : (sv > 0.22 ? T_BIRCH : T_FOREST_SPECIES_OAK);
     } else {
@@ -573,7 +577,7 @@
         const ox = gx * 5 + 1 + (hc & 0xff) % 3, oz = gz * 5 + 1 + ((hc >>> 8) & 0xff) % 3;
         if (ox < x0 - 3 || ox > x0 + 18 || oz < z0 - 3 || oz > z0 + 18) continue;
         const u = ((hc >>> 16) & 0xffff) / 65536;
-        if (u > 0.9) continue; // cheap early-out (max tree prob is 0.9)
+        if (u > 0.9) continue; // cheap early-out (max tree prob is <= 0.9)
         const d2 = arenaD2(ox, oz);
         if (d2 < 25) continue;
         naturalCol(ox, oz, M_sqrt(d2));

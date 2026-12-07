@@ -1,0 +1,365 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>mesher preview</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="c" width="960" height="540"></canvas>
+<!--MC_BUNDLE-->
+<script>
+'use strict';
+// Standalone WebGL2 viewer of the REAL pipeline: MC.gen -> MC.mesher -> raw WebGL.  Driven by preview.mjs through window.__preview.
+(function () {
+  const R = 5;                                    // chunk radius meshed around the focus
+  const SKY = [0.53, 0.81, 0.98];                 // clear colour == fog colour (what the game will use)
+  const ARENAS = [{ x0: -20, x1: 60, z0: -20, z1: 50 }, { x0: 60, x1: 115, z0: -10, z1: 50 }];
+  const RAW_MAP = [[4,0,0,0,0,0,3,3,0,0,0,0,0,0],[0,1,0,2,2,0,0,0,2,2,0,1,0,0],[0,0,0,2,2,2,3,3,2,2,2,0,0,0],[0,2,0,0,1,0,0,1,0,0,3,0,2,0],[3,0,0,1,0,2,2,2,2,1,0,0,0,3],[3,0,2,0,1,0,0,0,0,1,0,2,0,3],[0,0,0,1,0,0,0,0,0,0,1,0,0,0],[0,1,0,0,0,2,0,0,2,0,0,0,1,0],[0,0,0,0,0,0,2,2,0,0,0,0,0,0],[0,0,0,0,0,0,3,3,0,0,0,0,0,0]];
+  const HOME = { originX: 0, originZ: 0, cs: 3, cols: 14, rows: 10, map: RAW_MAP, T: { PLAIN: 0, FOREST: 1, WATER: 2, MOUNTAIN: 3, HQ: 4 } };
+  const HT = 128, YMIN = -32;
+  const log = [];
+  window.__log = log;
+
+  // ---- tiny matrix helpers (column-major) ----------------------------------------------------------------------------
+  function perspective(fovy, aspect, n, f) {
+    const t = 1 / Math.tan(fovy / 2), m = new Float32Array(16);
+    m[0] = t / aspect; m[5] = t; m[10] = (f + n) / (n - f); m[11] = -1; m[14] = 2 * f * n / (n - f);
+    return m;
+  }
+  function lookAt(e, c, up) {
+    let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2], l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx; l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
+  }
+  function mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; }
+    return o;
+  }
+
+  // ---- GL setup ---------------------------------------------------------------------------------------------------------
+  const canvas = document.getElementById('c');
+  let gl, progS, progW, tex;
+  function initGL(w, h) {
+    canvas.width = w; canvas.height = h;
+    gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: false });
+    if (!gl) throw new Error('no webgl2');
+    const vs = `#version 300 es
+in vec3 aPos; in vec2 aUv; in vec3 aCol;
+uniform mat4 uVP; uniform vec3 uOff;
+out vec2 vUv; out vec3 vCol; out float vDepth;
+void main(){ vec4 c = uVP * vec4(aPos + uOff, 1.0); gl_Position = c; vUv = aUv; vCol = aCol; vDepth = c.w; }`;
+    const fs = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform vec3 uFog; uniform float uDens; uniform float uWater;
+in vec2 vUv; in vec3 vCol; in float vDepth; out vec4 o;
+void main(){ vec4 t = texture(uTex, vUv);
+  if (uWater < 0.5 && t.a < 0.5) discard;
+  vec3 rgb = t.rgb * vCol;
+  float f = 1.0 - exp2(-uDens * uDens * vDepth * vDepth * 1.442695);
+  rgb = mix(rgb, uFog, clamp(f, 0.0, 1.0));
+  o = vec4(rgb, uWater < 0.5 ? 1.0 : t.a); }`;
+    function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+    progS = gl.createProgram();
+    gl.attachShader(progS, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(progS, sh(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(progS, 0, 'aPos'); gl.bindAttribLocation(progS, 1, 'aUv'); gl.bindAttribLocation(progS, 2, 'aCol');
+    gl.linkProgram(progS);
+    if (!gl.getProgramParameter(progS, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(progS));
+    // atlas texture: row 0 of the pixel array is the TOP of the image, uvRect has v increasing upward => flipY like THREE CanvasTexture
+    const px = MC.atlas.generatePixels();
+    tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, px.width, px.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(px.data.buffer));
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  function upload(g) {
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    function buf(target, data) { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; }
+    buf(gl.ARRAY_BUFFER, g.position); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    buf(gl.ARRAY_BUFFER, g.uv); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+    buf(gl.ARRAY_BUFFER, g.color); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+    buf(gl.ELEMENT_ARRAY_BUFFER, g.index);
+    return { vao, count: g.indexCount, type: g.index.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT };
+  }
+
+  // ---- world helpers ------------------------------------------------------------------------------------------------------
+  let gcache = new Map(), cutZ = null;
+  let synth = false;
+  function rawChunk(cx, cz) {
+    const k = cx + ',' + cz;
+    let c = gcache.get(k);
+    if (!c && synth) { c = { blocks: new Uint8Array(16 * 16 * HT), heights: new Int16Array(256).fill(YMIN), cx, cz }; gcache.set(k, c); }
+    if (!c) { const blocks = new Uint8Array(16 * 16 * HT); const r = MC.gen.generateChunk(cx, cz, blocks); c = { blocks, heights: r.heights, cx, cz }; gcache.set(k, c); }
+    return c;
+  }
+  const cutCache = new Map();
+  function chunkAt(cx, cz) {   // optional section cut: everything with world z > cutZ removed
+    if (cutZ === null) return rawChunk(cx, cz);
+    const z0 = cz * 16;
+    if (z0 + 15 <= cutZ) return rawChunk(cx, cz);
+    const k = cx + ',' + cz;
+    let c = cutCache.get(k);
+    if (!c) {
+      const o = rawChunk(cx, cz);
+      const blocks = o.blocks.slice(), heights = o.heights.slice();
+      for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+        if (z0 + lz > cutZ) { blocks.fill(0, ((lx << 4) + lz) * HT, ((lx << 4) + lz) * HT + HT); heights[(lx << 4) + lz] = YMIN; }
+        else if (z0 + lz === cutZ) { /* keep column, heights lit as if open */ }
+      }
+      c = { blocks, heights }; cutCache.set(k, c);
+    }
+    return c;
+  }
+  function groundY(x, z) { return MC.wy(MC.gen.surfaceHeight(Math.floor(x), Math.floor(z))) + 1; }  // world y of the standing surface
+
+  // ---- focus finders (scan MC.gen) -------------------------------------------------------------------------------------------
+  function candidates(radius, step, ox, oz) {
+    const list = [];
+    for (let z = -radius; z <= radius; z += step) for (let x = -radius; x <= radius; x += step) list.push([x, z, Math.hypot(x - ox, z - oz)]);
+    list.sort((a, b) => a[2] - b[2]);
+    return list;
+  }
+  function neighbourhood(x, z, r, step, pred) { let n = 0, t = 0; for (let dz = -r; dz <= r; dz += step) for (let dx = -r; dx <= r; dx += step) { t++; if (pred(x + dx, z + dz)) n++; } return n / t; }
+  function biomeFrac(x, z, r, names) { return neighbourhood(x, z, r, 6, (a, b) => names.indexOf(MC.gen.biomeAt(a, b)) >= 0); }
+  function findBiome(names, r, minFrac, extra) {
+    for (const c of candidates(900, 12, 40, 20)) {
+      if (c[2] < 130) continue;     // outside the arenas + blend zone
+      if (biomeFrac(c[0], c[1], r, names) >= minFrac && (!extra || extra(c[0], c[1]))) return { x: c[0], z: c[1] };
+    }
+    return null;
+  }
+
+  // ---- scenes ---------------------------------------------------------------------------------------------------------------
+  // each scene returns { fx, fz (focus for meshing), views:[{name, eye, target}], cut? }
+  function eyeAt(x, z, dxz, pitchDy) { const y = groundY(x, z) + 1.62; return [x, y, z]; }
+  function lookDir(eye, yaw, pitch, dist) { // yaw 0 = -Z, positive turns left (towards -X)
+    return [eye[0] - Math.sin(yaw) * Math.cos(pitch) * dist, eye[1] + Math.sin(pitch) * dist, eye[2] - Math.cos(yaw) * Math.cos(pitch) * dist];
+  }
+  function viewEye(name, x, z, yaw, pitch) { const e = eyeAt(x, z); return { name: name, eye: e, target: lookDir(e, yaw, pitch, 10) }; }
+  function viewAir(name, x, y, z, yaw, pitch) { const e = [x, y, z]; return { name: name, eye: e, target: lookDir(e, yaw, pitch, 10) }; }
+
+  const SCENES = {
+    arena() {
+      // pick the arena edge with the most interesting natural terrain just outside
+      const edges = [
+        { nx: 1, nz: 0, x: 115, z: 20, yaw: -Math.PI / 2 }, { nx: -1, nz: 0, x: -20, z: 15, yaw: Math.PI / 2 },
+        { nx: 0, nz: 1, x: 40, z: 50, yaw: Math.PI }, { nx: 0, nz: -1, x: 20, z: -20, yaw: 0 }];
+      let best = null, bs = -1;
+      for (const e of edges) {
+        let mn = 99, mx = -99, wet = 0;
+        for (let d = 8; d <= 90; d += 6) for (let s = -40; s <= 40; s += 8) {
+          const x = e.x + e.nx * d - e.nz * s, z = e.z + e.nz * d + e.nx * s, h = MC.gen.surfaceHeight(x, z);
+          mn = Math.min(mn, h); mx = Math.max(mx, h); if (h < 0) wet++;
+        }
+        const score = (mx - mn) + wet * 0.3;
+        if (score > bs) { bs = score; best = e; }
+      }
+      const e = best, ix = e.x - e.nx * 6, iz = e.z - e.nz * 6;
+      return {
+        fx: e.x + e.nx * 40, fz: e.z + e.nz * 40, note: 'edge ' + e.nx + ',' + e.nz,
+        views: [viewEye('eye', ix, iz, e.yaw, -0.02), viewAir('aerial', e.x - e.nx * 22, 34, e.z - e.nz * 22, e.yaw, -0.5),
+          viewEye('eye-left', ix, iz, e.yaw + 0.7, -0.04)]
+      };
+    },
+    lake() {
+      const f = findBiome(['ocean', 'river'], 24, 0.55, (x, z) => MC.gen.surfaceHeight(x, z) <= -3) || findBiome(['ocean', 'river'], 12, 0.4);
+      if (!f) throw new Error('no lake found');
+      // walk toward the arena until we are on land
+      let dx = 40 - f.x, dz = 20 - f.z; const l = Math.hypot(dx, dz); dx /= l; dz /= l;
+      let sx = f.x, sz = f.z;
+      for (let i = 0; i < 400 && MC.gen.surfaceHeight(sx, sz) < 0; i++) { sx += dx; sz += dz; }
+      sx += dx * 2; sz += dz * 2;
+      const yw = Math.atan2(-(f.x - sx), -(f.z - sz));           // look from the shore to the lake centre
+      return {
+        fx: (sx + f.x) / 2, fz: (sz + f.z) / 2, note: 'lake centre ' + f.x + ',' + f.z + ' shore ' + sx.toFixed(0) + ',' + sz.toFixed(0),
+        views: [viewEye('eye', sx, sz, yw, -0.04), viewAir('aerial', sx - dx * 30, groundY(sx, sz) + 28, sz - dz * 30, yw, -0.45),
+          viewEye('eye-side', sx, sz, yw + 0.8, -0.06)]
+      };
+    },
+    forest() {
+      const f = findBiome(['forest'], 24, 0.9, (x, z) => MC.gen.surfaceHeight(x, z) >= 1);
+      if (!f) throw new Error('no forest found');
+      return {
+        fx: f.x, fz: f.z, note: 'forest ' + f.x + ',' + f.z,
+        views: [viewEye('eye', f.x, f.z, 0.3, 0.0), viewAir('aerial', f.x + 26, groundY(f.x, f.z) + 30, f.z + 26, -0.78, -0.6), viewEye('eye-b', f.x + 11, f.z - 7, 2.3, 0.05)]
+      };
+    },
+    mountain() {
+      let best = null, bh = -99;
+      for (const c of candidates(700, 6, 40, 20)) {
+        if (c[2] < 130) continue;
+        const h = MC.gen.surfaceHeight(c[0], c[1]);
+        // prefer a high peak that is not too far
+        const score = h - c[2] * 0.02;
+        if (h >= 25 && score > bh) { bh = score; best = { x: c[0], z: c[1], h }; }
+      }
+      if (!best) throw new Error('no mountain found');
+      // stand ~60 blocks away toward the arena
+      let dx = 40 - best.x, dz = 20 - best.z; const l = Math.hypot(dx, dz); dx /= l; dz /= l;
+      const sx = best.x + dx * 62, sz = best.z + dz * 62, yw = Math.atan2(-(best.x - sx), -(best.z - sz));
+      return {
+        fx: best.x + dx * 24, fz: best.z + dz * 24, note: 'peak ' + best.x + ',' + best.z + ' h=' + best.h,
+        views: [viewEye('eye', sx, sz, yw, 0.2), viewAir('aerial', best.x + dx * 55, wyMax(best.h) + 26, best.z + dz * 55, yw, -0.42),
+          viewAir('summit', best.x + dx * 10, wyMax(best.h) + 3.2, best.z + dz * 10, yw + 0.5, -0.12)]
+      };
+    },
+    desert() {
+      const f = findBiome(['desert'], 24, 0.9);
+      if (!f) throw new Error('no desert found');
+      return {
+        fx: f.x, fz: f.z, note: 'desert ' + f.x + ',' + f.z,
+        views: [viewEye('eye', f.x, f.z, 0.6, -0.02), viewAir('aerial', f.x + 24, groundY(f.x, f.z) + 26, f.z + 24, -0.78, -0.55)]
+      };
+    },
+    tree() {
+      // find a spot with flowers/tall grass near a trunk: scan generated chunks of a forest/plains area
+      const f = findBiome(['forest', 'plains'], 18, 0.95, (x, z) => { const h = MC.gen.surfaceHeight(x, z); return h >= 1 && h <= 6; });
+      if (!f) throw new Error('no tree area found');
+      let best = null, bs = -1;
+      const ccx = f.x >> 4, ccz = f.z >> 4;
+      for (let cz = ccz - 3; cz <= ccz + 3; cz++) for (let cx = ccx - 3; cx <= ccx + 3; cx++) {
+        const c = rawChunk(cx, cz), b = c.blocks;
+        for (let lx = 2; lx < 14; lx++) for (let lz = 2; lz < 14; lz++) {
+          const base = ((lx << 4) + lz) * HT, top = c.heights[(lx << 4) + lz] - YMIN;
+          if (b[base + top] !== MC.B.OAK_LOG || b[base + top - 1] !== MC.B.GRASS_BLOCK && b[base + top - 1] !== MC.B.OAK_LOG) continue;
+          // flowers / grass around, a tall tree
+          let fl = 0, tg = 0;
+          for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) {
+            const xx = lx + dx, zz = lz + dz; if (xx < 0 || xx > 15 || zz < 0 || zz > 15) continue;
+            const hh = c.heights[(xx << 4) + zz] - YMIN + 1, id = b[((xx << 4) + zz) * HT + hh];
+            if (id === MC.B.POPPY || id === MC.B.DANDELION) fl++; if (id === MC.B.TALL_GRASS) tg++;
+          }
+          const s = fl * 3 + tg;
+          if (s > bs) { bs = s; best = { x: cx * 16 + lx, z: cz * 16 + lz, fl, tg }; }
+        }
+      }
+      if (!best) throw new Error('no tree found');
+      const gy = groundY(best.x, best.z);
+      const eye = [best.x + 0.5 + 4.2, gy + 1.62, best.z + 0.5 + 3.2];
+      const e2 = [best.x + 0.5 - 3.6, groundY(best.x - 4, best.z + 3) + 1.62, best.z + 0.5 + 3.8];
+      return {
+        fx: best.x, fz: best.z, note: 'tree ' + best.x + ',' + best.z + ' flowers ' + best.fl + ' grass ' + best.tg,
+        views: [
+          { name: 'eye', eye: eye, target: [best.x + 0.5, gy + 3.2, best.z + 0.5] },
+          { name: 'eye-b', eye: e2, target: [best.x + 0.5, gy + 1.2, best.z + 0.5] },
+          { name: 'ground', eye: [best.x + 0.5 + 5, gy + 4.5, best.z + 0.5 + 5], target: [best.x + 0.5, gy + 0.2, best.z + 0.5] },
+          { name: 'canopy', eye: [best.x + 0.5 + 9, gy + 11, best.z + 0.5 + 9], target: [best.x + 0.5, gy + 5.5, best.z + 0.5] }]
+      };
+    },
+    blocks() {
+      // synthetic showcase: every block id on a flat stone floor (checks orientation, cutouts, cross plants, water, emitters)
+      synth = true;
+      const c = rawChunk(0, 0), b = c.blocks, B = MC.B;
+      for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+        for (let y = 0; y <= 32 - 1; y++) b[((lx << 4) + lz) * HT + y] = y === 0 ? B.BEDROCK : (y < 31 ? B.STONE : B.GRASS_BLOCK);
+        c.heights[(lx << 4) + lz] = -1;     // by of the grass layer (ly 31 -> by -1)
+      }
+      // floor top is by=-1 here; blocks sit at by=0 (ly 32)
+      let i = 0;
+      for (let id = 1; id < MC.BLOCK_COUNT; id++) {
+        if (id === B.GRASS_BLOCK) continue;
+        const lx = 1 + (i % 7) * 2, lz = 2 + Math.floor(i / 7) * 2; i++;
+        b[((lx << 4) + lz) * HT + 32] = id;
+        if (MC.SOLID[id] && !(MC.BLOCKS[id].name.indexOf('leaves') >= 0)) c.heights[(lx << 4) + lz] = 0;
+      }
+      // a glass / ice wall and a stack of leaves, a water pool
+      for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) { b[(((12 + x) << 4) + 12) * HT + 32 + y] = B.GLASS; }
+      for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) { b[(((11 + x) << 4) + 14 + (z % 2)) * HT + 32] = x === 1 ? B.OAK_LEAVES : B.WATER; }
+      return {
+        fx: 8, fz: 8, cutR: 1, note: 'block showcase (' + i + ' blocks)',
+        views: [
+          { name: 'aerial', fog: 0.002, eye: [8, MC.wy(0) + 13, 25], target: [8, MC.wy(0), 8.5] },
+          { name: 'low', fog: 0.002, eye: [8, MC.wy(0) + 2.2, 21], target: [8, MC.wy(0) + 0.8, 8] },
+          { name: 'close', fog: 0.002, eye: [3.5, MC.wy(0) + 2.4, 12.5], target: [4, MC.wy(0) + 0.5, 4] }]
+      };
+    },
+    cave() {
+      // choose the chunk with the largest underground air volume
+      let best = null, bs = -1;
+      for (const c of candidates(1100, 48, 40, 20)) {
+        if (c[2] < 150) continue;
+        const ck = rawChunk(c[0] >> 4, c[1] >> 4), b = ck.blocks;
+        let n = 0, rows = new Int32Array(16);
+        for (let lx = 0; lx < 16; lx++) for (let lz = 0; lz < 16; lz++) {
+          const base = ((lx << 4) + lz) * HT, top = ck.heights[(lx << 4) + lz] - YMIN;
+          for (let y = -26 - YMIN; y < top - 6 && y < 60; y++) if (b[base + y] === 0) { n++; rows[lz]++; }
+        }
+        if (n > bs) { bs = n; let bz = 0; for (let i = 1; i < 16; i++) if (rows[i] > rows[bz]) bz = i; best = { cx: c[0] >> 4, cz: c[1] >> 4, lz: bz, n }; }
+      }
+      const z0 = best.cz * 16 + best.lz, x0 = best.cx * 16 + 8;
+      cutZ = z0;
+      const eye = [x0 + 2, MC.wy(-12), z0 + 26];
+      return {
+        fx: x0, fz: z0, cut: true, note: 'cave chunk ' + best.cx + ',' + best.cz + ' airCells ' + best.n + ' cutZ ' + z0,
+        views: [{ name: 'section', fog: 0.004, eye: eye, target: [x0, MC.wy(-12), z0] },
+          { name: 'section-wide', fog: 0.004, eye: [x0, MC.wy(-8), z0 + 44], target: [x0, MC.wy(-10), z0] },
+          { name: 'section-up', fog: 0.004, eye: [x0 - 14, MC.wy(6), z0 + 36], target: [x0, MC.wy(-8), z0] }]
+      };
+    }
+  };
+  function wyMax(h) { return MC.wy(h) + 1; }
+
+  // ---- render --------------------------------------------------------------------------------------------------------------
+  function buildMeshes(fx, fz, rad) {
+    rad = rad === undefined ? R : rad;
+    const ccx = Math.floor(fx) >> 4, ccz = Math.floor(fz) >> 4;
+    const padded = MC.mesher.makePadded(), meshes = [];
+    let tq = 0, tw = 0, t0 = performance.now();
+    for (let cz = ccz - rad; cz <= ccz + rad; cz++) for (let cx = ccx - rad; cx <= ccx + rad; cx++) {
+      MC.mesher.fillPadded(padded, chunkAt, cx, cz);
+      const m = MC.mesher.meshChunk(padded);
+      tq += m.solid.vertexCount / 4; tw += m.water.vertexCount / 4;
+      meshes.push({ cx, cz, solid: m.solid.indexCount ? upload(m.solid) : null, water: m.water.indexCount ? upload(m.water) : null });
+    }
+    log.push('meshed ' + meshes.length + ' chunks, solid quads ' + tq + ', water quads ' + tw + ', ' + (performance.now() - t0).toFixed(0) + ' ms (incl. generation)');
+    return meshes;
+  }
+
+  function render(meshes, view, w, h) {
+    const proj = perspective(70 * Math.PI / 180, w / h, 0.1, 400), vm = lookAt(view.eye, view.target, [0, 1, 0]), vp = mul(proj, vm);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(SKY[0], SKY[1], SKY[2], 1); gl.clearDepth(1);
+    gl.depthMask(true); gl.disable(gl.BLEND);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.useProgram(progS);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(gl.getUniformLocation(progS, 'uTex'), 0);
+    gl.uniformMatrix4fv(gl.getUniformLocation(progS, 'uVP'), false, vp);
+    gl.uniform3fv(gl.getUniformLocation(progS, 'uFog'), SKY);
+    gl.uniform1f(gl.getUniformLocation(progS, 'uDens'), view.fog !== undefined ? view.fog : (view.eye[1] - groundY(view.eye[0], view.eye[2]) > 8 ? 0.011 : 0.0225));
+    const uOff = gl.getUniformLocation(progS, 'uOff'), uWater = gl.getUniformLocation(progS, 'uWater');
+    gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW);
+    gl.uniform1f(uWater, 0);
+    for (const m of meshes) if (m.solid) { gl.uniform3f(uOff, m.cx * 16, 0, m.cz * 16); gl.bindVertexArray(m.solid.vao); gl.drawElements(gl.TRIANGLES, m.solid.count, m.solid.type, 0); }
+    // water: far to near, blended, no depth writes, double sided
+    gl.uniform1f(uWater, 1);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    const sorted = meshes.filter((m) => m.water).sort((a, b) => Math.hypot(b.cx * 16 + 8 - view.eye[0], b.cz * 16 + 8 - view.eye[2]) - Math.hypot(a.cx * 16 + 8 - view.eye[0], a.cz * 16 + 8 - view.eye[2]));
+    for (const m of sorted) { gl.uniform3f(uOff, m.cx * 16, 0, m.cz * 16); gl.bindVertexArray(m.water.vao); gl.drawElements(gl.TRIANGLES, m.water.count, m.water.type, 0); }
+    gl.depthMask(true); gl.disable(gl.BLEND);
+    return canvas.toDataURL('image/png');
+  }
+
+  window.__preview = function (sceneName, opts) {
+    const w = opts.w || 960, h = opts.h || 540;
+    log.length = 0;
+    MC.gen.configure({ seed: opts.seed | 0, arenas: ARENAS, home: HOME, blend: 24 });
+    gcache = new Map(); cutCache.clear(); cutZ = null; synth = false;
+    if (!gl) initGL(w, h); else { canvas.width = w; canvas.height = h; }
+    const sc = SCENES[sceneName]();
+    log.push(sceneName + ': ' + sc.note);
+    const meshes = buildMeshes(sc.fx, sc.fz, sc.cutR);
+    const out = [];
+    for (const v of sc.views) {
+      const t0 = performance.now();
+      out.push({ name: v.name, png: render(meshes, v, w, h), eye: v.eye.map((x) => +x.toFixed(2)), target: v.target.map((x) => +x.toFixed(2)) });
+    }
+    cutZ = null;
+    return { images: out, log: log.slice() };
+  };
+})();
+</script></body></html>

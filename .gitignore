@@ -8,3 +8,7 @@ dist/
 build/
 .env
 *.log
+
+# build/test scratch output
+gow/out/
+gow/harness/out/
