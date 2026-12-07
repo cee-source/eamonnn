@@ -39,6 +39,9 @@
 (function () {
   'use strict';
 
+  // Math.* looked up once: global lookups are slow inside node:vm contexts (test loader) and harmless elsewhere
+  const M_floor = Math.floor, M_abs = Math.abs, M_sqrt = Math.sqrt, M_min = Math.min, M_max = Math.max, M_pow = Math.pow, M_ceil = Math.ceil, M_cos = Math.cos, M_sin = Math.sin;
+
   const CH = 16, HT = 128, YMIN = -32, SEA = 0, YTOP = 95;
   const hash2 = function (s, x, z) { return MC.noise.hash2(s, x, z); };
   const hash3 = function (s, x, y, z) { return MC.noise.hash3(s, x, y, z); };
@@ -77,7 +80,7 @@
     LOGREPL[TALL_GRASS] = 1; LOGREPL[DANDELION] = 1; LOGREPL[POPPY] = 1; LOGREPL[DEAD_BUSH] = 1;
 
     seed = (opts.seed === undefined ? 1337 : opts.seed) | 0;
-    blend = opts.blend === undefined ? 24 : Math.max(4, opts.blend | 0);
+    blend = opts.blend === undefined ? 24 : M_max(4, opts.blend | 0);
     const arenas = (opts.arenas || []).slice();
     home = null;
     if (opts.home && opts.home.map) {
@@ -129,13 +132,13 @@
 
   function homeTileAt(x, z) {
     if (home === null) return -1;
-    const c = Math.floor((x - home.ox) / home.cs), r = Math.floor((z - home.oz) / home.cs);
+    const c = M_floor((x - home.ox) / home.cs), r = M_floor((z - home.oz) / home.cs);
     if (c < 0 || r < 0 || c >= home.cols || r >= home.rows) return -1;
     return home.map[r * home.cols + c];
   }
 
   function tileHash(x, z) {
-    return hash2(seed ^ 0x7777, Math.floor((x - home.ox) / home.cs), Math.floor((z - home.oz) / home.cs));
+    return hash2(seed ^ 0x7777, M_floor((x - home.ox) / home.cs), M_floor((z - home.oz) / home.cs));
   }
 
   function arenaCol(x, z) {
@@ -147,10 +150,10 @@
       c_h = -3; c_surf = SAND; c_sub = SAND; c_nsub = 2; c_bi = BI_OCEAN;
     } else if (t === home.tMountain) {
       const th = tileHash(x, z);
-      const lx = (x - home.ox) - Math.floor((x - home.ox) / home.cs) * home.cs;
-      const lz = (z - home.oz) - Math.floor((z - home.oz) / home.cs) * home.cs;
+      const lx = (x - home.ox) - M_floor((x - home.ox) / home.cs) * home.cs;
+      const lz = (z - home.oz) - M_floor((z - home.oz) / home.cs) * home.cs;
       const mid = (home.cs - 1) / 2;
-      const ex = Math.abs(lx - mid) < 0.6, ez = Math.abs(lz - mid) < 0.6;
+      const ex = M_abs(lx - mid) < 0.6, ez = M_abs(lz - mid) < 0.6;
       const lvl = (ex && ez) ? 2 : ((ex || ez) ? 1 : 0);
       const hh = 5 + (th & 1) + lvl;
       c_h = hh; c_bi = BI_MOUNTAIN;
@@ -188,7 +191,7 @@
     let hn = base + mt;
     // rivers --------------------------------------------------------------------------------------------------------
     const wx = x + 45 * NR.n2(x * 0.008, z * 0.008), wz = z + 45 * NR.n2(x * 0.008 + 77, z * 0.008 - 31);
-    const rn = Math.abs(NR.n2(wx * 0.0052, wz * 0.0052));
+    const rn = M_abs(NR.n2(wx * 0.0052, wz * 0.0052));
     let riv = 0;
     if (rn < 0.075) {
       riv = (1 - smooth(0.012, 0.075, rn)) * (1 - smooth(7, 16, hn));
@@ -200,7 +203,7 @@
     c_hn = hn;
     // final height (blend towards the flat arena) ---------------------------------------------------------------------
     const g = d >= blend ? 1 : smooth(0, blend, d);
-    let hf = Math.floor(hn * g + 0.5);
+    let hf = M_floor(hn * g + 0.5);
     if (hf > 70) hf = 70;
     c_h = hf; c_d = d; c_t = t;
     // entrance zone for caves
@@ -253,21 +256,7 @@
 
   function col(x, z) {
     const d2 = arenaD2(x, z);
-    if (d2 === 0) arenaCol(x, z); else naturalCol(x, z, Math.sqrt(d2));
-  }
-
-  // ---- caves ----------------------------------------------------------------------------------------------------------
-  function caveAt(x, y, z, big) {
-    const a = NK.n3(x * 0.03, y * 0.05, z * 0.03);
-    const R = big ? 0.12 : 0.085;
-    if (a > -R && a < R) {
-      const b = NK.n3(x * 0.03 + 170, y * 0.05 + 40, z * 0.03 - 90);
-      if (a * a + b * b < R * R) return true;
-    }
-    // caverns, more likely deeper down
-    const c = NK.n3(x * 0.017 + 300, y * 0.03, z * 0.017);
-    const thr = 0.5 - (y < -14 ? 0.08 : 0);
-    return c > thr;
+    if (d2 === 0) arenaCol(x, z); else naturalCol(x, z, M_sqrt(d2));
   }
 
   // ---- trees ------------------------------------------------------------------------------------------------------------
@@ -335,8 +324,8 @@
       [IRON, 7, -28, 12, 1.2, 3, 7, 1.2],
       [GOLD, 1.3, -30, -8, 1.0, 2, 5, 1.0],
       [DIAMOND, 0.75, -30, -17, 1.0, 1, 3, 0.9],
-      [GRAVEL, 4, -28, 25, 1.0, 5, 10, 1.9],
-      [DIRT, 4, -28, 25, 1.0, 5, 10, 1.9]
+      [GRAVEL, 2.5, -28, 25, 1.0, 4, 8, 1.6],
+      [DIRT, 2.5, -28, 25, 1.0, 4, 8, 1.6]
     ];
   }
 
@@ -347,7 +336,7 @@
         for (let k = 0; k < ORES.length; k++) {
           const o = ORES[k];
           const hs = hash3(seed ^ 0xC0DE, ocx, k, ocz);
-          let n = Math.floor(o[1]);
+          let n = M_floor(o[1]);
           if ((hs & 0xffff) / 65536 < o[1] - n) n++;
           for (let v = 0; v < n; v++) {
             const h1 = hash3(seed ^ 0xBEEF, ocx * 64 + v, k, ocz);
@@ -355,19 +344,19 @@
             const h3 = hash3(seed ^ 0xD1CE, ocx * 64 + v, k, ocz);
             let px = (ocx << 4) + (h1 & 15), pz = (ocz << 4) + ((h1 >>> 4) & 15);
             const u = ((h1 >>> 8) & 0xffff) / 65536;
-            let py = o[2] + (o[3] - o[2]) * Math.pow(u, o[4]);
+            let py = o[2] + (o[3] - o[2]) * M_pow(u, o[4]);
             // bounding reject: vein extends at most steps*0.8+radius
             const reach = o[6] * 0.8 + o[7] + 1;
             if (px < x0 - reach || px > x0 + 15 + reach || pz < z0 - reach || pz > z0 + 15 + reach) continue;
             const steps = o[5] + (h2 & 0xff) % (o[6] - o[5] + 1);
             const ang = ((h2 >>> 8) & 0xfff) / 4096 * 6.2831853;
             const elev = (((h2 >>> 20) & 0xfff) / 4096 - 0.5) * 1.2;
-            const dx = Math.cos(ang) * 0.8, dz = Math.sin(ang) * 0.8, dy = elev * 0.8;
+            const dx = M_cos(ang) * 0.8, dz = M_sin(ang) * 0.8, dy = elev * 0.8;
             for (let s = 0; s < steps; s++) {
               const r = o[7] * (0.75 + 0.5 * (((h3 >>> (s * 3)) & 7) / 7));
               const r2 = r * r;
-              const ri = Math.ceil(r);
-              const bx = Math.floor(px), by = Math.floor(py), bz = Math.floor(pz);
+              const ri = M_ceil(r);
+              const bx = M_floor(px), by = M_floor(py), bz = M_floor(pz);
               for (let ix = -ri; ix <= ri; ix++) {
                 const wx = bx + ix, lx = wx - x0;
                 if (lx < 0 || lx > 15) continue;
@@ -375,11 +364,12 @@
                   const wz = bz + iz, lz = wz - z0;
                   if (lz < 0 || lz > 15) continue;
                   const base = ((lx << 4) + lz) * HT;
+                  const keepTop = DIST[(lx << 4) + lz] === 0 ? -8 - YMIN : 1000;   // arena columns: nothing but dirt/stone near the top
                   for (let iy = -ri; iy <= ri; iy++) {
                     const ddx = wx + 0.5 - px, ddy = by + iy + 0.5 - py, ddz = wz + 0.5 - pz;
                     if (ddx * ddx + ddy * ddy + ddz * ddz > r2) continue;
                     const ly = by + iy - YMIN;
-                    if (ly < 4 || ly > 127) continue;
+                    if (ly < 4 || ly > 127 || ly > keepTop) continue;
                     if (out[base + ly] === STONE) out[base + ly] = o[0];
                   }
                 }
@@ -575,8 +565,8 @@
       }
     }
     // 6. natural trees (global 5x5 cell grid, replayed from every cell whose canopy reaches this chunk)
-    const gx0 = Math.floor((x0 - 6) / 5), gx1 = Math.floor((x0 + 18) / 5);
-    const gz0 = Math.floor((z0 - 6) / 5), gz1 = Math.floor((z0 + 18) / 5);
+    const gx0 = M_floor((x0 - 6) / 5), gx1 = M_floor((x0 + 18) / 5);
+    const gz0 = M_floor((z0 - 6) / 5), gz1 = M_floor((z0 + 18) / 5);
     for (let gx = gx0; gx <= gx1; gx++) {
       for (let gz = gz0; gz <= gz1; gz++) {
         const hc = hash2(seed ^ 0x7EE, gx, gz);
@@ -586,7 +576,7 @@
         if (u > 0.9) continue; // cheap early-out (max tree prob is 0.9)
         const d2 = arenaD2(ox, oz);
         if (d2 < 25) continue;
-        naturalCol(ox, oz, Math.sqrt(d2));
+        naturalCol(ox, oz, M_sqrt(d2));
         if (u >= c_tp || c_ent === 1) continue;
         if (c_surf !== GRASS && c_surf !== SNOWY_GRASS) continue;
         if (c_h < 1) continue;
@@ -609,8 +599,8 @@
 
   function placeHomeTrees(out, x0, z0) {
     const cs = home.cs;
-    const c0 = Math.max(0, Math.floor((x0 - 3 - home.ox) / cs)), c1 = Math.min(home.cols - 1, Math.floor((x0 + 18 - home.ox) / cs));
-    const r0 = Math.max(0, Math.floor((z0 - 3 - home.oz) / cs)), r1 = Math.min(home.rows - 1, Math.floor((z0 + 18 - home.oz) / cs));
+    const c0 = M_max(0, M_floor((x0 - 3 - home.ox) / cs)), c1 = M_min(home.cols - 1, M_floor((x0 + 18 - home.ox) / cs));
+    const r0 = M_max(0, M_floor((z0 - 3 - home.oz) / cs)), r1 = M_min(home.rows - 1, M_floor((z0 + 18 - home.oz) / cs));
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         if (home.map[r * home.cols + c] !== home.tForest) continue;
@@ -639,7 +629,7 @@
   }
   function arenaDistance(bx, bz) {
     if (!ready) configure({});
-    return Math.sqrt(arenaD2(bx, bz));
+    return M_sqrt(arenaD2(bx, bz));
   }
 
   MC.gen = { configure: configure, config: config, generateChunk: generateChunk, surfaceHeight: surfaceHeight, biomeAt: biomeAt,

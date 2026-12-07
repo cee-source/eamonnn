@@ -125,7 +125,7 @@ export function renderSection(MC, S, o) {
     const x = o.axis === 'z' ? a : o.line, z = o.axis === 'z' ? o.line : a;
     const c = S.chunk(x >> 4, z >> 4), base = (((x & 15) << 4) + (z & 15)) * 128;
     // is the sky visible down to the first non-air block? (everything below it that is air is a cave)
-    let top = 127; while (top > 0 && c.blocks[base + top] === 0) top--;
+    const top = c.heights[((x & 15) << 4) + (z & 15)] - ymin;   // air above the highest solid is sky (leaf canopies included)
     for (let y = ymin; y <= ymax; y++) {
       const ly = y - ymin, id = c.blocks[base + ly];
       let col;
