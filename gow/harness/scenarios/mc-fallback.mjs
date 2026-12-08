@@ -17,7 +17,7 @@ export default async function (c) {
   c.assert(await c.eval('MC.interact.breakProgress') === 0 || !(await c.eval('MC.interact.breaking')), 'a short press is not mining yet');
   await c.sleep(450); await c.frames(3);
   c.assert(await c.eval('MC.interact.breaking'), 'press held > 250 ms without moving mines');
-  c.assert(await c.eval('MC.interact.breakProgress') > 0, 'break progress grows: ' + await c.eval('MC.interact.breakProgress'));
+  c.assert((await c.eval('MC.interact.breakProgress')) > 0 || (await c.eval(`MC.world.getBlock(${t.bx},${t.by},${t.bz}) === 0`)), 'break progress grows (or the block already broke on slow real-GL frames): ' + await c.eval('MC.interact.breakProgress'));
   await c.page.mouse.up({ button: 'left' }); await c.frames(3);
   c.assert(!(await c.eval('MC.interact.breaking')), 'release stops mining');
   // --- drag looks and does not mine

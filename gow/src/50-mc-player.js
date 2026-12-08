@@ -180,7 +180,7 @@
     } else {
       opts.map = iconTexture(id); opts.side = T.DoubleSide;
     }
-    if (forHand) { opts.depthTest = false; opts.fog = false; }
+    if (forHand) { opts.depthTest = false; opts.fog = false; opts.transparent = true; }   // transparent: drawn in the last pass, after the (transparent) sky quads/clouds, so a cloud never paints over the hand
     m = new T.MeshBasicMaterial(opts);
     if (forHand) handMats.push(m);
     cache.set(id, m);
@@ -408,9 +408,9 @@
       group.name = 'mc-hand';
       const held = new T.Mesh(blockGeometry(MC.B ? MC.B.STONE : 3) || undefined, itemMaterial(MC.B ? MC.B.STONE : 3, true) || undefined);
       held.frustumCulled = false; held.renderOrder = 999; held.visible = false;
-      const armMat = new T.MeshBasicMaterial({ color: 0xc89a78, depthTest: false });
+      const armMat = new T.MeshBasicMaterial({ color: 0xc89a78, depthTest: false, transparent: true });
       const arm = new T.Mesh(new T.BoxGeometry(0.14, 0.14, 0.7), armMat);
-      arm.frustumCulled = false; arm.renderOrder = 999;
+      arm.frustumCulled = false; arm.renderOrder = 998;
       arm.position.set(0.1, -0.22, 0); arm.rotation.set(-0.9, 0.4, 0);
       // the camera becomes a child of a possessed unit: the hand meshes would then be part of that unit's mesh tree and swallow raycast hits (enemy shots, clicks)
       held.raycast = arm.raycast = NO_RAYCAST;
