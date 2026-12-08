@@ -6,10 +6,14 @@
  *
  * USE:  K = stats screen, J = abilities screen, Esc or the Close button = close.
  *       Chat commands (they are not sent to the server):
- *         /stats  /abilities  /quest  /ability <dash|heal|slam|rage>
+ *         /stats  /abilities  /quest  /ability <dash|heal|slam|rage|over>
  *         /potion <effect> <level 1-256> <minutes>      (needs cheats ON)
  *         /enchant <name> <level 1-32767>               (Creative mode only)
+ *         /redsteel   (red 15-damage sword; "/redsteel basic" = old command sword)
  *         /warrior   (help)
+ *       G then H (within 1.5 s) = Over Blade: +90% damage for 10 s while you
+ *       hold the Redsteel Sword (30 s cooldown). Both need cheats ON and use a
+ *       very short switch to Creative mode.
  *       Kill zombies, skeletons, spiders, creepers: +10 XP each, quests chain.
  * Cheats must be ON for heal, rage, potions and quest-reward items (they use
  * the game's own /effect and /give commands). Progress is saved in this
@@ -55,8 +59,20 @@
     { id: "dash", name: "Dash", level: 2, cd: 8, desc: "Lunge forward." },
     { id: "heal", name: "Heal Pulse", level: 3, cd: 30, desc: "Restore 8 health." },
     { id: "slam", name: "Ground Slam", level: 5, cd: 25, desc: "Hit every monster within 5 blocks." },
-    { id: "rage", name: "Warrior Rage", level: 8, cd: 60, desc: "Strength and speed for 10 seconds." }
+    { id: "rage", name: "Warrior Rage", level: 8, cd: 60, desc: "Strength and speed for 10 seconds." },
+    { id: "over", name: "Over Blade", level: 1, cd: 30, key: "G, H",
+      desc: "+90% damage for 10 seconds (hold the Redsteel Sword)." }
   ];
+
+  // Red swords built in JavaScript (not /give: chat is cut at 100 chars and "\u00a7" kicks you from chat).
+  // Player base damage is 1 and an attribute modifier with operation 0 just adds its Amount,
+  // so 1 + 14 = 15 and 1 + 27.5 = 28.5 = 15 x 1.9 (+90%). UUID parts must be non-zero and
+  // are stored as int tags (the game reads them with getLong, which accepts any number tag).
+  var BLADE_BASE = 1, OVER_SECONDS = 10, CHORD_MS = 1500, JOB_TIMEOUT_TICKS = 60;
+  var BLADES = {
+    redsteel: { name: S + "cRedsteel Sword", modName: "Redsteel damage", amount: 14, most: 0x52454453, least: 0x5445454C },
+    over: { name: S + "cOver Blade", modName: "Over Blade damage", amount: 27.5, most: 0x4F564552, least: 0x424C4144 }
+  };
 
   // Reward items are made with the game's /give command (name + enchant tags).
   // Enchant ids: 0 protection, 2 feather falling, 16 sharpness, 17 smite.
@@ -185,6 +201,82 @@
     return { cmd: cmd, label: label };
   }
 
+  // ---------- Over Blade / Redsteel pure logic (unit-testable) ----------
+  function bladeDamage(def) { return BLADE_BASE + def.amount; }
+
+  /** Key chord G then H within CHORD_MS. Returns true when H completes it. */
+  function chordStep(st, code, now) {
+    if (code === "KeyG") { st.g = now; return false; }
+    if (code === "KeyH") {
+      var ok = !!st.g && now - st.g >= 0 && now - st.g <= CHORD_MS;
+      st.g = 0;
+      return ok;
+    }
+    return false;
+  }
+
+  /** held: array of 9 booleans (true = slot occupied). Selected slot if empty, else first empty, else -1. */
+  function pickGiveSlot(held, selected) {
+    if (selected >= 0 && selected < 9 && !held[selected]) return selected;
+    for (var i = 0; i < 9; i++) if (!held[i]) return i;
+    return -1;
+  }
+
+  /** missing = list of reasons the packet path cannot work. Returns "packet" or "command". */
+  function chooseRedsteelPath(missing) { return missing && missing.length ? "command" : "packet"; }
+
+  function plainName(n) { return String(n || "").replace(/§./g, ""); }
+  function isRedsteelName(n) { return plainName(n) === "Redsteel Sword"; }
+  function isOverName(n) { return plainName(n) === "Over Blade"; }
+  function containerSlot(invIndex) { return invIndex < 9 ? 36 + invIndex : invIndex; }
+
+  function overActive(o, now) { return o.until > 0 && now < o.until; }
+  function overDue(o, now) { return o.until > 0 && now >= o.until; }
+
+  /**
+   * A Creative-mode item swap, advanced one client tick at a time.
+   * env: { isCreative(), sendCmd(text), sendStack(stack, slot) -> bool }.
+   * j: { prev (game mode id to return to), slot, stack }. Sets j.done / j.ok / j.msg.
+   */
+  function newJob(prev, slot, stack) {
+    return { phase: "start", ticks: 0, prev: prev, slot: slot, stack: stack, needRestore: false, seen: false,
+      done: false, ok: false, msg: "", failMsg: "" };
+  }
+  function jobFinish(j, ok, msg) { j.done = true; j.ok = ok; j.msg = msg || ""; }
+  function stepJob(j, env) {
+    if (j.done) return j;
+    j.ticks++;
+    if (j.phase === "start") {
+      if (env.isCreative()) { j.phase = "send"; j.ticks = 0; return j; }
+      j.needRestore = true;
+      env.sendCmd("/gamemode 1");
+      j.phase = "waitCreative"; j.ticks = 0;
+    } else if (j.phase === "waitCreative") {
+      if (env.isCreative()) {
+        if (!j.seen) { j.seen = true; return j; } // one settle tick so the server has switched too
+        j.phase = "send"; j.ticks = 0;
+      } else if (j.ticks > JOB_TIMEOUT_TICKS) {
+        jobFinish(j, false, "could not switch to Creative (cheats must be ON). Nothing was changed.");
+      }
+    } else if (j.phase === "send") {
+      if (!env.sendStack(j.stack, j.slot)) j.failMsg = "the creative packet could not be sent.";
+      j.phase = "settle"; j.ticks = 0;
+    } else if (j.phase === "settle") {
+      if (j.ticks < 3) return j; // packets are handled in order, a few ticks is plenty
+      if (j.needRestore) {
+        env.sendCmd("/gamemode " + j.prev);
+        j.phase = "waitRestore"; j.ticks = 0;
+      } else jobFinish(j, !j.failMsg, j.failMsg);
+    } else if (j.phase === "waitRestore") {
+      if (!env.isCreative()) jobFinish(j, !j.failMsg, j.failMsg);
+      else if (j.ticks > JOB_TIMEOUT_TICKS) {
+        jobFinish(j, !j.failMsg, (j.failMsg ? j.failMsg + " " : "") +
+          "Could not switch back automatically: type /gamemode " + j.prev + ".");
+      }
+    }
+    return j;
+  }
+
   // ---------- persistence ----------
   var state = newState();
   function load() {
@@ -197,7 +289,11 @@
   var api = {
     QUESTS: QUESTS, ABILITIES: ABILITIES, xpNeeded: xpNeeded, newState: newState, sanitize: sanitize,
     addXp: addXp, recordKill: recordKill, findAbility: findAbility, cooldownLeft: cooldownLeft,
-    whyNot: whyNot, potionCommand: potionCommand, giveCommand: giveCommand
+    whyNot: whyNot, potionCommand: potionCommand, giveCommand: giveCommand,
+    BLADES: BLADES, bladeDamage: bladeDamage, chordStep: chordStep, pickGiveSlot: pickGiveSlot,
+    chooseRedsteelPath: chooseRedsteelPath, isRedsteelName: isRedsteelName, isOverName: isOverName,
+    containerSlot: containerSlot, overActive: overActive, overDue: overDue, newJob: newJob, stepJob: stepJob,
+    OVER_SECONDS: OVER_SECONDS, CHORD_MS: CHORD_MS
   };
   if (typeof module === "object" && module && module.exports) module.exports = api;
 
@@ -215,11 +311,12 @@
 
   try {
     ModAPI.meta.title("Warrior Diary");
-    ModAPI.meta.description("Levels, quests, abilities, /stats screen, /potion and /enchant. K = stats, J = abilities.");
+    ModAPI.meta.description("Levels, quests, abilities, /stats, /potion, /enchant, red /redsteel sword. K = stats, J = abilities, G then H = Over Blade.");
     ModAPI.meta.credits("Eamonn");
   } catch (e) { /* metadata is optional */ }
   ModAPI.require("player");
   ModAPI.require("world");
+  try { ModAPI.require("network"); } catch (e) { /* only used by the optional second packet route */ }
   load();
 
   var is112 = !!ModAPI.is_1_12;
@@ -233,6 +330,246 @@
   }
   function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
   function inWorld() { return !!(ModAPI.player && ModAPI.world); }
+
+
+  // ----- red swords: ItemStack + NBT built in JavaScript, sent as a Creative-mode slot packet -----
+  // Source facts (vanilla 1.8.8 MCP sources + Injector postinit.js): proxies call methods with the raw
+  // `this`, so every argument must be raw (getRef()) and every string a Java string (ModAPI.util.str).
+  // Whether each method survived TeaVM tree shaking in THIS client is UNVERIFIED: every step is checked.
+  var job = null;
+  var over = { until: 0, fails: 0 };
+  var chord = { g: 0 };
+  var entryChecked = false;
+
+  function jstr(x) {
+    try { if (x == null) return ""; var r = raw(x); return typeof r === "string" ? r : String(ModAPI.util.unstr(r)); } catch (e) { return ""; }
+  }
+  function need(obj, name, what) {
+    if (!obj || typeof obj[name] !== "function") throw new Error((what || "object") + "." + name + " is missing in this client");
+    return obj[name].bind(obj);
+  }
+  function classOf(id) {
+    var c = ModAPI.reflect.getClassById(id);
+    if (!c) throw new Error(id.split(".").pop() + " class not found");
+    return c;
+  }
+  function wrapNew(raw0, what) {
+    if (!raw0) throw new Error("could not construct " + what);
+    return ModAPI.util.wrap(raw0) || raw0;
+  }
+  function newNbt(id) {
+    var c = classOf(id), ctors = c.constructors || [];
+    var f = ctors.filter(function (x) { return x.length === 0; })[0] || ctors[0];
+    if (!f) throw new Error(id.split(".").pop() + " has no usable constructor");
+    return wrapNew(f(), id.split(".").pop());
+  }
+  function newStack(itemName) {
+    var item = ModAPI.items && ModAPI.items[itemName];
+    if (!item) throw new Error("item " + itemName + " not found");
+    var itemRaw = raw(item), cls = classOf("net.minecraft.item.ItemStack"), tries = [];
+    try { var g = cls.getConstructorByArgs("itemIn", "amount", "meta"); if (g) tries.push(g); } catch (e) { /* next */ }
+    (cls.constructors || []).forEach(function (f) { if (f.length === 3 && tries.indexOf(f) < 0) tries.push(f); });
+    for (var i = 0; i < tries.length; i++) {
+      try {
+        var st = wrapNew(tries[i](itemRaw, 1, 0), "ItemStack");
+        // ItemStack has Block and Item constructors with the same shape: keep the one that holds our item.
+        if (raw(st.getItem()) === itemRaw) return st;
+      } catch (e) { /* try the next constructor */ }
+    }
+    throw new Error("no ItemStack(Item,int,int) constructor worked");
+  }
+  function setS(tag, k, v) { need(tag, "setString", "NBTTagCompound")(ModAPI.util.str(k), ModAPI.util.str(v)); }
+  function setI(tag, k, v) { need(tag, "setInteger", "NBTTagCompound")(ModAPI.util.str(k), v); }
+  function setD(tag, k, v) { need(tag, "setDouble", "NBTTagCompound")(ModAPI.util.str(k), v); }
+  function setB(tag, k, v) { need(tag, "setByte", "NBTTagCompound")(ModAPI.util.str(k), v); }
+  function setT(tag, k, v) { need(tag, "setTag", "NBTTagCompound")(ModAPI.util.str(k), raw(v)); }
+
+  /** Red iron sword: display name, one generic.attackDamage modifier, Unbreakable, HideFlags 2. */
+  function buildBlade(def) {
+    var stack = newStack("iron_sword");
+    var tag = newNbt("net.minecraft.nbt.NBTTagCompound");
+    var disp = newNbt("net.minecraft.nbt.NBTTagCompound");
+    setS(disp, "Name", def.name);
+    setT(tag, "display", disp);
+    var mod = newNbt("net.minecraft.nbt.NBTTagCompound");
+    setS(mod, "AttributeName", "generic.attackDamage");
+    setS(mod, "Name", def.modName);
+    setD(mod, "Amount", def.amount);
+    setI(mod, "Operation", 0);
+    setI(mod, "UUIDMost", def.most);
+    setI(mod, "UUIDLeast", def.least);
+    var list = newNbt("net.minecraft.nbt.NBTTagList");
+    need(list, "appendTag", "NBTTagList")(raw(mod));
+    setT(tag, "AttributeModifiers", list);
+    setB(tag, "Unbreakable", 1);
+    setI(tag, "HideFlags", 2); // hides the attribute text (the damage line) in the tooltip
+    need(stack, "setTagCompound", "ItemStack")(raw(tag));
+    return stack;
+  }
+
+  function sendStackPacket(stack, slot) {
+    var pc = ModAPI.mc.playerController;
+    if (pc && typeof pc.sendSlotPacket === "function") { pc.sendSlotPacket(raw(stack), slot); return true; }
+    try { // second route: queue C10PacketCreativeInventoryAction on the network handler (UNVERIFIED)
+      var ctor = classOf("net.minecraft.network.play.client.C10PacketCreativeInventoryAction").constructors
+        .filter(function (f) { return f.length === 2; })[0];
+      if (ctor && ModAPI.network && typeof ModAPI.network.addToSendQueue === "function") {
+        ModAPI.network.addToSendQueue(ctor(slot, raw(stack)));
+        return true;
+      }
+    } catch (e) { /* not available */ }
+    return false;
+  }
+  function isCreative() {
+    try { return !!ModAPI.mc.playerController.isInCreativeMode(); } catch (e) { return false; }
+  }
+  /** 0 survival, 1 creative, 2 adventure, 3 spectator, or -1 if unknown. */
+  function readGameMode() {
+    var pc = ModAPI.mc.playerController;
+    try { var id = pc.getCurrentGameType().getID(); if (typeof id === "number" && id >= 0 && id <= 3) return id; } catch (e) { /* next */ }
+    try {
+      if (pc.isInCreativeMode()) return 1;
+      if (pc.isSpectatorMode()) return 3;
+      var cap = ModAPI.player.capabilities, ae = cap.allowEdit;
+      if (ae === undefined) ae = cap.getCorrective().allowEdit;
+      if (ae !== undefined) return ae ? 0 : 2;
+    } catch (e) { /* unknown */ }
+    return -1;
+  }
+  /** Reasons the packet path cannot work here (empty list = worth trying). */
+  function probePacketPath() {
+    var miss = [];
+    try {
+      var pc = ModAPI.mc.playerController;
+      if (!pc || typeof pc.isInCreativeMode !== "function") miss.push("playerController.isInCreativeMode is missing");
+      if (!pc || typeof pc.sendSlotPacket !== "function") {
+        if (!(ModAPI.network && typeof ModAPI.network.addToSendQueue === "function")) miss.push("no way to send a slot packet");
+      }
+      ["net.minecraft.item.ItemStack", "net.minecraft.nbt.NBTTagCompound", "net.minecraft.nbt.NBTTagList"].forEach(function (id) {
+        if (!ModAPI.reflect.getClassById(id)) miss.push(id.split(".").pop() + " class not found");
+      });
+    } catch (e) { miss.push(String(e && e.message || e)); }
+    return miss;
+  }
+
+  // ----- inventory helpers -----
+  function inv() { return ModAPI.player.inventory; }
+  function selectedSlot() {
+    var i = inv(), n = i.currentItem;
+    if (typeof n !== "number") { try { n = i.getCorrective().currentItem; } catch (e) { n = -1; } }
+    return typeof n === "number" && n >= 0 && n < 9 ? n : -1;
+  }
+  function nameAt(index) {
+    try { var st = inv().mainInventory[index]; return st ? jstr(st.getDisplayName()) : ""; } catch (e) { return ""; }
+  }
+  function findByName(pred, from, to) {
+    for (var i = from; i < to; i++) { var n = nameAt(i); if (n && pred(n)) return i; }
+    return -1;
+  }
+
+  // ----- the one running Creative swap -----
+  var jobEnv = { isCreative: isCreative, sendCmd: function (t) { sendCmd(t); }, sendStack: function (st, slot) {
+    try { return sendStackPacket(st, slot); } catch (e) { return false; } } };
+
+  /** The stack is already built. Runs cb(ok, message) later; returns false (after calling cb) if it cannot start. */
+  function startSwap(stack, slot, cb) {
+    var mode = isCreative() ? 1 : readGameMode(), note = "";
+    if (mode === 3) { cb(false, "you are in Spectator mode: switch to Survival or Creative first."); return false; }
+    if (mode < 0) { mode = 0; note = " (your game mode could not be read, so Survival is restored)"; }
+    job = newJob(mode, slot, stack);
+    job.cb = function (ok, msg) { cb(ok, (msg || "") + (ok ? "" : note)); };
+    return true;
+  }
+  function tickJob() {
+    if (!job) return;
+    var j = job;
+    try {
+      stepJob(j, jobEnv);
+      if (j.done) { job = null; j.cb(j.ok, j.msg); }
+    } catch (e) {
+      job = null;
+      say(S + "cSwap failed: " + e + ". If you are stuck in Creative, type /gamemode " + j.prev + ".");
+      try { j.cb(false, "error during the swap"); } catch (e2) { /* ignore */ }
+    }
+  }
+
+  // ----- /redsteel -----
+  function commandSword(why) {
+    say(S + "e" + (why ? "Red sword path unavailable (" + why + "). " : "") +
+      "Used the command sword instead: not red, iron sword + Sharpness 15.");
+    giveReward("redsteel");
+  }
+  function giveRedSword() {
+    if (job) { say(S + "cBusy: wait a moment."); return; }
+    var miss = probePacketPath();
+    if (chooseRedsteelPath(miss) === "command") { commandSword(miss[0]); return; }
+    var stack, slotIdx;
+    try {
+      var held = [];
+      for (var i = 0; i < 9; i++) held.push(!!inv().mainInventory[i]);
+      slotIdx = pickGiveSlot(held, selectedSlot());
+      if (slotIdx < 0) { commandSword("hotbar is full"); return; }
+      stack = buildBlade(BLADES.redsteel);
+    } catch (e) { commandSword(String(e && e.message || e)); return; }
+    var started = startSwap(stack, 36 + slotIdx, function (ok, msg) {
+      if (ok) say(S + "aRedsteel Sword given (creative-packet path): red, " + bladeDamage(BLADES.redsteel) +
+        " damage, no enchantments. It is in hotbar slot " + (slotIdx + 1) + ".");
+      else commandSword(msg);
+    });
+    if (started) say(S + "7Building the Redsteel Sword (brief Creative switch)...");
+  }
+
+  // ----- Over Blade -----
+  function overStart() {
+    if (job) return "Busy: wait a moment.";
+    var now = Date.now();
+    if (overActive(over, now)) return "Over Blade is already active.";
+    var sel = selectedSlot();
+    if (sel < 0 || !isRedsteelName(nameAt(sel))) {
+      return "Hold the Redsteel Sword in your selected hotbar slot first (type /redsteel).";
+    }
+    var miss = probePacketPath(), stack;
+    if (miss.length) return "Over Blade needs the creative-packet item path, which is unavailable here: " + miss[0] +
+      ". (Strength is not used: it gives +130%, not +90%.)";
+    try { stack = buildBlade(BLADES.over); } catch (e) {
+      return "Over Blade could not build its item (" + (e && e.message || e) + "). Strength is not used: it gives +130%, not +90%.";
+    }
+    var started = startSwap(stack, 36 + sel, function (ok, msg) {
+      if (ok) {
+        over.until = Date.now() + OVER_SECONDS * 1000; over.fails = 0;
+        say(S + "cOver Blade! " + S + "6" + bladeDamage(BLADES.over) + " damage for " + OVER_SECONDS + " seconds.");
+      } else {
+        cooldowns.over = 0;
+        say(S + "cOver Blade failed: " + msg);
+      }
+      refreshScreen();
+    });
+    return started ? true : null; // null = already reported, no cooldown
+  }
+  /** Turns the Over Blade back into the Redsteel Sword (wherever it is in the inventory). */
+  function overRestore(quiet) {
+    if (job) return false;
+    var idx = findByName(isOverName, 0, 36);
+    if (idx < 0) { over.until = 0; if (!quiet) say(S + "7No Over Blade in your inventory."); return false; }
+    var miss = probePacketPath(), stack;
+    try { if (miss.length) throw new Error(miss[0]); stack = buildBlade(BLADES.redsteel); } catch (e) {
+      over.until = 0; say(S + "cOver Blade could not be turned back: " + (e && e.message || e) + ". Type /redsteel for a new sword."); return false;
+    }
+    startSwap(stack, containerSlot(idx), function (ok, msg) {
+      if (ok) { over.until = 0; over.fails = 0; say(S + "7Over Blade ended: Redsteel Sword restored (" + bladeDamage(BLADES.redsteel) + " damage)."); }
+      else if (++over.fails >= 3) { over.until = 0; say(S + "cCould not restore the Redsteel Sword: " + msg + " Type /redsteel restore to retry."); }
+      else over.until = Date.now() + 3000; // try again shortly
+    });
+    return true;
+  }
+  function overTick() {
+    var now = Date.now();
+    if (!entryChecked) { // an Over Blade left over from an earlier session (left the world mid-effect)
+      entryChecked = true;
+      if (over.until === 0 && findByName(isOverName, 0, 36) >= 0) { say(S + "7Found a leftover Over Blade."); over.until = now; }
+    }
+    if (overDue(over, now) && !job) overRestore(false);
+  }
 
   // ----- mob detection -----
   var classCache = {};
@@ -317,6 +654,7 @@
       cp.motionY = Math.max(cp.motionY || 0, 0.3);
       return true;
     }
+    if (a.id === "over") return overStart();
     if (a.id === "heal") { sendCmd("/effect @p 6 1 1"); return true; }
     if (a.id === "rage") { sendCmd("/effect @p 5 10 1"); sendCmd("/effect @p 1 10 1"); return true; }
     if (a.id === "slam") {
@@ -340,10 +678,12 @@
     var why = whyNot(state, cooldowns, a, now);
     if (why) { say(S + "c" + why); refreshScreen(); return; }
     var ok = false;
-    try { ok = runAbility(a); } catch (e) { ok = false; }
+    try { ok = runAbility(a); } catch (e) { ok = false; say(S + "c" + a.name + " error: " + e); }
+    if (typeof ok === "string") { say(S + "c" + ok); return; }
+    if (ok === null) return; // reported already, no cooldown
     if (!ok) { say(S + "c" + a.name + " did not work in this game version."); return; }
     cooldowns[a.id] = now + a.cd * 1000;
-    say(S + "6" + a.name + "!");
+    if (a.id !== "over") say(S + "6" + a.name + "!");
     refreshScreen();
   }
 
@@ -405,7 +745,7 @@
     quest: function () { questLines(); },
     ability: function (args) {
       var a = findAbility(args[0]);
-      if (!a) { say("Usage: /ability <dash|heal|slam|rage>"); return; }
+      if (!a) { say("Usage: /ability <dash|heal|slam|rage|over>"); return; }
       useAbility(a);
     },
     potion: function (args) {
@@ -415,7 +755,14 @@
       say(S + "aPotion effect sent (level " + r.level + ", " + r.secs + "s). Needs cheats ON.");
     },
     enchant: doEnchant,
-    redsteel: function () { giveReward("redsteel"); },
+    redsteel: function (args) {
+      var sub = String((args && args[0]) || "").toLowerCase();
+      if (sub === "basic") {
+        say(S + "7Command sword (not red): iron sword + Sharpness 15.");
+        giveReward("redsteel");
+      } else if (sub === "restore") overRestore(false);
+      else giveRedSword();
+    },
     warrior: function (args) {
       if (args && String(args[0]).toLowerCase() === "scan") {
         var want = String(args[1] || "").toLowerCase();
@@ -426,7 +773,8 @@
         return;
       }
       say(S + "6Warrior Diary: " + S + "7K stats, J abilities. /stats /abilities /quest /ability <name>");
-      say(S + "7/potion <effect> <level> <minutes>, /enchant <name> <level>, /redsteel");
+      say(S + "7/potion <effect> <level> <minutes>, /enchant <name> <level>");
+      say(S + "7/redsteel (red sword), /redsteel basic, G then H = Over Blade");
       say(S + "7Lag? Try /warrior scan off");
     }
   };
@@ -503,7 +851,7 @@
   function buildAbilities(box) {
     box.appendChild(el("h2", "", "Abilities"));
     var rows = ABILITIES.map(function (a) {
-      var card = el("div", "c"), name = el("div", "", a.name + " - " + a.desc), info = el("div", "s");
+      var card = el("div", "c"), name = el("div", "", a.name + " - " + a.desc + (a.key ? "  [key: " + a.key + "]" : "")), info = el("div", "s");
       var btn = el("button", "", "Use");
       btn.addEventListener("click", function () { useAbility(a); });
       card.appendChild(name); card.appendChild(info); card.appendChild(btn);
@@ -559,6 +907,11 @@
         else if (e.code === "KeyJ") { if (current === "abilities") hideScreen(); else showScreen("abilities"); }
         return;
       }
+      if (e.code === "KeyG" || e.code === "KeyH") { // Over Blade chord: G, then H within 1.5 s
+        if (!inWorld() || gameScreenOpen()) { chord.g = 0; return; }
+        try { if (chordStep(chord, e.code, Date.now())) useAbility(findAbility("over")); } catch (err) { say(S + "cOver Blade key error: " + err); }
+        return;
+      }
       if (e.code !== "KeyK" && e.code !== "KeyJ") return;
       if (!inWorld() || gameScreenOpen()) return; // don't open while typing in chat or in a menu
       showScreen(e.code === "KeyK" ? "stats" : "abilities");
@@ -568,7 +921,7 @@
   // ---------- game tick ----------
   ModAPI.addEventListener("update", function () {
     try {
-      if (!inWorld()) { primed = false; return; }
+      if (!inWorld()) { primed = false; job = null; entryChecked = false; chord.g = 0; return; }
       if (!state.welcomed) {
         state.welcomed = true;
         save();
@@ -578,8 +931,9 @@
       tickCount++;
       if (scanOn && tickCount % SCAN_EVERY === 0) scan();
     } catch (e) { /* never break the game loop */ }
+    try { tickJob(); overTick(); } catch (e) { /* never break the game loop */ }
   });
-  banner("Warrior Diary v3 loaded. Start a world, then press K or J.", true);
+  banner("Warrior Diary v4 loaded. K = stats, J = abilities, G then H = Over Blade.", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Warrior Diary] failed to start", err);
     banner("Warrior Diary failed to start: " + err, false);
