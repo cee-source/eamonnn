@@ -47,7 +47,7 @@ canvas{display:block;}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head><body>
 <script>
-const GAME_VERSION='1.0.0';
+const GAME_VERSION='1.0.1';
 const UPDATE_URL='https://raw.githubusercontent.com/cee-source/eamonnn/claude/js-game-tutorial-CiqMU/minecraft/eamonns-world.html';
 // ═══════════════════════════════════════
 // PART 2 — CONSTANTS, BLOCKS, ITEMS,
@@ -706,15 +706,22 @@ function swingAtMonsters(){
 // ── POINTER LOCK + INPUT ──
 let locked=false,mouseHeld=false,swingCD=0,panelOpen=false,invOpen=false;
 
-document.getElementById('overlay').addEventListener('click',()=>renderer.domElement.requestPointerLock());
-renderer.domElement.addEventListener('click',()=>{if(!locked&&!invOpen&&!panelOpen&&!player.dead)renderer.domElement.requestPointerLock();});
+document.getElementById('overlay').addEventListener('click',()=>relock());
+renderer.domElement.addEventListener('click',()=>{if(!locked&&!invOpen&&!panelOpen&&!player.dead)relock();});
+let softLook=false;
+document.addEventListener('pointerlockerror',()=>{
+  if(locked||invOpen||panelOpen||player.dead)return;
+  document.getElementById('overlay').classList.remove('hidden');
+  notify('Click the screen to capture the mouse.');
+});
 document.addEventListener('pointerlockchange',()=>{
+  softLook=false;
   locked=document.pointerLockElement===renderer.domElement;
   document.getElementById('overlay').classList.toggle('hidden',locked||invOpen||panelOpen);
   if(!locked){mouseHeld=false;stopMining();}
 });
 document.addEventListener('mousemove',e=>{
-  if(!locked)return;
+  if(!locked||softLook)return;
   player.yaw  -=e.movementX*0.002;
   player.pitch-=e.movementY*0.002;
   player.pitch=Math.max(-Math.PI/2+0.01,Math.min(Math.PI/2-0.01,player.pitch));
@@ -730,7 +737,11 @@ window.addEventListener('keydown',e=>{
   const n=parseInt(e.key);if(n>=1&&n<=9){selectedSlot=n-1;buildHotbar();}
   if(e.code==='KeyE'){invOpen?closeInventory():openInventory();}
   if(e.code==='KeyF'&&locked)useFlint();
-  if(e.code==='Escape'){closePanel();closeInventory();}
+  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
+  if(e.code==='Escape'){
+    if(softLook&&!invOpen&&!panelOpen){softLook=false;locked=false;mouseHeld=false;stopMining();document.getElementById('overlay').classList.remove('hidden');}
+    closePanel();closeInventory();
+  }
 });
 window.addEventListener('keyup',e=>{
   keys[e.code]=false;
@@ -938,9 +949,10 @@ function openPanel(id){
   if(locked){document.exitPointerLock();locked=false;}
 }
 function closePanel(){
+  const was=panelOpen;
   document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open'));
   panelOpen=false;
-  relock();
+  if(was)relock();
 }
 
 const RECIPES=[
@@ -995,7 +1007,7 @@ function smelt(){
   const inHot=hotbar.findIndex(s=>s&&s.blockId===9);
   const inInv=typeof inv!=='undefined'?inv.findIndex(s=>s&&s.blockId===9):-1;
   const idx=inHot!==-1?inHot:(inInv!==-1?inInv:-1);
-  if(idx===-1){alert('No Iron Ore!');return;}
+  if(idx===-1){notify('No Iron Ore!');return;}
   const arr=inHot!==-1?hotbar:inv;
   arr[idx].count--;if(arr[idx].count<=0)arr[idx]=null;
   addToInventory(109);buildHotbar();
@@ -1006,13 +1018,13 @@ function crush(){
   const inInv=typeof inv!=='undefined'?inv.findIndex(s=>s&&s.blockId===110):-1;
   const arr=inHot!==-1?hotbar:(inInv!==-1?inv:null);
   const idx=inHot!==-1?inHot:inInv;
-  if(!arr||idx===-1){alert('No Coal!');return;}
+  if(!arr||idx===-1){notify('No Coal!');return;}
   arr[idx].count--;if(arr[idx].count<=0)arr[idx]=null;
   addToInventory(108);buildHotbar();
 }
 
 function sleepInBed(){
-  if(!isNight){alert('Can only sleep at night!');return;}
+  if(!isNight){notify('Can only sleep at night!');return;}
   dayTime=0;isNight=false;
   for(const m of monsters){scene.remove(m.mesh);if(m.weapon)scene.remove(m.weapon);}
   monsters.length=0;closePanel();
@@ -1044,7 +1056,6 @@ function addToInventory(id,count=1){
   i=inv.findIndex(s=>s===null);
   if(i!==-1)inv[i]={blockId:id,count};
   buildHotbar();
-  relock();
 }
 function getINVOutput(){
   const filled=craftGrid.filter(s=>s);
@@ -1135,11 +1146,13 @@ function openInventory(){
   buildInventoryUI();
 }
 function closeInventory(){
+  const was=invOpen;
   invOpen=false;
   if(heldItem){addToInventory(heldItem.blockId,heldItem.count);heldItem=null;}
   const p=document.getElementById('invpanel');if(p)p.classList.remove('open');
   const h=document.getElementById('helditem');if(h)h.style.display='none';
   buildHotbar();
+  if(was)relock();
 }
 
 // ═══════════════════════════════════════
@@ -1165,13 +1178,17 @@ function loop(){
   swingCD-=dt;
 
   if(locked&&!panelOpen&&!invOpen){
+    if(softLook){
+      player.yaw+=((keys['ArrowLeft']?1:0)-(keys['ArrowRight']?1:0))*2.2*dt;
+      player.pitch=Math.max(-1.55,Math.min(1.55,player.pitch+((keys['ArrowUp']?1:0)-(keys['ArrowDown']?1:0))*1.6*dt));
+    }
     const fwdX=-Math.sin(player.yaw),fwdZ=-Math.cos(player.yaw);
     const rgtX= Math.cos(player.yaw),rgtZ=-Math.sin(player.yaw);
     let mx=0,mz=0;
-    if(keys['KeyW']||keys['ArrowUp'])   {mx+=fwdX;mz+=fwdZ;}
-    if(keys['KeyS']||keys['ArrowDown']) {mx-=fwdX;mz-=fwdZ;}
-    if(keys['KeyA']||keys['ArrowLeft']) {mx-=rgtX;mz-=rgtZ;}
-    if(keys['KeyD']||keys['ArrowRight']){mx+=rgtX;mz+=rgtZ;}
+    if(keys['KeyW']||(!softLook&&keys['ArrowUp']))   {mx+=fwdX;mz+=fwdZ;}
+    if(keys['KeyS']||(!softLook&&keys['ArrowDown'])) {mx-=fwdX;mz-=fwdZ;}
+    if(keys['KeyA']||(!softLook&&keys['ArrowLeft'])) {mx-=rgtX;mz-=rgtZ;}
+    if(keys['KeyD']||(!softLook&&keys['ArrowRight'])){mx+=rgtX;mz+=rgtZ;}
     const len=Math.sqrt(mx*mx+mz*mz)||1;
     player.vx=mx?(mx/len)*SPEED:0;
     player.vz=mz?(mz/len)*SPEED:0;
@@ -1227,11 +1244,30 @@ window.addEventListener('resize',()=>{
   renderer.setSize(innerWidth,innerHeight);
 });
 
+// ═══════════════════════════════════════
+// EXTRAS: relock, toast, keyboard-look, save
+// ═══════════════════════════════════════
+function relock(){
+  if(softLook){locked=true;return;}
+  try{const r=renderer.domElement.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}
+}
+function notify(msg){
+  let t=document.getElementById('toast');
+  if(!t){
+    document.body.insertAdjacentHTML('beforeend','<div id="toast" style="position:fixed;top:14%;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);color:#fff;padding:8px 16px;border:2px solid #555;font-family:monospace;font-size:14px;z-index:500;pointer-events:none;display:none;max-width:90%;text-align:center"></div>');
+    t=document.getElementById('toast');
+  }
+  t.textContent=msg;t.style.display='block';
+  clearTimeout(notify.h);notify.h=setTimeout(()=>{t.style.display='none';},2400);
+}
 
-// ═══════════════════════════════════════
-// SAVE + UPDATE CHECK
-// ═══════════════════════════════════════
-function relock(){try{const r=renderer.domElement.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}
+document.getElementById('overlay').insertAdjacentHTML('beforeend',
+  '<div style="margin-top:16px"><button id="softbtn" style="background:#222;color:#ccc;border:1px solid #666;padding:6px 12px;font-family:monospace;font-size:12px;cursor:pointer">Mouse not working? Use keyboard look</button><div style="font-size:11px;color:#777;margin-top:6px">Arrow keys turn, WASD moves, Esc pauses</div></div>');
+document.getElementById('softbtn').addEventListener('click',e=>{
+  e.stopPropagation();
+  softLook=true;locked=true;
+  document.getElementById('overlay').classList.add('hidden');
+});
 
 const SAVE_KEY='eamonnsWorld.save';
 function saveGame(){
@@ -1251,6 +1287,7 @@ window.addEventListener('beforeunload',saveGame);
 
 document.getElementById('overlay').insertAdjacentHTML('beforeend',
   '<div id="verline" style="margin-top:14px;font-size:12px;color:#888">Version '+GAME_VERSION+'</div>');
+const _ld=document.getElementById('loading');if(_ld)_ld.remove();
 
 fetch(UPDATE_URL,{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{
   const m=t.match(/GAME_VERSION\s*=\s*'([\d.]+)'/);
