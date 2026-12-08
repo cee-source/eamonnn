@@ -274,12 +274,14 @@
   function runAbility(a) {
     var p = ModAPI.player;
     if (a.id === "dash") {
-      var yaw = typeof p.rotationYaw === "number" ? p.rotationYaw : p.yaw;
+      // docs (quirks): TeaVM may add numeric suffixes to field names; a "corrective" proxy handles that
+      var cp = typeof p.getCorrective === "function" ? p.getCorrective() : p;
+      var yaw = typeof cp.rotationYaw === "number" ? cp.rotationYaw : cp.yaw;
       if (typeof yaw !== "number") return false;
       var r = yaw * Math.PI / 180;
-      p.motionX = -Math.sin(r) * 1.8;
-      p.motionZ = Math.cos(r) * 1.8;
-      p.motionY = Math.max(p.motionY || 0, 0.3);
+      cp.motionX = -Math.sin(r) * 1.8;
+      cp.motionZ = Math.cos(r) * 1.8;
+      cp.motionY = Math.max(cp.motionY || 0, 0.3);
       return true;
     }
     if (a.id === "heal") { sendCmd("/effect @p 6 1 1"); return true; }
@@ -391,8 +393,9 @@
       var m = ev && ev.message;
       if (typeof m !== "string" || m.charAt(0) !== "/") return;
       var parts = m.slice(1).trim().split(/\s+/);
-      var fn = COMMANDS[parts[0].toLowerCase()];
-      if (!fn) return;
+      var name = parts[0].toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(COMMANDS, name)) return;
+      var fn = COMMANDS[name];
       ev.preventDefault = true;
       fn(parts.slice(1));
     } catch (e) { say(S + "cWarrior Diary error: " + e); }
