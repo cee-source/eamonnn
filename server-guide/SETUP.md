@@ -26,8 +26,8 @@ Kids should **not** create paid accounts, enter card details, or change router s
 - **Paper 1.20.4** server jar, from PaperMC's official downloads.
 - **EaglerXServer** plugin jar, from the official releases of the `lax1dude/eaglerxserver`
   repository on GitHub (also listed on Modrinth, Hangar and CurseForge: UNVERIFIED which build is newest).
-- **Our plugin:** `warrior-plugin/dist/warrior-0.1.0.jar` in this repo (0.2.0 adds the redsteel sword
-  when it is published).
+- **Our plugin:** `warrior-plugin/dist/warrior-0.2.0.jar` in this repo
+  (0.2.0 includes the redsteel sword; check its README for the item list).
 - **ViaVersion** (plus ViaBackwards and ViaRewind) from its official page. EaglerXServer's README says
   that in most cases you need these for 1.8 clients. Whether they work with Paper 1.20.4 + EaglerXServer: UNVERIFIED.
 - An **Eaglercraft client** for your players (EaglercraftX 1.8 is the one the README names first).
@@ -52,7 +52,7 @@ my-server/
     ViaVersion-<ver>.jar          <- optional, see UNVERIFIED
     ViaBackwards-<ver>.jar        <- optional
     ViaRewind-<ver>.jar           <- optional
-    warrior-0.1.0.jar             <- our plugin
+    warrior-0.2.0.jar             <- our plugin
 ```
 
 After the first start, EaglerXServer makes its own config folder under `plugins/`. The README names
@@ -130,7 +130,7 @@ says HTTPS is normally done by nginx or Caddy in front. Getting a certificate ne
 | `/warrior give <id>` | Give yourself a custom item (admin) |
 | `/warrior items` | List the item ids |
 
-The `redsteel_sword` item arrives with warrior-plugin 0.2.0 (being added separately). Until then
+The `redsteel_sword` item arrives with warrior-plugin 0.2.0 (the jar in dist/). On older jars
 `/warrior items` will not list it.
 
 ## Safety
