@@ -1,0 +1,846 @@
+/*
+ * Villagetown builder - an EaglerForge (Injector build) mod. One file, no dependencies.
+ * Builds "Villagetown" from Diary of an 8-Bit Warrior: a big walled plains village with houses, shops,
+ * and the named buildings (town hall, school, blacksmith for Leaf, bakery for Stump's family, Runt's,
+ * Steve's and Mike's houses), plus a "Command Block Hall" at the spawn point.
+ *
+ * INSTALL: main menu or pause menu -> "Mods" -> "Add New" (paste this file's URL, ending in ?v=1)
+ *          or "Upload" (pick this file). Then enter a world. A green banner says "Villagetown builder loaded".
+ *
+ * USE (type in chat; nothing is sent to the server, cheats must be ON):
+ *   /villagetown                         help
+ *   /villagetown start [small|medium|full]   small 30 plots, medium 120, full 500 (default full)
+ *   /villagetown yes                     confirm a start within 30 seconds
+ *   /villagetown pause | resume | stop | status | reset
+ *   /villagetown speed <1-6>             commands sent per game tick (default 2)
+ *   /villagetown hall                    build the Command Block Hall at the village centre
+ * WARNING: this EDITS the world (clears trees and terrain, builds blocks). Use a NEW world.
+ *
+ * HOW IT WORKS: the mod can only talk to the game by chat commands (ModAPI.player.sendChatMessage).
+ * Every command is cut at 100 characters, "/fill" is limited to 32768 blocks, and in 1.8 /fill and
+ * /setblock only work inside LOADED chunks (about the render distance around you). So the village is built
+ * LAZILY: once a second the mod reads your position and queues the plots and wall pieces whose centre is
+ * within BUILD_RADIUS (48) blocks; it sends at most COMMANDS_PER_TICK (2) commands per tick. Walk around
+ * to grow the village. Command blocks in the hall ALSO only run inside loaded chunks.
+ *
+ * Verified from the Injector docs/source: update event every client tick, sendchatmessage event with
+ * ev.preventDefault, ModAPI.player.posX/posY/posZ (VClip tutorial), ModAPI.javaClient.$theWorld/$thePlayer
+ * (core/postinit.js), ModAPI.displayToChat. Everything marked UNVERIFIED below could not be confirmed.
+ */
+(function () {
+  "use strict";
+
+  var STORE_PREFIX = "villagetown.v1.";
+  var BUILD_RADIUS = 48;        // plots/wall pieces whose centre is nearer than this get queued
+  var COMMANDS_PER_TICK = 2;    // default speed
+  var MAX_SPEED = 6;
+  var PLOT = 16;                // plot size (blocks)
+  var QUEUE_MAX = 8;            // never hold more than this many queued units
+  var CONFIRM_MS = 30000;
+  var HALL_REACH = 60;          // hall command blocks only target blocks this close to the hall (loaded area)
+  var SIZES = { small: { cols: 6, rows: 5 }, medium: { cols: 12, rows: 10 }, full: { cols: 25, rows: 20 } };
+
+  // On-screen status box so a failed start is visible without opening the console (same as warrior-diary).
+  function banner(text, good, tries) {
+    try {
+      if (typeof document === "undefined") return;
+      if (!document.body) {
+        if ((tries || 0) < 20) setTimeout(function () { banner(text, good, (tries || 0) + 1); }, 500);
+        return;
+      }
+      var d = document.createElement("div");
+      d.textContent = text;
+      d.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+        "padding:8px 14px;font:14px monospace;color:#fff;border:2px solid #000;max-width:90vw;" +
+        "pointer-events:none;background:" + (good ? "#2e7d32" : "#b71c1c");
+      document.body.appendChild(d);
+      setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 12000);
+    } catch (e) { /* ignore */ }
+  }
+
+  // =====================================================================================
+  // Pure part 1: command descriptions. A command is a small object so it can be printed
+  // with absolute coordinates (chat) or with "~" coordinates (inside a command block).
+  // Block names and data values are Minecraft 1.8 ones.
+  // =====================================================================================
+  function F(x1, y1, z1, x2, y2, z2, block, data, mode) {
+    return { t: "fill", a: [x1, y1, z1, x2, y2, z2], b: block, d: data || 0, m: mode || "" };
+  }
+  function B(x, y, z, block, data, nbt) { return { t: "set", a: [x, y, z], b: block, d: data || 0, nbt: nbt || "" }; }
+  function RAW(s) { return { t: "raw", s: s }; }
+  /** alts: NBT strings, longest first; the first one that makes the command fit in 100 characters is used. */
+  function SM(x, y, z, alts) { return { t: "summon", a: [x + 0.5, y, z + 0.5], alts: alts }; }
+
+  function fillVolume(c) {
+    var a = c.a;
+    return (Math.abs(a[3] - a[0]) + 1) * (Math.abs(a[4] - a[1]) + 1) * (Math.abs(a[5] - a[2]) + 1);
+  }
+
+  function coord(v, base, i) {
+    if (!base) return String(v);
+    var d = v - base[i];
+    return d === 0 ? "~" : "~" + d;
+  }
+  /** Text of one command. base = null: "/..." with absolute coordinates; base = [x,y,z]: no slash, "~" coordinates. */
+  function render(c, base, altIndex) {
+    var s;
+    if (c.t === "raw") return c.s;
+    var a = c.a.map(function (v, i) { return coord(v, base, i % 3); });
+    if (c.t === "fill") {
+      s = "fill " + a.join(" ") + " " + c.b;
+      if (c.m) s += " " + c.d + " " + c.m; else if (c.d) s += " " + c.d;
+    } else if (c.t === "set") {
+      s = "setblock " + a.join(" ") + " " + c.b;
+      if (c.nbt) s += " " + c.d + " replace " + c.nbt; else if (c.d) s += " " + c.d;
+    } else {
+      s = "summon Villager " + a.join(" ") + " " + c.alts[altIndex || 0];
+    }
+    return base ? s : "/" + s;
+  }
+  /** Best rendering that is <= 100 characters, or null (the caller counts it as skipped). */
+  function renderFit(c, base) {
+    if (c.t === "fill" && fillVolume(c) > 32768) return null;
+    var n = c.t === "summon" ? c.alts.length : 1;
+    for (var i = 0; i < n; i++) {
+      var s = render(c, base, i);
+      if (s.length <= 100 && s.indexOf("§") < 0) return s;
+    }
+    return null;
+  }
+  function renderAll(cmds, base) {
+    var out = [], skipped = 0;
+    cmds.forEach(function (c) { var s = renderFit(c, base); if (s) out.push(s); else skipped++; });
+    return { out: out, skipped: skipped };
+  }
+
+  // =====================================================================================
+  // Pure part 2: the layout.
+  // origin = the player's block position (feet) when /villagetown start was typed.
+  // Ground level gy = origin.y - 1 (the block under the player's feet); everything is levelled to it.
+  // Grid: cols x rows plots of 16x16. Plot (cc,rr) = centre plot, its centre is exactly the origin x/z.
+  // Plots in the centre column / row are STREET plots (gate roads); the centre one is the SQUARE (well + hall).
+  // =====================================================================================
+  var LANDMARKS = {
+    "-1,-1": { key: "townhall", name: "Town Hall", w: 12, d: 12, h: 6, wall: ["stonebrick", 0], roof: ["quartz_block", 0], npc: "Mayor", prof: 1 },
+    "1,-1": { key: "school", name: "School", w: 12, d: 10, h: 5, wall: ["brick_block", 0], roof: ["stonebrick", 0], npc: "Urf", prof: 1 },
+    "-1,1": { key: "smith", name: "Blacksmith", w: 9, d: 9, h: 5, wall: ["cobblestone", 0], roof: ["cobblestone", 0], npc: "Leaf", prof: 3 },
+    "1,1": { key: "bakery", name: "Bakery", w: 9, d: 9, h: 4, wall: ["sandstone", 0], roof: ["planks", 2], npc: "Stump", prof: 4 },
+    "-2,-1": { key: "runt", name: "Runt's House", w: 7, d: 7, h: 4, wall: ["planks", 0], roof: ["planks", 1], npc: "Runt", prof: 0 },
+    "2,-1": { key: "steve", name: "Steve's House", w: 9, d: 9, h: 5, wall: ["log", 0], roof: ["planks", 1], npc: "Steve", prof: 0 },
+    "-2,1": { key: "mike", name: "Mike's House", w: 7, d: 7, h: 4, wall: ["cobblestone", 1], roof: ["planks", 1], npc: "Mike", prof: 0 }
+  };
+
+  function hash(c, r) {
+    var h = Math.imul(c + 1, 73856093) ^ Math.imul(r + 1, 19349663);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return h >>> 0;
+  }
+
+  function makeLayout(origin, sizeName) {
+    var sz = SIZES[sizeName] || SIZES.full;
+    var cols = sz.cols, rows = sz.rows, cc = Math.floor(cols / 2), rr = Math.floor(rows / 2);
+    var ox = origin.x, oy = origin.y, oz = origin.z, gy = oy - 1;
+    var x0 = ox - cc * PLOT - PLOT / 2, z0 = oz - rr * PLOT - PLOT / 2;
+    var plots = [], c, r, counts = { house: 0, shop: 0, landmark: 0, street: 0, square: 0 };
+    for (r = 0; r < rows; r++) {
+      for (c = 0; c < cols; c++) {
+        var p = { type: "plot", id: "p" + c + "_" + r, c: c, r: r, x0: x0 + c * PLOT, z0: z0 + r * PLOT };
+        p.x1 = p.x0 + PLOT - 1; p.z1 = p.z0 + PLOT - 1;
+        p.cx = p.x0 + PLOT / 2; p.cz = p.z0 + PLOT / 2;
+        var h = hash(c, r), lm = LANDMARKS[(c - cc) + "," + (r - rr)];
+        if (c === cc && r === rr) p.kind = "square";
+        else if (c === cc || r === rr) p.kind = "street";
+        else if (lm) { p.kind = "landmark"; p.lm = lm; }
+        else if (h % 100 < 14) { p.kind = "shop"; p.h = h; }
+        else { p.kind = "house"; p.h = h; p.size = [7, 9, 11][(h >>> 7) % 3]; }
+        counts[p.kind]++;
+        plots.push(p);
+      }
+    }
+    var gridX1 = x0 + cols * PLOT - 1, gridZ1 = z0 + rows * PLOT - 1;
+    // Wall ring: 2 thick, 1 block gap outside the grid. Pieces are <= 16 long.
+    var WX0 = x0 - 3, WX1 = gridX1 + 3, WZ0 = z0 - 3, WZ1 = gridZ1 + 3;
+    var walls = [], n = 0, x, z;
+    function addWall(side, ax0, az0, ax1, az1) {
+      walls.push({ type: "wall", id: "w" + (n++), side: side, x0: ax0, z0: az0, x1: ax1, z1: az1, cx: (ax0 + ax1) / 2, cz: (az0 + az1) / 2 });
+    }
+    for (x = WX0; x <= WX1; x += PLOT) addWall("N", x, WZ0, Math.min(x + PLOT - 1, WX1), WZ0 + 1);
+    for (x = WX0; x <= WX1; x += PLOT) addWall("S", x, WZ1 - 1, Math.min(x + PLOT - 1, WX1), WZ1);
+    for (z = WZ0 + 2; z <= WZ1 - 2; z += PLOT) addWall("W", WX0, z, WX0 + 1, Math.min(z + PLOT - 1, WZ1 - 2));
+    for (z = WZ0 + 2; z <= WZ1 - 2; z += PLOT) addWall("E", WX1 - 1, z, WX1, Math.min(z + PLOT - 1, WZ1 - 2));
+    // Gates: 6 wide, centred on the town centre, one per side.
+    var gates = [
+      { side: "N", x0: ox - 3, x1: ox + 2, z0: WZ0, z1: WZ0 + 2 },
+      { side: "S", x0: ox - 3, x1: ox + 2, z0: WZ1 - 2, z1: WZ1 },
+      { side: "W", x0: WX0, x1: WX0 + 2, z0: oz - 3, z1: oz + 2 },
+      { side: "E", x0: WX1 - 2, x1: WX1, z0: oz - 3, z1: oz + 2 }
+    ];
+    var units = plots.concat(walls), byId = {};
+    units.forEach(function (u) { byId[u.id] = u; });
+    return {
+      origin: { x: ox, y: oy, z: oz }, gy: gy, sizeName: SIZES[sizeName] ? sizeName : "full", cols: cols, rows: rows, cc: cc, rr: rr,
+      plots: plots, walls: walls, gates: gates, units: units, byId: byId, counts: counts,
+      grid: { x0: x0, z0: z0, x1: gridX1, z1: gridZ1 },
+      bounds: { x0: WX0, z0: WZ0, x1: WX1, z1: WZ1 },
+      hallRect: { x0: ox - 10, x1: ox + 9, z0: oz - 10, z1: oz + 9 }   // 20 x 20 outer size, 18 x 18 inside
+    };
+  }
+
+  // ---------- building blocks ----------
+  /** Terraform one rectangle to ground level gy: air above (up to +13), dirt below (6 deep), gravel, then grass inside. */
+  function terraform(gy, rect, grassRect) {
+    var c = [];
+    if (rect.x1 < rect.x0 || rect.z1 < rect.z0) return c;
+    c.push(F(rect.x0, gy + 1, rect.z0, rect.x1, gy + 13, rect.z1, "air"));
+    c.push(F(rect.x0, gy - 6, rect.z0, rect.x1, gy - 1, rect.z1, "dirt"));
+    c.push(F(rect.x0, gy, rect.z0, rect.x1, gy, rect.z1, "gravel"));
+    if (grassRect) {
+      var g = { x0: Math.max(grassRect.x0, rect.x0), x1: Math.min(grassRect.x1, rect.x1), z0: Math.max(grassRect.z0, rect.z0), z1: Math.min(grassRect.z1, rect.z1) };
+      if (g.x1 >= g.x0 && g.z1 >= g.z0) c.push(F(g.x0, gy, g.z0, g.x1, gy, g.z1, "grass"));
+    }
+    return c;
+  }
+
+  /** Cut the strip that overlaps the hall off a plot rectangle (the hall must never be cleared by a plot). */
+  function trimToHall(rect, hall) {
+    var r = { x0: rect.x0, x1: rect.x1, z0: rect.z0, z1: rect.z1 };
+    if (r.x1 < hall.x0 || r.x0 > hall.x1 || r.z1 < hall.z0 || r.z0 > hall.z1) return r;
+    var xCovered = hall.x0 <= r.x0 && hall.x1 >= r.x1;
+    if (xCovered) {
+      if (hall.z0 <= r.z0) r.z0 = hall.z1 + 1; else r.z1 = hall.z0 - 1;
+    } else {
+      if (hall.x0 <= r.x0) r.x0 = hall.x1 + 1; else r.x1 = hall.x0 - 1;
+    }
+    return r;
+  }
+
+  /** Sign text as JSON inside NBT. UNVERIFIED in the real game (1.8 signs take JSON in Text1). */
+  function signNbt(text) { return '{Text1:"{\\"text\\":\\"' + text + '\\"}"}'; }
+
+  /**
+   * A hollow wooden-style building. w along x, d along z, h wall height. Door on the south side (z max).
+   * Door data values are kept simple on purpose: lower half data 1, upper half data 8. UNVERIFIED which way
+   * it faces or whether the hinge is on the left or right; either way it is a door in a doorway.
+   */
+  function boxCmds(gy, fx, fz, w, d, h, wall, roof) {
+    var x2 = fx + w - 1, z2 = fz + d - 1, c = [], i, dx = fx + Math.floor(w / 2), mz = fz + Math.floor(d / 2);
+    c.push(F(fx, gy + 1, fz, x2, gy + h, z2, wall[0], wall[1], "hollow"));
+    c.push(F(fx + 1, gy, fz + 1, x2 - 1, gy, z2 - 1, "planks", 0));
+    var layers = Math.min(3, Math.floor((Math.min(w, d) + 1) / 2));
+    for (i = 0; i < layers; i++) c.push(F(fx - 1 + i, gy + h + 1 + i, fz - 1 + i, x2 + 1 - i, gy + h + 1 + i, z2 + 1 - i, roof[0], roof[1]));
+    c.push(B(dx, gy + 1, z2, "wooden_door", 1));
+    c.push(B(dx, gy + 2, z2, "wooden_door", 8));
+    c.push(B(fx, gy + 2, mz, "glass_pane"));
+    c.push(B(x2, gy + 2, mz, "glass_pane"));
+    c.push(B(dx, gy + 2, fz, "glass_pane"));
+    c.push(B(fx + 1, gy + 2, z2, "glass_pane"));
+    c.push(B(x2 - 1, gy + 2, z2, "glass_pane"));
+    c.push(B(dx + 1, gy + 1, z2 + 1, "torch", 5));
+    c.push(B(fx + 1, gy + 1, fz + 1, "torch", 5));
+    c.push(B(x2 - 1, gy + 1, fz + 1, "crafting_table"));
+    return c;
+  }
+
+  function npcAlts(name, prof) {
+    return [
+      '{CustomName:"' + name + '",CustomNameVisible:1b,NoAI:1b,Profession:' + prof + '}',
+      '{CustomName:"' + name + '",NoAI:1b,Profession:' + prof + '}',
+      '{CustomName:"' + name + '",NoAI:1b}'
+    ];
+  }
+
+  function houseCmds(gy, p) {
+    var s = p.size, h = p.h;
+    var fx = p.x0 + 2 + Math.floor((12 - s) / 2), fz = p.z0 + 2 + Math.floor((12 - s) / 2);
+    var roofs = [["cobblestone", 0], ["planks", 5], ["brick_block", 0]];
+    return boxCmds(gy, fx, fz, s, s, s === 11 ? 5 : 4, ["planks", h % 3], roofs[(h >>> 3) % 3]);
+  }
+
+  function shopCmds(gy, p) {
+    var w = 9, d = 7, h = p.h, fx = p.x0 + 2 + 1, fz = p.z0 + 2 + 2, x2 = fx + w - 1, z2 = fz + d - 1;
+    var c = boxCmds(gy, fx, fz, w, d, 4, ["planks", 5], ["cobblestone", 0]);
+    c.push(F(fx, gy + 4, z2 + 1, x2, gy + 4, z2 + 1, "wool", (h >>> 5) % 2 ? 14 : 11));      // awning
+    c.push(F(fx + 1, gy + 1, fz + 2, x2 - 1, gy + 1, fz + 2, "stone_slab", 0));               // counter along the back
+    c.push(SM(fx + 4, gy + 1, fz + 1, ["{Profession:" + ((h >>> 9) % 5) + ",NoAI:1b}"]));   // shopkeeper behind the counter
+    return c;
+  }
+
+  function landmarkCmds(gy, p) {
+    var lm = p.lm, w = lm.w, d = lm.d, fx = p.x0 + 2 + Math.floor((12 - w) / 2), fz = p.z0 + 2 + Math.floor((12 - d) / 2);
+    var x2 = fx + w - 1, z2 = fz + d - 1, dx = fx + Math.floor(w / 2), c = boxCmds(gy, fx, fz, w, d, lm.h, lm.wall, lm.roof);
+    if (lm.key === "townhall") {
+      c.push(F(dx, gy + lm.h + 4, fz + Math.floor(d / 2), dx, gy + lm.h + 7, fz + Math.floor(d / 2), "fence"));
+      c.push(B(dx + 1, gy + lm.h + 7, fz + Math.floor(d / 2), "wool", 14));
+    } else if (lm.key === "school") {
+      c.push(F(fx + 1, gy + 1, fz + 1, x2 - 3, gy + 2, fz + 1, "bookshelf"));
+    } else if (lm.key === "smith") {
+      c.push(B(fx + 2, gy + 1, fz + 1, "furnace", 3));
+      c.push(B(fx + 4, gy + 1, fz + 1, "anvil", 0));
+      c.push(B(fx + 6, gy + 1, fz + 1, "iron_block"));
+    } else if (lm.key === "bakery") {
+      c.push(B(fx + 2, gy + 1, fz + 1, "furnace", 3));
+      c.push(B(fx + 4, gy + 1, fz + 1, "hay_block"));
+      c.push(B(fx + 6, gy + 1, fz + 2, "cake"));
+    } else if (lm.key === "runt") {
+      // the "Monster Box": a 3x3x3 glass box built against the house
+      c.push(F(x2 + 2, gy + 1, fz, x2 + 4, gy + 3, fz + 2, "glass", 0, "hollow"));
+    }
+    // marker: a sign by the door (UNVERIFIED sign NBT) and the named villager just inside
+    c.push(B(dx - 2, gy + 1, z2 + 1, "standing_sign", 0, signNbt(lm.name)));
+    c.push(SM(dx, gy + 1, z2 - 1, npcAlts(lm.npc, lm.prof)));
+    return c;
+  }
+
+  /** Streets: all gravel, two lamp posts (fence + glowstone) away from the gate corridor and the hall. */
+  function streetCmds(gy, p, hall) {
+    var rect = trimToHall({ x0: p.x0, x1: p.x1, z0: p.z0, z1: p.z1 }, hall), c = terraform(gy, rect, null);
+    [[4, 4], [11, 11]].forEach(function (o) {
+      var x = p.x0 + o[0], z = p.z0 + o[1];
+      c.push(F(x, gy + 1, z, x, gy + 3, z, "fence"));
+      c.push(B(x, gy + 4, z, "glowstone"));
+    });
+    return c;
+  }
+
+  /** The well: 3x3 cobblestone ring with a water centre, four fence posts and a roof. */
+  function wellCmds(gy, ox, oz) {
+    return [
+      F(ox - 1, gy + 1, oz - 1, ox + 1, gy + 1, oz + 1, "cobblestone"),
+      B(ox, gy + 1, oz, "water"),
+      F(ox - 1, gy + 2, oz - 1, ox - 1, gy + 3, oz - 1, "fence"),
+      F(ox + 1, gy + 2, oz - 1, ox + 1, gy + 3, oz - 1, "fence"),
+      F(ox - 1, gy + 2, oz + 1, ox - 1, gy + 3, oz + 1, "fence"),
+      F(ox + 1, gy + 2, oz + 1, ox + 1, gy + 3, oz + 1, "fence"),
+      F(ox - 1, gy + 4, oz - 1, ox + 1, gy + 4, oz + 1, "planks", 1)
+    ];
+  }
+
+  function squareCmds(L, hallBuilt) {
+    var gy = L.gy, hr = L.hallRect, c = [];
+    if (!hallBuilt) {
+      // If the hall already stands, never clear or pave: the hall owns this area.
+      c.push(F(hr.x0, gy + 1, hr.z0, hr.x1, gy + 13, hr.z1, "air"));
+      c.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt"));
+      c.push(F(hr.x0, gy, hr.z0, hr.x1, gy, hr.z1, "stonebrick"));
+    }
+    return c.concat(wellCmds(gy, L.origin.x, L.origin.z));
+  }
+
+  function wallCmds(L, s) {
+    var gy = L.gy, c = [];
+    c.push(F(s.x0, gy - 2, s.z0, s.x1, gy + 5, s.z1, "cobblestone"));   // 5 tall above ground, 2 deep foundation
+    L.gates.forEach(function (g) {
+      if (g.side !== s.side) return;
+      var ix0 = Math.max(g.x0, s.x0), ix1 = Math.min(g.x1, s.x1), iz0 = Math.max(g.z0, s.z0), iz1 = Math.min(g.z1, s.z1);
+      if (ix1 < ix0 || iz1 < iz0) return;
+      c.push(F(ix0, gy + 1, iz0, ix1, gy + 4, iz1, "air"));        // 4 high opening, the top block stays as a lintel
+      // gravel road through the gate: along the wall only the part of this piece, across it the wall + the 1-block gap
+      var horiz = s.side === "N" || s.side === "S";
+      c.push(F(horiz ? ix0 : g.x0, gy, horiz ? g.z0 : iz0, horiz ? ix1 : g.x1, gy, horiz ? g.z1 : iz1, "gravel"));
+    });
+    c.push(B(Math.floor(s.cx), gy + 6, Math.floor(s.cz), "torch", 5));
+    return c;
+  }
+
+  /** All commands of one unit (a plot or a wall piece). opts.hallBuilt: the hall stands, so keep its area untouched. */
+  function unitCommands(L, u, opts) {
+    opts = opts || {};
+    if (u.type === "wall") return wallCmds(L, u);
+    var gy = L.gy, inner = { x0: u.x0 + 2, x1: u.x0 + 13, z0: u.z0 + 2, z1: u.z0 + 13 };
+    if (u.kind === "square") return squareCmds(L, !!opts.hallBuilt);
+    if (u.kind === "street") return streetCmds(gy, u, L.hallRect);
+    var rect = trimToHall({ x0: u.x0, x1: u.x1, z0: u.z0, z1: u.z1 }, L.hallRect);
+    var c = terraform(gy, rect, inner);
+    if (u.kind === "landmark") return c.concat(landmarkCmds(gy, u));
+    if (u.kind === "shop") return c.concat(shopCmds(gy, u));
+    return c.concat(houseCmds(gy, u));
+  }
+
+  // =====================================================================================
+  // Pure part 3: the Command Block Hall.
+  // 20x20 outside (18x18 inside), 6 high, glass roof, floor of stone brick, well in the middle.
+  // Command blocks (placed at hall floor level + 1) each hold ONE short command with "~" coordinates, and a
+  // redstone_block placed next to each one runs it. Command blocks only run in LOADED chunks, so the hall can
+  // only do nearby work; the lazy builder does everything else (and repeats anything the hall did).
+  // =====================================================================================
+  function hallCells(L) {
+    var ox = L.origin.x, oz = L.origin.z, cells = [], i, j;
+    for (j = 0; j < 9; j++) {
+      for (i = 0; i < 6; i++) {
+        var dx = -9 + 3 * i, dz = -9 + 2 * j;             // command block at (dx,dz), redstone block at (dx+1,dz)
+        if (Math.abs(dz) <= 2 && ((dx >= -2 && dx <= 2) || (dx + 1 >= -2 && dx + 1 <= 2))) continue;   // keep the well area free
+        cells.push({ x: ox + dx, z: oz + dz });
+      }
+    }
+    return cells;
+  }
+
+  /** Structured commands the hall's command blocks should hold: nearest units first, only things in loaded range. */
+  function hallTaskCommands(L) {
+    var ox = L.origin.x, oz = L.origin.z, order = L.units.filter(function (u) { return u.kind !== "square"; });
+    order.sort(function (a, b) { return Math.hypot(a.cx - ox, a.cz - oz) - Math.hypot(b.cx - ox, b.cz - oz); });
+    var tasks = [];
+    order.forEach(function (u) {
+      if (Math.hypot(u.cx - ox, u.cz - oz) > HALL_REACH - 8) return;
+      unitCommands(L, u, { hallBuilt: true }).forEach(function (c) {
+        if (c.t === "summon" || (c.nbt && c.nbt.indexOf('"') >= 0)) return;   // quotes cannot go into the Command tag here
+        var far = c.a.some(function (v, i) { var k = i % 3; return k !== 1 && Math.abs(v - (k === 0 ? ox : oz)) > HALL_REACH; });
+        if (!far) tasks.push(c);
+      });
+    });
+    return tasks;
+  }
+
+  /** All chat commands that build the hall. Returns { cmds: [strings], blocksUsed, skipped }. */
+  function hallCommands(L) {
+    var gy = L.gy, hr = L.hallRect, ox = L.origin.x, oz = L.origin.z, s = [], skipped = 0;
+    s.push(RAW("/gamerule commandBlockOutput false"));
+    s.push(F(hr.x0, gy + 1, hr.z0, hr.x1, gy + 13, hr.z1, "air"));
+    s.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt"));
+    s.push(F(hr.x0, gy, hr.z0, hr.x1, gy + 6, hr.z1, "stonebrick", 0, "hollow"));          // floor, walls, roof; inside becomes air
+    s.push(F(hr.x0 + 1, gy + 6, hr.z0 + 1, hr.x1 - 1, gy + 6, hr.z1 - 1, "glass"));       // glass roof
+    s.push(F(ox - 1, gy + 1, hr.z0, ox + 1, gy + 3, hr.z0, "air"));                       // four doorways
+    s.push(F(ox - 1, gy + 1, hr.z1, ox + 1, gy + 3, hr.z1, "air"));
+    s.push(F(hr.x0, gy + 1, oz - 1, hr.x0, gy + 3, oz + 1, "air"));
+    s.push(F(hr.x1, gy + 1, oz - 1, hr.x1, gy + 3, oz + 1, "air"));
+    [[-6, -6], [6, -6], [-6, 6], [6, 6]].forEach(function (o) { s.push(B(ox + o[0], gy + 6, oz + o[1], "sea_lantern")); });
+    wellCmds(gy, ox, oz).forEach(function (c) { s.push(c); });
+    var cells = hallCells(L), tasks = hallTaskCommands(L), placed = [], used = 0;
+    for (var t = 0; t < tasks.length && used < cells.length; t++) {
+      var cell = cells[used], base = [cell.x, gy + 1, cell.z];
+      var inner = renderFit(tasks[t], base);
+      var cb = inner ? B(cell.x, gy + 1, cell.z, "command_block", 0, '{Command:"' + inner + '"}') : null;
+      var outer = cb ? renderFit(cb, null) : null;
+      if (!outer || inner.indexOf('"') >= 0) { skipped++; continue; }
+      placed.push({ cell: cell, cb: cb });
+      used++;
+    }
+    placed.forEach(function (p) { s.push(p.cb); });
+    placed.forEach(function (p) { s.push(B(p.cell.x + 1, gy + 1, p.cell.z, "redstone_block")); });   // the redstone blocks run them
+    var r = renderAll(s, null);
+    return { cmds: r.out, blocksUsed: placed.length, skipped: skipped + r.skipped };
+  }
+
+  // =====================================================================================
+  // Pure part 4: persistence helpers (storage = { get(k), set(k,v), remove(k) } with string values).
+  // =====================================================================================
+  function sanitizeSave(o) {
+    if (!o || typeof o !== "object" || !o.origin || !SIZES[o.size]) return null;
+    var n = function (v) { return typeof v === "number" && isFinite(v) ? Math.floor(v) : null; };
+    var x = n(o.origin.x), y = n(o.origin.y), z = n(o.origin.z);
+    if (x === null || y === null || z === null) return null;
+    var built = [];
+    if (Array.isArray(o.built)) o.built.forEach(function (id) { if (typeof id === "string" && /^[pw]\d+(_\d+)?$/.test(id) && built.length < 5000) built.push(id); });
+    var sp = n(o.speed);
+    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_TICK };
+  }
+  function saveKey(ident, origin) {
+    if (ident && ident.kind !== "none" && ident.id) return STORE_PREFIX + "w." + ident.id;
+    return STORE_PREFIX + "o." + origin.x + "_" + origin.y + "_" + origin.z;
+  }
+  function storeGetJson(store, k) { try { var s = store.get(k); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+  function storeIndex(store) { var a = storeGetJson(store, STORE_PREFIX + "index"); return Array.isArray(a) ? a.filter(function (x) { return typeof x === "string"; }) : []; }
+
+  // =====================================================================================
+  // The engine: chat commands, lazy queue, throttled sending. env supplies everything the game provides, so the
+  // whole thing can be tested in plain Node:
+  //   env.now() ms, env.pos() -> {x,y,z} | null, env.send(text), env.say(text), env.store, env.ident() -> {id,kind}|null,
+  //   env.hud(text|null)
+  // =====================================================================================
+  function createEngine(env) {
+    var E = {
+      plan: null,            // { layout, origin, size, built:{id:true}, hallDone }
+      status: "idle",        // idle | running | paused | stopped | done
+      speed: COMMANDS_PER_TICK, radius: BUILD_RADIUS,
+      queue: [], queued: {}, cur: null, hallJob: null, pending: null, hallAt: null,
+      paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null
+    };
+
+    function safeIdent() { try { return env.ident(); } catch (e) { return null; } }
+    function say(t) { try { env.say(t); } catch (e) { /* not in a world */ } }
+    function builtCount(prefix) {
+      if (!E.plan) return 0;
+      var n = 0; for (var k in E.plan.built) if (k.charAt(0) === prefix) n++;
+      return n;
+    }
+    function hudText() {
+      if (!E.plan) return E.hallJob ? "Villagetown: building the hall..." : null;
+      var L = E.plan.layout, t = "Villagetown: " + builtCount("p") + "/" + L.plots.length + " plots built, walls " + builtCount("w") + "/" + L.walls.length;
+      if (E.paused) t += " [paused]"; else if (E.status === "stopped") t += " [stopped]"; else if (E.status === "done") t += " [done]";
+      return t;
+    }
+    function hud() { try { if (env.hud) env.hud(hudText()); } catch (e) { /* ignore */ } }
+
+    function persist() {
+      if (!E.plan) return;
+      try {
+        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed };
+        env.store.set(key, JSON.stringify(data));
+        E.key = key;
+        if (key.indexOf(STORE_PREFIX + "o.") === 0) {
+          var idx = storeIndex(env.store);
+          if (idx.indexOf(key) < 0) { idx.push(key); env.store.set(STORE_PREFIX + "index", JSON.stringify(idx)); }
+        }
+      } catch (e) { note("could not save progress (" + (e && e.message || e) + ")"); }
+    }
+    function note(msg) { if (msg !== E.lastErr) { E.lastErr = msg; say("Villagetown: " + msg); } }
+
+    function makePlan(sizeName, origin, built, hallDone) {
+      return { layout: makeLayout(origin, sizeName), origin: origin, size: sizeName, built: built || {}, hallDone: !!hallDone };
+    }
+    function resetRuntime() { E.queue = []; E.queued = {}; E.cur = null; E.fails = {}; }
+
+    function tryResume(p) {
+      var ident = null, data = null;
+      ident = safeIdent();
+      try {
+        if (ident && ident.kind !== "none") data = sanitizeSave(storeGetJson(env.store, STORE_PREFIX + "w." + ident.id));
+        if (!data) {
+          storeIndex(env.store).forEach(function (k) {
+            if (data) return;
+            var d = sanitizeSave(storeGetJson(env.store, k));
+            if (!d) return;
+            var b = makeLayout(d.origin, d.size).bounds, m = 40;
+            if (p.x >= b.x0 - m && p.x <= b.x1 + m && p.z >= b.z0 - m && p.z <= b.z1 + m) data = d;
+          });
+        }
+      } catch (e) { data = null; }
+      if (!data) return;
+      var built = {}; data.built.forEach(function (id) { built[id] = true; });
+      E.plan = makePlan(data.size, data.origin, built, data.hallDone);
+      E.speed = data.speed;
+      E.status = "stopped";
+      say("Villagetown: found a saved village (" + data.size + ", " + builtCount("p") + "/" + E.plan.layout.plots.length + " plots built). Type /villagetown resume to continue.");
+    }
+
+    function dist(p, u) { return Math.hypot(u.cx - p.x, u.cz - p.z); }
+
+    function scan(p) {
+      var L = E.plan.layout, cand = [];
+      L.units.forEach(function (u) {
+        if (E.plan.built[u.id] || E.queued[u.id] || (E.fails[u.id] || 0) >= 3) return;
+        var d = dist(p, u);
+        if (d <= E.radius) cand.push({ id: u.id, d: d });
+      });
+      cand.sort(function (a, b) { return a.d - b.d; });
+      for (var i = 0; i < cand.length && E.queue.length < QUEUE_MAX; i++) { E.queue.push(cand[i].id); E.queued[cand[i].id] = true; }
+    }
+
+    function checkDone() {
+      if (E.plan && E.status === "running" && Object.keys(E.plan.built).length >= E.plan.layout.units.length) {
+        E.status = "done";
+        say("Villagetown is finished: all " + E.plan.layout.plots.length + " plots and the wall are built.");
+        hud();
+      }
+    }
+
+    function nextJob(p) {
+      if (E.hallJob && !E.hallJob.started) { E.hallJob.started = true; return { kind: "hall", cmds: E.hallJob.cmds, i: 0 }; }
+      if (E.status !== "running" || !E.plan || !p) return null;
+      while (E.queue.length) {
+        var bi = 0, bd = 1e9, i;
+        for (i = 0; i < E.queue.length; i++) { var d = dist(p, E.plan.layout.byId[E.queue[i]]); if (d < bd) { bd = d; bi = i; } }
+        var id = E.queue.splice(bi, 1)[0];
+        delete E.queued[id];
+        if (E.plan.built[id]) continue;
+        if (bd > E.radius + 16) continue;                // walked away: those chunks may be unloaded, do not build blind
+        var r = renderAll(unitCommands(E.plan.layout, E.plan.layout.byId[id], { hallBuilt: E.plan.hallDone }), null);
+        E.skipped += r.skipped;
+        return { kind: "unit", id: id, cmds: r.out, i: 0 };
+      }
+      return null;
+    }
+
+    function finish(job) {
+      if (job.kind === "hall") {
+        E.hallJob = null;
+        if (E.plan) { E.plan.hallDone = true; persist(); }
+        say("Villagetown: the Command Block Hall is built (it was placed around x " + (E.hallAt ? E.hallAt.x : "?") + ", z " + (E.hallAt ? E.hallAt.z : "?") + "). Its command blocks run once; the builder repeats anything they missed.");
+      } else if (E.plan) {
+        E.plan.built[job.id] = true;
+        persist();
+        checkDone();
+      }
+      hud();
+    }
+
+    function process() {
+      var budget = E.speed, p = null;
+      while (budget > 0) {
+        if (!E.cur) {
+          if (!p) p = env.pos();
+          E.cur = nextJob(p);
+          if (!E.cur) return;
+        }
+        if (E.cur.i >= E.cur.cmds.length) { var fj = E.cur; E.cur = null; finish(fj); continue; }
+        try {
+          env.send(E.cur.cmds[E.cur.i++]);
+        } catch (e) {
+          var j = E.cur; E.cur = null;
+          if (j.kind === "hall") { E.hallJob = null; say("Villagetown: the hall stopped (" + (e && e.message || e) + "). The village builder carries on without it."); }
+          else { E.fails[j.id] = (E.fails[j.id] || 0) + 1; note("a command could not be sent (" + (e && e.message || e) + ")"); }
+          return;
+        }
+        budget--;
+        if (E.cur.i >= E.cur.cmds.length) { var fj2 = E.cur; E.cur = null; finish(fj2); }
+      }
+    }
+
+    // ---------- chat commands ----------
+    function help() {
+      say("Villagetown (builds a walled village as you walk; use a NEW world, cheats ON):");
+      say("/villagetown start [small|medium|full]  then  /villagetown yes");
+      say("/villagetown pause | resume | stop | status | reset | speed <1-6> | hall");
+    }
+
+    function cmdStart(args) {
+      if (E.plan) { say("A village is already planned. Use /villagetown resume to continue it or /villagetown reset to forget it."); return; }
+      var name = String(args[0] || "full").toLowerCase();
+      if (!SIZES[name]) { say("Size must be small, medium or full."); return; }
+      var p = env.pos();
+      if (!p) { say("I cannot read your position. Are you in a world?"); return; }
+      var origin = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, L = makeLayout(origin, name);
+      var w = L.bounds.x1 - L.bounds.x0 + 1, d = L.bounds.z1 - L.bounds.z0 + 1;
+      say("Villagetown " + name + ": " + L.plots.length + " plots = " + (L.counts.house + L.counts.shop) + " houses and shops, 7 named buildings, " + (L.counts.street + L.counts.square) + " street plots, a 5-block wall with 4 gates.");
+      say("It covers about " + w + " x " + d + " blocks around you (x " + L.bounds.x0 + " to " + L.bounds.x1 + ", z " + L.bounds.z0 + " to " + L.bounds.z1 + "), levelled to height y=" + L.gy + ".");
+      say("WARNING: this EDITS your world: trees, hills and anything in that area are removed. Use a NEW world, stand on flat ground, cheats must be ON.");
+      say("Type /villagetown yes within 30 seconds to start. Tip: /villagetown hall builds the Command Block Hall here.");
+      E.pending = { size: name, origin: origin, until: env.now() + CONFIRM_MS };
+    }
+
+    function cmdYes() {
+      if (!E.pending || env.now() > E.pending.until) { E.pending = null; say("Nothing to confirm. Type /villagetown start first."); return; }
+      var pe = E.pending; E.pending = null;
+      resetRuntime();
+      E.plan = makePlan(pe.size, pe.origin, {}, false);
+      if (E.hallAt && Math.hypot(E.hallAt.x - pe.origin.x, E.hallAt.z - pe.origin.z) <= 2) E.plan.hallDone = true;
+      E.status = "running";
+      E.lastScan = -1e9;
+      persist();
+      say("Villagetown started. Walk around: plots within " + E.radius + " blocks are built, " + E.speed + " commands per tick.");
+      say("Command blocks and /fill only work in loaded chunks, so stay within about 4 chunks of what is being built.");
+      hud();
+    }
+
+    function cmdStatus() {
+      if (!E.plan) { say("No village yet. Type /villagetown start."); return; }
+      var L = E.plan.layout, q = E.queue.length + (E.cur && E.cur.kind === "unit" ? 1 : 0);
+      say("Villagetown " + E.plan.size + ": " + E.status + ", " + builtCount("p") + "/" + L.plots.length + " plots, walls " + builtCount("w") + "/" + L.walls.length + ", queued " + q + ", speed " + E.speed + ".");
+      say("Centre x " + E.plan.origin.x + ", y " + E.plan.origin.y + ", z " + E.plan.origin.z + ". Hall: " + (E.plan.hallDone ? "built" : "not built") + ". Skipped too-long commands: " + E.skipped + ".");
+      var key = E.key || saveKey(safeIdent(), E.plan.origin);
+      say("Saved under " + (key.indexOf(STORE_PREFIX + "w.") === 0 ? "world id (UNVERIFIED): " : "origin coordinates: ") + key.slice(STORE_PREFIX.length) + (key.indexOf(STORE_PREFIX + "o.") === 0 ? ". New world? run /villagetown reset." : "."));
+    }
+
+    function cmdHall() {
+      if (E.hallJob) { say("The hall is already being built."); return; }
+      var p = env.pos();
+      if (!p) { say("I cannot read your position. Are you in a world?"); return; }
+      var origin = E.plan ? E.plan.origin : { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+      if (Math.hypot(p.x - origin.x, p.z - origin.z) > 40) { say("Stand within 40 blocks of the village centre (x " + origin.x + ", z " + origin.z + ") first: command blocks only run in loaded chunks."); return; }
+      var L = E.plan ? E.plan.layout : makeLayout(origin, "small"), h = hallCommands(L);
+      E.hallJob = { cmds: h.cmds, started: false };
+      E.hallAt = { x: origin.x, y: origin.y, z: origin.z };
+      if (E.paused) say("Paused: type /villagetown resume to let the hall build.");
+      say("Building the Command Block Hall at x " + origin.x + ", z " + origin.z + ": " + h.cmds.length + " commands, " + h.blocksUsed + " command blocks.");
+      say("Command blocks only run in loaded chunks, so they handle the nearby terraforming; the lazy builder does the rest.");
+      if (h.skipped) say(h.skipped + " hall commands were too long for a command block and were skipped (the builder does them instead).");
+      hud();
+    }
+
+    function handle(args) {
+      var sub = String(args[0] || "").toLowerCase();
+      switch (sub) {
+        case "": case "help": help(); break;
+        case "start": cmdStart(args.slice(1)); break;
+        case "yes": cmdYes(); break;
+        case "pause":
+          if (E.status === "running" || E.hallJob) { E.paused = true; say("Villagetown paused. /villagetown resume continues."); hud(); }
+          else say("Nothing is running.");
+          break;
+        case "resume":
+          E.paused = false;
+          if (!E.plan) { say("No village to resume. Type /villagetown start."); break; }
+          if (E.status === "stopped") E.status = "running";
+          if (E.status === "running" || E.hallJob) { E.lastScan = -1e9; say("Villagetown resumed."); hud(); }
+          else say("Villagetown is " + E.status + ".");
+          break;
+        case "stop":
+          resetRuntime(); E.hallJob = null; E.paused = false;
+          if (E.plan && E.status !== "done") E.status = "stopped";
+          say("Villagetown stopped. Progress is saved; /villagetown resume continues."); hud();
+          break;
+        case "status": cmdStatus(); break;
+        case "speed": {
+          var n = parseInt(args[1], 10);
+          if (!(n >= 1 && n <= MAX_SPEED)) { say("Speed is commands per tick, 1 to " + MAX_SPEED + " (now " + E.speed + "). A laggy computer wants 1 or 2."); break; }
+          E.speed = n; persist(); say("Speed set to " + n + " command" + (n === 1 ? "" : "s") + " per tick.");
+          break;
+        }
+        case "hall": cmdHall(); break;
+        case "reset":
+          try {
+            var key = E.plan ? (E.key || saveKey(safeIdent(), E.plan.origin)) : null;
+            if (key) { env.store.remove(key); var idx = storeIndex(env.store).filter(function (k) { return k !== key; }); env.store.set(STORE_PREFIX + "index", JSON.stringify(idx)); }
+          } catch (e) { /* storage blocked */ }
+          E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; E.paused = false; E.key = null; resetRuntime();
+          say("Villagetown forgotten (the blocks already built stay in the world)."); hud();
+          break;
+        default: say("Unknown option. Type /villagetown for help.");
+      }
+    }
+
+    function tick() {
+      if (!E.loaded) {
+        var p0 = env.pos();
+        if (!p0) return;
+        E.loaded = true;
+        tryResume(p0);
+        hud();
+      }
+      var now = env.now();
+      if (E.pending && now > E.pending.until) { E.pending = null; say("Villagetown start timed out. Type /villagetown start again."); }
+      var active = (E.status === "running" || E.hallJob) && !E.paused;
+      if (!active) return;
+      if (E.status === "running" && E.plan && now - E.lastScan >= 1000) {
+        E.lastScan = now;
+        var p = env.pos();
+        if (p) scan(p);
+        hud();
+      }
+      process();
+    }
+
+    function leaveWorld() {
+      E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; E.paused = false; E.loaded = false; E.key = null; E.hallAt = null;
+      resetRuntime(); hud();
+    }
+
+    return { handle: handle, tick: tick, leaveWorld: leaveWorld, state: E, hudText: hudText };
+  }
+
+  var api = {
+    SIZES: SIZES, LANDMARKS: LANDMARKS, BUILD_RADIUS: BUILD_RADIUS, COMMANDS_PER_TICK: COMMANDS_PER_TICK, HALL_REACH: HALL_REACH,
+    makeLayout: makeLayout, unitCommands: unitCommands, hallCommands: hallCommands, hallCells: hallCells, wellCmds: wellCmds,
+    render: render, renderFit: renderFit, renderAll: renderAll, fillVolume: fillVolume, trimToHall: trimToHall,
+    sanitizeSave: sanitizeSave, saveKey: saveKey, createEngine: createEngine, STORE_PREFIX: STORE_PREFIX
+  };
+  if (typeof module === "object" && module && module.exports) module.exports = api;
+
+  // =====================================================================================
+  // Everything below needs the real EaglerForge Injector ModAPI.
+  // =====================================================================================
+  if (typeof ModAPI === "undefined" || ModAPI.flavour !== "injector" || !ModAPI.util) {
+    var why = typeof ModAPI === "undefined"
+      ? "this game has no ModAPI"
+      : "ModAPI found, flavour: " + String(ModAPI.flavour) + ", util: " + typeof ModAPI.util;
+    if (typeof console !== "undefined") console.log("[Villagetown] needs an EaglerForgeInjector client; not started (" + why + ").");
+    banner("Villagetown cannot run here: " + why, false);
+    return;
+  }
+
+  try {
+    try {
+      ModAPI.meta.title("Villagetown");
+      ModAPI.meta.description("Builds the walled village of Diary of an 8-Bit Warrior as you walk, plus a command block hall. /villagetown");
+      ModAPI.meta.credits("Eamonn");
+    } catch (e) { /* metadata is optional */ }
+    ModAPI.require("player");
+    ModAPI.require("world");
+
+    // Player position: ModAPI.player.posX / posY / posZ (VERIFIED: used in the Injector VClip tutorial).
+    // The "corrective" proxy is only a fallback for TeaVM's renamed fields (documented in the quirks page).
+    function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+    function pos() {
+      try {
+        var pl = ModAPI.player;
+        if (!pl) return null;
+        var x = num(pl.posX), y = num(pl.posY), z = num(pl.posZ);
+        if (x === null || y === null || z === null) {
+          var cp = typeof pl.getCorrective === "function" ? pl.getCorrective() : null;
+          if (!cp) return null;
+          x = num(cp.posX); y = num(cp.posY); z = num(cp.posZ);
+          if (x === null || y === null || z === null) return null;
+        }
+        return { x: x, y: y, z: z };
+      } catch (e) { return null; }
+    }
+    // "In a world" = the Injector has a client world and player (javaClient.$theWorld / $thePlayer: VERIFIED in postinit.js).
+    function inWorld() {
+      try {
+        if (!ModAPI.player || !ModAPI.world) return false;
+        var jc = ModAPI.javaClient;
+        return jc ? !!(jc.$theWorld && jc.$thePlayer) : true;
+      } catch (e) { return false; }
+    }
+    function say(text) { try { ModAPI.displayToChat(text); } catch (e) { /* not in a world */ } }
+    function sendCmd(text) { ModAPI.player.sendChatMessage(ModAPI.util.str(text)); }
+
+    // World identifier. UNVERIFIED: no documented API for the save name. The client-side world is normally called
+    // "MpServer" (useless, so it is ignored). We try the world name, then the world spawn point; if neither works
+    // the save is keyed by the village origin coordinates and the player is told to /villagetown reset in new worlds.
+    function jstr(x) { try { if (x == null) return ""; if (typeof x === "string") return x; return String(ModAPI.util.unstr(x.getRef ? x.getRef() : x)); } catch (e) { return ""; } }
+    function ident() {
+      try {
+        var nm = jstr(ModAPI.world.getWorldInfo().getWorldName());
+        if (nm && nm !== "MpServer" && nm !== "null") return { id: "n_" + nm.replace(/[^A-Za-z0-9_\-]/g, "_").slice(0, 40), kind: "name" };
+      } catch (e) { /* UNVERIFIED path not available */ }
+      try {
+        var wi = ModAPI.world.getWorldInfo(), sx = wi.getSpawnX(), sz = wi.getSpawnZ();
+        if (typeof sx === "number" && typeof sz === "number") return { id: "s_" + sx + "_" + sz, kind: "spawn" };
+      } catch (e) { /* UNVERIFIED path not available */ }
+      return { id: "", kind: "none" };
+    }
+
+    var store = {
+      get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set: function (k, v) { localStorage.setItem(k, v); },
+      remove: function (k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+    };
+
+    // Small status line (textContent only).
+    var hudEl = null;
+    function hud(text) {
+      try {
+        if (typeof document === "undefined" || !document.body) return;
+        if (!text) { if (hudEl && hudEl.parentNode) hudEl.parentNode.removeChild(hudEl); hudEl = null; return; }
+        if (!hudEl) {
+          hudEl = document.createElement("div");
+          hudEl.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:2147483646;padding:3px 8px;font:12px monospace;" +
+            "color:#fff;background:rgba(0,0,0,.55);pointer-events:none";
+          document.body.appendChild(hudEl);
+        }
+        hudEl.textContent = text;
+      } catch (e) { /* ignore */ }
+    }
+
+    var engine = createEngine({
+      now: function () { return Date.now(); }, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud
+    });
+
+    ModAPI.addEventListener("sendchatmessage", function (ev) {
+      try {
+        var m = ev && ev.message;
+        if (typeof m !== "string" || m.charAt(0) !== "/") return;
+        var parts = m.slice(1).trim().split(/\s+/);
+        if (parts[0].toLowerCase() !== "villagetown") return;
+        ev.preventDefault = true;
+        engine.handle(parts.slice(1));
+      } catch (e) { say("Villagetown error: " + e); }
+    });
+
+    var wasIn = false;
+    ModAPI.addEventListener("update", function () {
+      try {
+        var now = inWorld();
+        if (!now) { if (wasIn) { wasIn = false; engine.leaveWorld(); } return; }
+        wasIn = true;
+        engine.tick();
+      } catch (e) { /* never break the game loop */ }
+    });
+    banner("Villagetown builder loaded. Type /villagetown", true);
+  } catch (err) {
+    if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
+    banner("Villagetown failed to start: " + err, false);
+  }
+})();
