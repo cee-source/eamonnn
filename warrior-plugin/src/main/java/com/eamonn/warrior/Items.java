@@ -5,6 +5,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
@@ -34,9 +39,23 @@ public class Items {
             "Light on your feet.", "feather_falling:4", "protection:2");
         add("healing_berry", Material.SWEET_BERRIES, "&dHealing Berry",
             "Eat it to heal fully.");
+        add("redsteel_sword", Material.IRON_SWORD, "&cRedsteel Sword",
+            "Forged from redsteel. 15 damage.", m -> {
+                m.addAttributeModifier(Attribute.GENERIC_ATTACK_DAMAGE, new AttributeModifier(
+                    UUID.nameUUIDFromBytes("warrior:redsteel_sword:damage".getBytes()),
+                    "generic.attack_damage", 14.0, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlot.HAND));
+                m.addAttributeModifier(Attribute.GENERIC_ATTACK_SPEED, new AttributeModifier(
+                    UUID.nameUUIDFromBytes("warrior:redsteel_sword:speed".getBytes()),
+                    "generic.attack_speed", -2.4, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlot.HAND));
+                m.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+            });
     }
 
     private void add(String id, Material mat, String name, String lore, String... enchants) {
+        add(id, mat, name, lore, null, enchants);
+    }
+
+    private void add(String id, Material mat, String name, String lore, Consumer<ItemMeta> extra, String... enchants) {
         ItemStack it = new ItemStack(mat);
         ItemMeta m = it.getItemMeta();
         m.setDisplayName(color(name));
@@ -50,6 +69,7 @@ public class Items {
             Enchantment en = Enchantment.getByKey(NamespacedKey.minecraft(p[0]));
             if (en != null) m.addEnchant(en, Integer.parseInt(p[1]), true);
         }
+        if (extra != null) extra.accept(m);
         m.getPersistentDataContainer().set(key, PersistentDataType.STRING, id);
         it.setItemMeta(m);
         defs.put(id, it);
