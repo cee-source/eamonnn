@@ -64,7 +64,9 @@
     sword: { label: "Warrior's Edge", item: "iron_sword", ench: [[16, 3]] },
     shield: { label: "Village Shield", item: "shield", item18: "iron_helmet", label18: "Village Helmet", ench: [] },
     axe: { label: "Zombie Bane", item: "stone_axe", ench: [[17, 4]] },
-    boots: { label: "Quick Boots", item: "leather_boots", ench: [[2, 4], [0, 2]] }
+    boots: { label: "Quick Boots", item: "leather_boots", ench: [[2, 4], [0, 2]] },
+    // Iron sword (7 damage with the player's base 1) + Sharpness 15 (+8) = 15 damage per hit.
+    redsteel: { label: "Redsteel Sword", item: "iron_sword", ench: [[16, 15]] }
   };
 
   // Potion effect ids (same in 1.8 and 1.12).
@@ -259,11 +261,18 @@
 
   // ----- kills (no kill event exists: we watch for hostile mobs reaching 0 health) -----
   var deadSeen = {}, primed = false, tickCount = 0;
+  var scanOn = true;      // /warrior scan off  turns kill counting off (lag test)
+  var SCAN_EVERY = 10;    // ticks between scans (10 = twice a second)
+  var SCAN_RANGE = 10;    // only look at things this close to the player
+  var SCAN_MAX = 500;     // never walk more than this many entities in one scan
   function scan() {
     var list = ModAPI.world.loadedEntityList;
-    var n = list.size(), alive = {};
-    for (var i = 0; i < n; i++) {
-      var e = list.get(i), k = kindOf(e);
+    var size = list.size(), alive = {};
+    // New entities are added at the END of the list, so look at the newest ones first.
+    for (var i = size - 1; i >= Math.max(0, size - SCAN_MAX); i--) {
+      var e = list.get(i);
+      if (!nearPlayer(e, SCAN_RANGE)) continue;
+      var k = kindOf(e);
       if (!k) continue;
       var id = e.getEntityId();
       alive[id] = true;
@@ -406,9 +415,19 @@
       say(S + "aPotion effect sent (level " + r.level + ", " + r.secs + "s). Needs cheats ON.");
     },
     enchant: doEnchant,
-    warrior: function () {
+    redsteel: function () { giveReward("redsteel"); },
+    warrior: function (args) {
+      if (args && String(args[0]).toLowerCase() === "scan") {
+        var want = String(args[1] || "").toLowerCase();
+        if (want === "on") scanOn = true;
+        else if (want === "off") scanOn = false;
+        else scanOn = !scanOn;
+        say(S + "6Kill counting is now " + (scanOn ? "ON" : "OFF") + ".");
+        return;
+      }
       say(S + "6Warrior Diary: " + S + "7K stats, J abilities. /stats /abilities /quest /ability <name>");
-      say(S + "7/potion <effect> <level> <minutes>, /enchant <name> <level>");
+      say(S + "7/potion <effect> <level> <minutes>, /enchant <name> <level>, /redsteel");
+      say(S + "7Lag? Try /warrior scan off");
     }
   };
 
@@ -557,10 +576,10 @@
         say(S + "7Press K for stats, J for abilities, or type /warrior.");
       }
       tickCount++;
-      if (tickCount % 4 === 0) scan();
+      if (scanOn && tickCount % SCAN_EVERY === 0) scan();
     } catch (e) { /* never break the game loop */ }
   });
-  banner("Warrior Diary loaded. Start a world, then press K or J.", true);
+  banner("Warrior Diary v3 loaded. Start a world, then press K or J.", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Warrior Diary] failed to start", err);
     banner("Warrior Diary failed to start: " + err, false);
