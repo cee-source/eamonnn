@@ -21,6 +21,24 @@
   var S = "§"; // chat colour prefix
   var STORE_KEY = "warriorDiary.v1";
 
+  // On-screen status box so a failed start is visible without opening the console.
+  function banner(text, good, tries) {
+    try {
+      if (typeof document === "undefined") return;
+      if (!document.body) {
+        if ((tries || 0) < 20) setTimeout(function () { banner(text, good, (tries || 0) + 1); }, 500);
+        return;
+      }
+      var d = document.createElement("div");
+      d.textContent = text;
+      d.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+        "padding:8px 14px;font:14px monospace;color:#fff;border:2px solid #000;max-width:90vw;" +
+        "pointer-events:none;background:" + (good ? "#2e7d32" : "#b71c1c");
+      document.body.appendChild(d);
+      setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 12000);
+    } catch (e) { /* ignore */ }
+  }
+
   // ---------- pure game data + logic (unit-testable, no ModAPI) ----------
   var QUESTS = [
     { name: "Defend the Village", kind: "zombie", amount: 5, xp: 60, reward: "sword",
@@ -183,9 +201,15 @@
 
   // ---------- everything below needs the real EaglerForge Injector ModAPI ----------
   if (typeof ModAPI === "undefined" || ModAPI.flavour !== "injector" || !ModAPI.reflect || !ModAPI.util) {
-    if (typeof console !== "undefined") console.log("[Warrior Diary] needs an EaglerForgeInjector client; not started.");
+    var why = typeof ModAPI === "undefined"
+      ? "this game has no ModAPI"
+      : "ModAPI found, flavour: " + String(ModAPI.flavour) + ", reflect: " + typeof ModAPI.reflect + ", util: " + typeof ModAPI.util;
+    if (typeof console !== "undefined") console.log("[Warrior Diary] needs an EaglerForgeInjector client; not started (" + why + ").");
+    banner("Warrior Diary loaded but cannot run here: " + why, false);
     return;
   }
+
+  try {
 
   try {
     ModAPI.meta.title("Warrior Diary");
@@ -536,4 +560,9 @@
       if (tickCount % 4 === 0) scan();
     } catch (e) { /* never break the game loop */ }
   });
+  banner("Warrior Diary loaded. Start a world, then press K or J.", true);
+  } catch (err) {
+    if (typeof console !== "undefined") console.log("[Warrior Diary] failed to start", err);
+    banner("Warrior Diary failed to start: " + err, false);
+  }
 })();
