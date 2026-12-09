@@ -466,9 +466,11 @@
       var n = 0; for (var k in E.plan.built) if (k.charAt(0) === prefix) n++;
       return n;
     }
+    function hallProg() { return E.cur && E.cur.kind === "hall" ? " " + E.cur.i + "/" + E.cur.cmds.length : ""; }
     function hudText() {
-      if (!E.plan) return E.hallJob ? "Villagetown: building the hall..." : null;
+      if (!E.plan) return E.hallJob ? "Villagetown: building the hall..." + hallProg() : null;
       var L = E.plan.layout, t = "Villagetown: " + builtCount("p") + "/" + L.plots.length + " plots built, walls " + builtCount("w") + "/" + L.walls.length;
+      if (E.hallJob) t += " | building the hall" + hallProg();
       if (E.paused) t += " [paused]"; else if (E.status === "stopped") t += " [stopped]"; else if (E.status === "done") t += " [done]";
       return t;
     }
@@ -591,6 +593,7 @@
           return;
         }
         budget--;
+        if (E.cur && E.cur.kind === "hall" && E.cur.i % 10 === 0) hud();
         if (E.cur.i >= E.cur.cmds.length) { var fj2 = E.cur; E.cur = null; finish(fj2); }
       }
     }
@@ -852,7 +855,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder loaded. Type /villagetown", true);
+    banner("Villagetown builder v4 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
