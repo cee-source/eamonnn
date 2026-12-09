@@ -1,0 +1,7 @@
+# binaries and the downloaded Cubiomes sources are never committed
+find
+sanity
+*.o
+*.a
+*.exe
+cubiomes/

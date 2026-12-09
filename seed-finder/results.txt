@@ -1,0 +1,13 @@
+=== RUN A: the spec (core 300x300 = 100% plains, wide 700x700 >= 60% plains, no water) ===
+Minecraft 1.8 (Cubiomes MC_1_8), UNVERIFIED against Eaglercraft
+search time 1200 s, 4 threads, 17663075 seeds scanned, 176664 passed 96x96 plains, 0 passed 300x300 core, 0 qualified at >=60% wide plains (LOOSENED: fewer than 10 seeds reached 70%)
+rank seed spawn_x spawn_z plains_pct village_x village_z village_dist
+RESULT: ZERO seeds qualified. Nothing to build on from this run.
+
+=== RUN B: FALLBACK, NOT the spec: core 300x300 >= 95% plains (the 'passed 96x96' counter is not used in this mode), wide >= 60%, no water ===
+Minecraft 1.8 (Cubiomes MC_1_8), UNVERIFIED against Eaglercraft
+search time 600 s, 4 threads, 8031884 seeds scanned, 8031884 passed 96x96 plains, 35 passed 300x300 core, 3 qualified at >=60% wide plains (LOOSENED: fewer than 10 seeds reached 70%)
+rank seed spawn_x spawn_z plains_pct village_x village_z village_dist
+1 -746734549962951972 212 256 60.7 48 336 182
+2 1250863901513790135 192 256 62.7 none none none
+3 -8826032999207518890 -16 228 61.0 none none none
