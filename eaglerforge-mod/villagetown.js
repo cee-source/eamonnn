@@ -127,7 +127,7 @@
     "1,1": { key: "bakery", name: "Bakery", w: 9, d: 9, h: 4, wall: ["sandstone", 0], roof: ["planks", 2], npc: "Stump", prof: 4 },
     "-2,-1": { key: "runt", name: "Runt's House", w: 7, d: 7, h: 4, wall: ["planks", 0], roof: ["planks", 1], npc: "Runt", prof: 0 },
     "2,-1": { key: "steve", name: "Steve's House", w: 9, d: 9, h: 5, wall: ["log", 0], roof: ["planks", 1], npc: "Steve", prof: 0 },
-    "-2,1": { key: "mike", name: "Mike's House", w: 7, d: 7, h: 4, wall: ["cobblestone", 1], roof: ["planks", 1], npc: "Mike", prof: 0 }
+    "-2,1": { key: "mike", name: "Mike's House", w: 7, d: 7, h: 4, wall: ["mossy_cobblestone", 0], roof: ["planks", 1], npc: "Mike", prof: 0 }
   };
 
   function hash(c, r) {
@@ -225,7 +225,9 @@
    */
   function boxCmds(gy, fx, fz, w, d, h, wall, roof) {
     var x2 = fx + w - 1, z2 = fz + d - 1, c = [], i, dx = fx + Math.floor(w / 2), mz = fz + Math.floor(d / 2);
-    c.push(F(fx, gy + 1, fz, x2, gy + h, z2, wall[0], wall[1], "hollow"));
+    // hollow = solid shell on all six faces with air inside, so start AT ground level gy: the bottom face is the
+    // floor row, and the door, torches and crafting table at gy+1 stand inside the shell, not in it.
+    c.push(F(fx, gy, fz, x2, gy + h, z2, wall[0], wall[1], "hollow"));
     c.push(F(fx + 1, gy, fz + 1, x2 - 1, gy, z2 - 1, "planks", 0));
     var layers = Math.min(3, Math.floor((Math.min(w, d) + 1) / 2));
     for (i = 0; i < layers; i++) c.push(F(fx - 1 + i, gy + h + 1 + i, fz - 1 + i, x2 + 1 - i, gy + h + 1 + i, z2 + 1 - i, roof[0], roof[1]));
