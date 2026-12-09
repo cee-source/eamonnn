@@ -491,7 +491,11 @@
     function makePlan(sizeName, origin, built, hallDone) {
       return { layout: makeLayout(origin, sizeName), origin: origin, size: sizeName, built: built || {}, hallDone: !!hallDone };
     }
-    function resetRuntime() { E.queue = []; E.queued = {}; E.cur = null; E.fails = {}; }
+    function resetRuntime() {
+      E.queue = []; E.queued = {}; E.fails = {};
+      // A hall that is still being sent must survive /villagetown yes: its redstone blocks are the LAST commands.
+      if (!(E.cur && E.cur.kind === "hall" && E.hallJob)) E.cur = null;
+    }
 
     function tryResume(p) {
       var ident = null, data = null;
@@ -538,7 +542,9 @@
     }
 
     function nextJob(p) {
-      if (E.hallJob && !E.hallJob.started) { E.hallJob.started = true; return { kind: "hall", cmds: E.hallJob.cmds, i: 0 }; }
+      // nextJob only runs when nothing is current, so a hall job that still exists was dropped: start it again
+      // (every hall command can safely be repeated).
+      if (E.hallJob) { E.hallJob.started = true; return { kind: "hall", cmds: E.hallJob.cmds, i: 0 }; }
       if (E.status !== "running" || !E.plan || !p) return null;
       while (E.queue.length) {
         var bi = 0, bd = 1e9, i;
@@ -602,7 +608,13 @@
       if (!SIZES[name]) { say("Size must be small, medium or full."); return; }
       var p = env.pos();
       if (!p) { say("I cannot read your position. Are you in a world?"); return; }
-      var origin = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }, L = makeLayout(origin, name);
+      var origin = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+      // A hall was already placed nearby: make it the village centre so the centre plot never wipes it.
+      if (E.hallAt && Math.hypot(p.x - E.hallAt.x, p.z - E.hallAt.z) <= 40) {
+        origin = { x: E.hallAt.x, y: E.hallAt.y, z: E.hallAt.z };
+        say("Using the Command Block Hall at x " + origin.x + ", z " + origin.z + " as the village centre.");
+      }
+      var L = makeLayout(origin, name);
       var w = L.bounds.x1 - L.bounds.x0 + 1, d = L.bounds.z1 - L.bounds.z0 + 1;
       say("Villagetown " + name + ": " + L.plots.length + " plots = " + (L.counts.house + L.counts.shop) + " houses and shops, 7 named buildings, " + (L.counts.street + L.counts.square) + " street plots, a 5-block wall with 4 gates.");
       say("It covers about " + w + " x " + d + " blocks around you (x " + L.bounds.x0 + " to " + L.bounds.x1 + ", z " + L.bounds.z0 + " to " + L.bounds.z1 + "), levelled to height y=" + L.gy + ".");
@@ -668,7 +680,7 @@
           else say("Villagetown is " + E.status + ".");
           break;
         case "stop":
-          resetRuntime(); E.hallJob = null; E.paused = false;
+          E.hallJob = null; resetRuntime(); E.paused = false;
           if (E.plan && E.status !== "done") E.status = "stopped";
           say("Villagetown stopped. Progress is saved; /villagetown resume continues."); hud();
           break;
