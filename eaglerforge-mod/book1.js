@@ -151,14 +151,16 @@
   }
 
   // ---------- named cast ----------
-  var CAST = ["Stump", "Max", "Razberry", "Steve", "Mike", "Leaf", "Urf", "The Mayor"];
+  // One-word names only: 1.8 splits a command on spaces and has no quoting, so name=The Mayor can never match.
+  var CAST = ["Stump", "Max", "Razberry", "Steve", "Mike", "Leaf", "Urf", "TheMayor"];
   var RING = [[3, 0], [3, 3], [0, 3], [-3, 3], [-3, 0], [-3, -3], [0, -3], [3, -3]];
   function off(n) { return n === 0 ? "~" : "~" + n; }
   function summonCmd(name, i) {
     var p = RING[i % RING.length];
     return "/summon Villager " + off(p[0]) + " ~ " + off(p[1]) + " {CustomName:\"" + name + "\",CustomNameVisible:1b,NoAI:1b}";
   }
-  function killCmd(name) { return "/kill @e[type=Villager,name=" + name + "]"; }
+  // r=16 keeps /cast clear from removing the same-named villagers that /villagetown builds far away.
+  function killCmd(name) { return "/kill @e[type=Villager,name=" + name + ",r=16]"; }
   var KILL_NEAR = "/kill @e[type=Villager,r=12]"; // fallback: every villager within 12 blocks (also non-cast ones)
   function castSummonCmds() { return CAST.map(summonCmd); }
   function castKillCmds() { return CAST.map(killCmd); }
@@ -655,7 +657,7 @@
   function doCast(args) {
     var sub = String((args && args[0]) || "").toLowerCase();
     if (sub === "clear") {
-      say(S + "7Removing the named villagers (cheats must be ON). Names with a space may not match: see /cast clearall.");
+      say(S + "7Removing the named villagers (cheats must be ON). Only villagers within 16 blocks are removed; /cast clearall removes every villager within 12 blocks.");
       enqueue(castKillCmds());
       return;
     }
