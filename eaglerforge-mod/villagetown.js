@@ -39,6 +39,8 @@
   var CONFIRM_MS = 30000;
   var RESUME_FRESH_MS = 30 * 60 * 1000;   // a village saved less than this long ago continues by itself after a reload
   var TOUR_WAIT_MS = 9000;       // after a teleport: time for the game to load or generate the chunks around you
+  var TOUR_SETTLE_MS = 6000;     // after you start to fall (the land under you loaded) wait this long for the chunks around you
+  var TOUR_WAIT_MAX_MS = 90000;  // never wait longer than this for the land to load at one stop
   var TOUR_STOP_MAX_MS = 150000; // never stay longer than this at one stop
   var SAFE_RADIUS = 22;         // used when the render distance cannot be read: fine for a render distance of 2 chunks or more
   var HALL_KEY = STORE_PREFIX + "hall";   // progress of an unfinished hall, so a page reload does not lose it
@@ -554,7 +556,7 @@
       if (!E.plan) return E.hallJob ? "Villagetown: building the hall..." + hallProg() : null;
       var L = E.plan.layout, t = "Villagetown: " + builtCount("p") + "/" + L.plots.length + " plots built, walls " + builtCount("w") + "/" + L.walls.length;
       if (E.hallJob) t += " | building the hall" + hallProg();
-      if (E.tour) t += " | tour stop " + Math.min(E.tour.i + 1, E.tour.stops.length) + "/" + E.tour.stops.length;
+      if (E.tour) t += " | tour " + (E.tour.passes > 1 ? "pass " + E.tour.pass + "/" + E.tour.passes + " " : "") + "stop " + Math.min(E.tour.i + 1, E.tour.stops.length) + "/" + E.tour.stops.length;
       if (E.paused) t += " [paused]"; else if (E.status === "stopped") t += " [stopped]"; else if (E.status === "done") t += " [done]";
       return t;
     }
@@ -664,7 +666,7 @@
 
     function checkDone() {
       if (E.plan && E.status === "running" && Object.keys(E.plan.built).length >= E.plan.layout.units.length) {
-        if (E.tour) { endTour(true); }
+        if (E.tour) return;                       // the tour decides when it is over (it may still have a checking pass to do)
         E.status = "done";
         say("Villagetown is finished: all " + E.plan.layout.plots.length + " plots and the wall are built.");
         hud();
@@ -778,7 +780,8 @@
       try { env.send("/effect @p 11 0"); } catch (e) { /* ignore */ }
       if (E.plan && ok) { try { env.send("/tp @p " + E.plan.origin.x + " " + (E.plan.origin.y + 1) + " " + E.plan.origin.z); } catch (e) { /* ignore */ } }
       if (why) say("Villagetown tour " + (ok ? "finished" : "stopped") + ": " + why);
-      else say("Villagetown tour " + (ok ? "finished: " + builtCount("p") + "/" + (E.plan ? E.plan.layout.plots.length : 0) + " plots built. Anything missing: /villagetown tour again." : "stopped."));
+      else say("Villagetown tour " + (ok ? "finished: " + builtCount("p") + "/" + (E.plan ? E.plan.layout.plots.length : 0) + " plots and " + builtCount("w") + "/" + (E.plan ? E.plan.layout.walls.length : 0) + " wall pieces built. Anything missing: /villagetown tour redo." : "stopped."));
+      if (ok) checkDone();
       hud();
     }
     function tourStep() {
@@ -786,17 +789,34 @@
       if (!T || E.paused || E.hallJob || !E.plan) return;
       var now = env.now();
       if (T.phase === "tp") {
-        if (T.i >= T.stops.length) { endTour(true); return; }
+        if (T.i >= T.stops.length) {
+          if (T.pass < T.passes) {
+            // a second pass: forget what was built and check everything again (a command the game refused while it was
+            // still loading the land leaves no trace, so only building it again proves it is there)
+            T.pass++; E.plan.built = {}; resetRuntime();
+            T.stops = tourStops(); T.i = 0;
+            say("Villagetown tour: pass " + T.pass + " of " + T.passes + ", checking everything again.");
+            persist(); hud();
+            if (!T.stops.length) { endTour(true); return; }
+          } else { endTour(true); return; }
+        }
         var st = T.stops[T.i];
         try {
           env.send("/effect @p 11 600 4");                                      // Resistance V: no fall, suffocation or any other damage
           env.send("/tp @p " + st.x + " " + (E.plan.layout.gy + 12) + " " + st.z);
         } catch (e) { endTour(false, "a command could not be sent (" + (e && e.message || e) + ")"); return; }
-        T.phase = "wait"; T.until = now + T.waitMs; T.stopAt = now; E.lastScan = -1e9;
+        T.phase = "wait"; T.until = now + T.waitMs; T.stopAt = now; T.y0 = E.plan.layout.gy + 12; T.fell = 0; E.lastScan = -1e9;
         resetRuntime(); if (!(E.cur && E.cur.kind === "hall")) E.cur = null;   // units not finished here start again at their own stop
         hud();
       } else if (T.phase === "wait") {
-        if (now >= T.until) { T.phase = "build"; E.lastScan = -1e9; }
+        // The game does not move you until the chunk you were sent to is loaded: when you start to FALL, the land is there.
+        var pw = env.pos();
+        if (pw && !T.fell && pw.y < T.y0 - 0.6) T.fell = now;
+        var landed = !!T.fell && now - T.fell >= TOUR_SETTLE_MS;
+        if ((now >= T.until && (landed || !pw)) || now - T.stopAt >= TOUR_WAIT_MAX_MS) {
+          if (pw && !landed) note("the game was very slow to load one spot; building there anyway (the second pass checks it)");
+          T.phase = "build"; E.lastScan = -1e9;
+        }
       } else if (T.phase === "build") {
         var p = env.pos(), idle = !E.cur && E.queue.length === 0;
         if ((idle && p && unbuiltNear(p) === 0) || now - T.stopAt > TOUR_STOP_MAX_MS) { T.i++; T.phase = "tp"; hud(); }
@@ -804,18 +824,24 @@
     }
     function cmdTour(args) {
       if (E.tour) { say("A tour is already running. /villagetown stop ends it."); return; }
-      var waitMs = TOUR_WAIT_MS;
-      if (String(args[0] || "").toLowerCase() === "wait") {
-        var ws = parseInt(args[1], 10);
-        if (!(ws >= 3 && ws <= 60)) { say("Usage: /villagetown tour wait <3-60 seconds>: how long to wait after each teleport for the game to load the land (now " + Math.round(TOUR_WAIT_MS / 1000) + ")."); return; }
-        waitMs = ws * 1000;
+      var waitMs = TOUR_WAIT_MS, passes = 2, redoAll = false, ai;
+      for (ai = 0; ai < args.length; ai++) {
+        var a = String(args[ai]).toLowerCase();
+        if (a === "wait") {
+          var ws = parseInt(args[ai + 1], 10);
+          if (!(ws >= 3 && ws <= 60)) { say("Usage: /villagetown tour wait <3-60 seconds>: the least time to wait after each teleport (now " + Math.round(TOUR_WAIT_MS / 1000) + "). It also waits until the land under you has loaded."); return; }
+          waitMs = ws * 1000; ai++;
+        } else if (/^[1-3]$/.test(a)) passes = parseInt(a, 10);
+        else if (a === "redo") redoAll = true;
+        else { say("Usage: /villagetown tour [1|2|3 passes] [wait <seconds>] [redo]"); return; }
       }
       if (!E.plan) { cmdStart([DEFAULT_SIZE]); if (E.pending) cmdYes(); if (!E.plan) return; }
+      if (redoAll && E.plan) E.plan.built = {};
       var stops = tourStops();
       if (!stops.length) { say("Everything in the plan is already built. /villagetown redo rebuilds the plots near you."); return; }
       E.paused = false; E.status = "running"; E.lastScan = -1e9;
-      E.tour = { stops: stops, i: 0, phase: "tp", until: 0, stopAt: 0, waitMs: waitMs };
-      say("Tour: " + stops.length + " stops, about a minute each. You get teleported from place to place while the village is built, and you take no damage (Resistance). Do not reload the page: if you must, type /villagetown tour again to continue. /villagetown stop ends it.");
+      E.tour = { stops: stops, i: 0, phase: "tp", until: 0, stopAt: 0, waitMs: waitMs, pass: 1, passes: passes, y0: 0, fell: 0 };
+      say("Tour: " + stops.length + " stops" + (passes > 1 ? ", " + passes + " passes (the last ones check that everything is really there)" : "") + ". You get teleported from place to place while the village is built, and you take no damage (Resistance). It waits at each stop until the land has loaded. Do not reload the page: if you must, type /villagetown tour again to continue. /villagetown stop ends it.");
       hud();
     }
 
@@ -1151,7 +1177,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v12 loaded. Type /villagetown", true);
+    banner("Villagetown builder v13 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
