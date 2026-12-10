@@ -30,6 +30,7 @@
 (function () {
   "use strict";
 
+  var VERSION = "v14";
   var STORE_PREFIX = "villagetown.v1.";
   var BUILD_RADIUS = 48;        // plots/wall pieces whose centre is nearer than this get queued
   var COMMANDS_PER_SECOND = 4;  // default speed: real-time rate, so a laggy game is never flooded
@@ -539,13 +540,15 @@
     var E = {
       plan: null,            // { layout, origin, size, built:{id:true}, hallDone }
       status: "idle",        // idle | running | paused | stopped | done
-      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0, rdUser: 0, tour: null, cache: {},
+      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0, rdUser: 0, tour: null, cache: {}, log: [], chat: [], refusedGuess: 0,
       queue: [], queued: {}, cur: null, hallJob: null, pending: null, hallAt: null,
       paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null
     };
 
     function safeIdent() { try { return env.ident(); } catch (e) { return null; } }
-    function say(t) { try { env.say(t); } catch (e) { /* not in a world */ } }
+    function say(t) { E.chat.push({ t: env.now(), s: String(t) }); if (E.chat.length > 40) E.chat.shift(); try { env.say(t); } catch (e) { /* not in a world */ } }
+    // every command that goes to the game is logged (last 80), so /villagetown report can show what really happened
+    function send(c) { env.send(c); E.log.push({ t: env.now(), c: c }); if (E.log.length > 80) E.log.shift(); }
     function builtCount(prefix) {
       if (!E.plan) return 0;
       var n = 0; for (var k in E.plan.built) if (k.charAt(0) === prefix) n++;
@@ -730,7 +733,7 @@
         E.cur.waitSince = 0;
         E.cur.i++;
         try {
-          env.send(cmd);
+          send(cmd);
         } catch (e) {
           var j = E.cur; E.cur = null;
           if (j.kind === "hall") { E.hallJob = null; clearHall(); say("Villagetown: the hall stopped (" + (e && e.message || e) + "). The village builder carries on without it."); }
@@ -777,8 +780,8 @@
     function endTour(ok, why) {
       var T = E.tour; if (!T) return;
       E.tour = null;
-      try { env.send("/effect @p 11 0"); } catch (e) { /* ignore */ }
-      if (E.plan && ok) { try { env.send("/tp @p " + E.plan.origin.x + " " + (E.plan.origin.y + 1) + " " + E.plan.origin.z); } catch (e) { /* ignore */ } }
+      try { send("/effect @p 11 0"); } catch (e) { /* ignore */ }
+      if (E.plan && ok) { try { send("/tp @p " + E.plan.origin.x + " " + (E.plan.origin.y + 1) + " " + E.plan.origin.z); } catch (e) { /* ignore */ } }
       if (why) say("Villagetown tour " + (ok ? "finished" : "stopped") + ": " + why);
       else say("Villagetown tour " + (ok ? "finished: " + builtCount("p") + "/" + (E.plan ? E.plan.layout.plots.length : 0) + " plots and " + builtCount("w") + "/" + (E.plan ? E.plan.layout.walls.length : 0) + " wall pieces built. Anything missing: /villagetown tour redo." : "stopped."));
       if (ok) checkDone();
@@ -802,8 +805,8 @@
         }
         var st = T.stops[T.i];
         try {
-          env.send("/effect @p 11 600 4");                                      // Resistance V: no fall, suffocation or any other damage
-          env.send("/tp @p " + st.x + " " + (E.plan.layout.gy + 12) + " " + st.z);
+          send("/effect @p 11 600 4");                                          // Resistance V: no fall, suffocation or any other damage
+          send("/tp @p " + st.x + " " + (E.plan.layout.gy + 12) + " " + st.z);
         } catch (e) { endTour(false, "a command could not be sent (" + (e && e.message || e) + ")"); return; }
         T.phase = "wait"; T.until = now + T.waitMs; T.stopAt = now; T.y0 = E.plan.layout.gy + 12; T.fell = 0; E.lastScan = -1e9;
         resetRuntime(); if (!(E.cur && E.cur.kind === "hall")) E.cur = null;   // units not finished here start again at their own stop
@@ -845,13 +848,40 @@
       hud();
     }
 
+    // ---------- /villagetown report: everything, as text the player can copy and paste ----------
+    function report() {
+      var now = env.now(), L = E.plan ? E.plan.layout : null, p = null, o = [];
+      try { p = env.pos(); } catch (e) { p = null; }
+      var ago = function (t) { return ((now - t) / 1000).toFixed(1) + "s ago"; };
+      o.push("VILLAGETOWN REPORT  builder " + (typeof VERSION === "string" ? VERSION : "?"));
+      o.push("status: " + E.status + (E.paused ? " (paused)" : "") + "  speed " + E.speed + "/s  loaded area " + chunksRd() + " chunks (" + (E.rdUser ? "set by you" : renderChunks() ? "read from the game: " + renderChunks() : "default, render distance not readable") + ")" + (E.radiusUser ? "  radius " + E.radiusUser : ""));
+      o.push("player now: " + (p ? "x " + p.x.toFixed(1) + "  y " + p.y.toFixed(1) + "  z " + p.z.toFixed(1) : "unreadable"));
+      if (E.plan) {
+        o.push("village: " + E.plan.size + "  centre x " + E.plan.origin.x + " y " + E.plan.origin.y + " z " + E.plan.origin.z + "  ground y " + L.gy);
+        o.push("built: plots " + builtCount("p") + "/" + L.plots.length + "  wall pieces " + builtCount("w") + "/" + L.walls.length + "  queued " + E.queue.length + "  current job " + (E.cur ? E.cur.kind + " " + (E.cur.id || "") + " " + E.cur.i + "/" + E.cur.cmds.length : "none"));
+        o.push("hall: " + (E.plan.hallDone ? "built" : "not built") + (E.hallJob ? "  BUILDING " + hallProg() : ""));
+      } else o.push("village: none planned yet" + (E.hallJob ? "  hall BUILDING" + hallProg() : ""));
+      if (E.tour) {
+        var T = E.tour, st = T.stops[Math.min(T.i, T.stops.length - 1)];
+        o.push("tour: pass " + T.pass + "/" + T.passes + "  stop " + (T.i + 1) + "/" + T.stops.length + "  phase " + T.phase + (st ? "  target x " + st.x + " z " + st.z : "") + "  waited " + ((now - T.stopAt) / 1000).toFixed(0) + "s  fell-detected " + (T.fell ? "yes" : "no") + "  target hover y " + T.y0);
+      } else o.push("tour: not running");
+      o.push("");
+      o.push("last messages from the builder:");
+      E.chat.slice(-14).forEach(function (m) { o.push("  " + ago(m.t) + "  " + m.s.replace(/§./g, "")); });
+      o.push("");
+      o.push("last " + Math.min(E.log.length, 45) + " commands sent to the game (oldest first):");
+      E.log.slice(-45).forEach(function (m) { o.push("  " + ago(m.t) + "  " + m.c); });
+      return o.join("\n");
+    }
+
     // ---------- chat commands ----------
     function help() {
       say("Villagetown (builds a walled village as you walk; use a NEW world, cheats ON):");
+      say("Not working? /villagetown report  (opens text you can copy and paste to Claude)");
       say("Hands-free: /villagetown all   (plan + hall + a teleport tour that builds everything, wall and villagers too)");
       say("Or: /villagetown go   (build as you walk around slowly)");
       say("or: /villagetown start [small|town|medium|full]  then  /villagetown yes");
-      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | tour | chunks <2-32> | radius <8-64> | redo");
+      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | tour | chunks <2-32> | radius <8-64> | redo | report");
     }
 
     function cmdStart(args) {
@@ -968,6 +998,7 @@
         }
         case "hall": cmdHall(); break;
         case "tour": cmdTour(args.slice(1)); break;
+        case "report": { var rt = report(); if (env.report) env.report(rt); else say(rt); break; }
         case "all": {
           // the hands-free way: plan the village, build the hall, then tour every part of it
           if (!E.plan) { cmdStart([args[1] || DEFAULT_SIZE]); if (E.pending) cmdYes(); }
@@ -1115,6 +1146,29 @@
     function say(text) { try { ModAPI.displayToChat(text); } catch (e) { /* not in a world */ } }
     function sendCmd(text) { ModAPI.player.sendChatMessage(ModAPI.util.str(text)); }
 
+    // The report panel: plain text the player can select and copy (click in it, Cmd+A, Cmd+C), Esc closes it.
+    var reportKeyHooked = false;
+    function closeReport() { var o = document.getElementById("vt-report"); if (o && o.parentNode) o.parentNode.removeChild(o); }
+    function showReport(text) {
+      try {
+        closeReport();
+        try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) { /* ignore */ }
+        var ov = document.createElement("div"); ov.id = "vt-report";
+        ov.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;font:12px monospace;color:#eee";
+        var box = document.createElement("div");
+        box.style.cssText = "background:#222;border:3px solid #888;width:min(820px,95vw);max-height:92vh;overflow:auto;padding:12px";
+        var head = document.createElement("div");
+        head.textContent = "Villagetown report. Click the text, press Cmd+A then Cmd+C, and paste it to Claude. Esc closes this.";
+        head.style.cssText = "color:#ffcc44;margin-bottom:6px";
+        var pre = document.createElement("pre");
+        pre.textContent = text; pre.style.cssText = "white-space:pre-wrap;word-break:break-all;user-select:text;-webkit-user-select:text;margin:6px 0;color:#eee";
+        var btn = document.createElement("button"); btn.textContent = "Close"; btn.style.cssText = "font:inherit;padding:4px 12px;cursor:pointer";
+        btn.addEventListener("click", closeReport);
+        box.appendChild(head); box.appendChild(pre); box.appendChild(btn); ov.appendChild(box); document.body.appendChild(ov);
+        if (!reportKeyHooked) { reportKeyHooked = true; window.addEventListener("keydown", function (e) { if (e.code === "Escape" && document.getElementById("vt-report")) { closeReport(); e.preventDefault(); e.stopPropagation(); } }, true); }
+      } catch (err) { say("Villagetown: could not open the report panel (" + err + ")"); }
+    }
+
     // World identifier. UNVERIFIED: no documented API for the save name. The client-side world is normally called
     // "MpServer" (useless, so it is ignored). We try the world name, then the world spawn point; if neither works
     // the save is keyed by the village origin coordinates and the player is told to /villagetown reset in new worlds.
@@ -1154,7 +1208,7 @@
     }
 
     var engine = createEngine({
-      now: function () { return Date.now(); }, chunks: chunks, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud
+      now: function () { return Date.now(); }, chunks: chunks, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud, report: showReport
     });
 
     ModAPI.addEventListener("sendchatmessage", function (ev) {
@@ -1177,7 +1231,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v13 loaded. Type /villagetown", true);
+    banner("Villagetown builder " + VERSION + " loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
