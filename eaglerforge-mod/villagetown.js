@@ -37,6 +37,8 @@
   var PLOT = 16;                // plot size (blocks)
   var QUEUE_MAX = 8;            // never hold more than this many queued units
   var CONFIRM_MS = 30000;
+  var HALL_KEY = STORE_PREFIX + "hall";   // progress of an unfinished hall, so a page reload does not lose it
+  var HALL_FRESH_MS = 30 * 60 * 1000;     // an unfinished hall record older than this is ignored
   var HALL_REACH = 60;          // hall command blocks only target blocks this close to the hall (loaded area)
   var SIZES = { small: { cols: 6, rows: 5 }, medium: { cols: 12, rows: 10 }, full: { cols: 25, rows: 20 } };
 
@@ -74,6 +76,15 @@
   function fillVolume(c) {
     var a = c.a;
     return (Math.abs(a[3] - a[0]) + 1) * (Math.abs(a[4] - a[1]) + 1) * (Math.abs(a[5] - a[2]) + 1);
+  }
+
+  /** How many "command slots" a command costs: a big /fill makes the game rewrite and re-draw thousands of blocks,
+   *  so it waits longer (1000 blocks = one extra slot). Everything else costs 1. */
+  function commandCost(cmd) {
+    var m = /^\/fill (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)/.exec(cmd);
+    if (!m) return 1;
+    var v = (Math.abs(m[4] - m[1]) + 1) * (Math.abs(m[5] - m[2]) + 1) * (Math.abs(m[6] - m[3]) + 1);
+    return 1 + Math.floor(v / 1000);
   }
 
   function coord(v, base, i) {
@@ -488,6 +499,24 @@
         }
       } catch (e) { note("could not save progress (" + (e && e.message || e) + ")"); }
     }
+    function saveHall() {
+      try {
+        if (!E.hallJob || !E.hallAt) return;
+        var i = E.cur && E.cur.kind === "hall" ? E.cur.i : (E.hallJob.lastI || E.hallJob.startAt || 0);
+        env.store.set(HALL_KEY, JSON.stringify({ v: 1, origin: { x: E.hallAt.x, y: E.hallAt.y, z: E.hallAt.z }, size: E.hallSize || "small", i: i, total: E.hallJob.cmds.length, at: env.now() }));
+      } catch (e) { /* storage blocked: the hall just cannot continue after a reload */ }
+    }
+    function clearHall() { try { env.store.remove(HALL_KEY); } catch (e) { /* ignore */ } }
+    function loadHall() {
+      var d = storeGetJson(env.store, HALL_KEY);
+      if (!d || !d.origin || typeof d.at !== "number") return null;
+      var age = env.now() - d.at;
+      if (age > HALL_FRESH_MS || age < -60000) return null;
+      var n = function (v) { return typeof v === "number" && isFinite(v) ? Math.floor(v) : null; };
+      var x = n(d.origin.x), y = n(d.origin.y), z = n(d.origin.z), i = n(d.i);
+      if (x === null || y === null || z === null || i === null || i < 0 || !SIZES[d.size]) return null;
+      return { origin: { x: x, y: y, z: z }, size: d.size, i: i, total: n(d.total) || 0 };
+    }
     function note(msg) { if (msg !== E.lastErr) { E.lastErr = msg; say("Villagetown: " + msg); } }
 
     function makePlan(sizeName, origin, built, hallDone) {
@@ -546,7 +575,7 @@
     function nextJob(p) {
       // nextJob only runs when nothing is current, so a hall job that still exists was dropped: start it again
       // (every hall command can safely be repeated).
-      if (E.hallJob) { E.hallJob.started = true; return { kind: "hall", cmds: E.hallJob.cmds, i: 0 }; }
+      if (E.hallJob) { E.hallJob.started = true; return { kind: "hall", cmds: E.hallJob.cmds, i: Math.max(E.hallJob.startAt || 0, (E.hallJob.lastI || 0) - 4) }; }
       if (E.status !== "running" || !E.plan || !p) return null;
       while (E.queue.length) {
         var bi = 0, bd = 1e9, i;
@@ -564,7 +593,7 @@
 
     function finish(job) {
       if (job.kind === "hall") {
-        E.hallJob = null;
+        E.hallJob = null; clearHall();
         if (E.plan) { E.plan.hallDone = true; persist(); }
         say("Villagetown: the Command Block Hall is built (it was placed around x " + (E.hallAt ? E.hallAt.x : "?") + ", z " + (E.hallAt ? E.hallAt.z : "?") + "). Its command blocks run once; the builder repeats anything they missed.");
       } else if (E.plan) {
@@ -581,24 +610,27 @@
       var nowMs = env.now(), dt = nowMs - E.lastProc, p = null;
       E.lastProc = nowMs;
       if (dt > 0 && dt < 400) E.credit = Math.min(2, E.credit + dt * E.speed / 1000);
-      var budget = Math.floor(E.credit);
-      while (budget > 0) {
+      while (E.credit >= 1) {
         if (!E.cur) {
           if (!p) p = env.pos();
           E.cur = nextJob(p);
           if (!E.cur) return;
         }
         if (E.cur.i >= E.cur.cmds.length) { var fj = E.cur; E.cur = null; finish(fj); continue; }
+        var cmd = E.cur.cmds[E.cur.i++];
         try {
-          env.send(E.cur.cmds[E.cur.i++]);
+          env.send(cmd);
         } catch (e) {
           var j = E.cur; E.cur = null;
-          if (j.kind === "hall") { E.hallJob = null; say("Villagetown: the hall stopped (" + (e && e.message || e) + "). The village builder carries on without it."); }
+          if (j.kind === "hall") { E.hallJob = null; clearHall(); say("Villagetown: the hall stopped (" + (e && e.message || e) + "). The village builder carries on without it."); }
           else { E.fails[j.id] = (E.fails[j.id] || 0) + 1; note("a command could not be sent (" + (e && e.message || e) + ")"); }
           return;
         }
-        budget--; E.credit -= 1;
-        if (E.cur && E.cur.kind === "hall" && E.cur.i % 10 === 0) hud();
+        E.credit -= commandCost(cmd);
+        if (E.cur && E.cur.kind === "hall") {
+          if (E.hallJob) E.hallJob.lastI = E.cur.i;
+          if (E.cur.i % 10 === 0) { hud(); saveHall(); }
+        }
         if (E.cur.i >= E.cur.cmds.length) { var fj2 = E.cur; E.cur = null; finish(fj2); }
       }
     }
@@ -607,7 +639,7 @@
     function help() {
       say("Villagetown (builds a walled village as you walk; use a NEW world, cheats ON):");
       say("/villagetown start [small|medium|full]  then  /villagetown yes");
-      say("/villagetown pause | resume | stop | status | reset | speed <1-6> | hall");
+      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall");
     }
 
     function cmdStart(args) {
@@ -659,12 +691,22 @@
       var p = env.pos();
       if (!p) { say("I cannot read your position. Are you in a world?"); return; }
       var origin = E.plan ? E.plan.origin : { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+      var size = E.plan ? E.plan.size : "small", rec = loadHall(), resumeAt = 0;
+      // An unfinished hall from before a page reload: continue it from where it stopped.
+      if (rec && Math.hypot(rec.origin.x - origin.x, rec.origin.z - origin.z) <= (E.plan ? 2 : 40)) {
+        if (!E.plan) { origin = rec.origin; size = rec.size; }
+        resumeAt = Math.max(0, rec.i - 4);
+      }
       if (Math.hypot(p.x - origin.x, p.z - origin.z) > 40) { say("Stand within 40 blocks of the village centre (x " + origin.x + ", z " + origin.z + ") first: command blocks only run in loaded chunks."); return; }
-      var L = E.plan ? E.plan.layout : makeLayout(origin, "small"), h = hallCommands(L);
-      E.hallJob = { cmds: h.cmds, started: false };
+      var L = E.plan ? E.plan.layout : makeLayout(origin, size), h = hallCommands(L);
+      if (rec && rec.total && rec.total !== h.cmds.length) resumeAt = 0;
+      E.hallJob = { cmds: h.cmds, started: false, startAt: Math.min(resumeAt, h.cmds.length) };
       E.hallAt = { x: origin.x, y: origin.y, z: origin.z };
+      E.hallSize = size;
+      saveHall();
       if (E.paused) say("Paused: type /villagetown resume to let the hall build.");
-      say("Building the Command Block Hall at x " + origin.x + ", z " + origin.z + ": " + h.cmds.length + " commands, " + h.blocksUsed + " command blocks.");
+      if (resumeAt > 0) say("Found an unfinished hall (it got to step " + rec.i + " of " + rec.total + "). Continuing from step " + resumeAt + ".");
+      say("Building the Command Block Hall at x " + origin.x + ", z " + origin.z + ": " + h.cmds.length + " commands, " + h.blocksUsed + " command blocks. It takes about a minute: do not reload the page, but if you must, type /villagetown hall again afterwards.");
       say("Command blocks only run in loaded chunks, so they handle the nearby terraforming; the lazy builder does the rest.");
       if (h.skipped) say(h.skipped + " hall commands were too long for a command block and were skipped (the builder does them instead).");
       hud();
@@ -688,7 +730,7 @@
           else say("Villagetown is " + E.status + ".");
           break;
         case "stop":
-          E.hallJob = null; resetRuntime(); E.paused = false;
+          E.hallJob = null; clearHall(); resetRuntime(); E.paused = false;
           if (E.plan && E.status !== "done") E.status = "stopped";
           say("Villagetown stopped. Progress is saved; /villagetown resume continues."); hud();
           break;
@@ -705,7 +747,7 @@
             var key = E.plan ? (E.key || saveKey(safeIdent(), E.plan.origin)) : null;
             if (key) { env.store.remove(key); var idx = storeIndex(env.store).filter(function (k) { return k !== key; }); env.store.set(STORE_PREFIX + "index", JSON.stringify(idx)); }
           } catch (e) { /* storage blocked */ }
-          E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; E.paused = false; E.key = null; resetRuntime();
+          E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; clearHall(); E.paused = false; E.key = null; resetRuntime();
           say("Villagetown forgotten (the blocks already built stay in the world)."); hud();
           break;
         default: say("Unknown option. Type /villagetown for help.");
@@ -718,6 +760,8 @@
         if (!p0) return;
         E.loaded = true;
         tryResume(p0);
+        var hr = loadHall();
+        if (hr && !E.hallJob && Math.hypot(p0.x - hr.origin.x, p0.z - hr.origin.z) <= 80) say("Villagetown: an unfinished Command Block Hall was found (step " + hr.i + " of " + hr.total + "). Type /villagetown hall to finish it.");
         hud();
       }
       var now = env.now();
@@ -744,7 +788,7 @@
   var api = {
     SIZES: SIZES, LANDMARKS: LANDMARKS, BUILD_RADIUS: BUILD_RADIUS, COMMANDS_PER_SECOND: COMMANDS_PER_SECOND, HALL_REACH: HALL_REACH,
     makeLayout: makeLayout, unitCommands: unitCommands, hallCommands: hallCommands, hallCells: hallCells, wellCmds: wellCmds,
-    render: render, renderFit: renderFit, renderAll: renderAll, fillVolume: fillVolume, trimToHall: trimToHall,
+    render: render, renderFit: renderFit, commandCost: commandCost, renderAll: renderAll, fillVolume: fillVolume, trimToHall: trimToHall,
     sanitizeSave: sanitizeSave, saveKey: saveKey, createEngine: createEngine, STORE_PREFIX: STORE_PREFIX
   };
   if (typeof module === "object" && module && module.exports) module.exports = api;
@@ -860,7 +904,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v5 loaded. Type /villagetown", true);
+    banner("Villagetown builder v6 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
