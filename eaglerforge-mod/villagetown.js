@@ -30,7 +30,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v14";
+  var VERSION = "v14.1";
   var STORE_PREFIX = "villagetown.v1.";
   var BUILD_RADIUS = 48;        // plots/wall pieces whose centre is nearer than this get queued
   var COMMANDS_PER_SECOND = 4;  // default speed: real-time rate, so a laggy game is never flooded
@@ -48,6 +48,8 @@
   var HALL_FRESH_MS = 30 * 60 * 1000;     // an unfinished hall record older than this is ignored
   var HALL_REACH = 60;          // hall command blocks only target blocks this close to the hall (loaded area)
   var SIZES = { small: { cols: 6, rows: 5 }, town: { cols: 9, rows: 9 }, medium: { cols: 12, rows: 10 }, full: { cols: 25, rows: 20 } };
+  var DEFAULT_CROWD = 3;        // villagers per house (shops, streets and landmarks get a crowd too): /villagetown villagers 0-6
+  var MAX_CROWD = 6;
   var DEFAULT_SIZE = "town";           // 49 houses, 8 shops, 7 named buildings, a 150 x 150 block walled village
 
   // On-screen status box so a failed start is visible without opening the console (same as warrior-diary).
@@ -79,6 +81,15 @@
   function B(x, y, z, block, data, nbt) { return { t: "set", a: [x, y, z], b: block, d: data || 0, nbt: nbt || "" }; }
   function RAW(s) { return { t: "raw", s: s }; }
   /** alts: NBT strings, longest first; the first one that makes the command fit in 100 characters is used. */
+  /** Drops repeated [x, z] spots (small buildings make several of the wanted spots coincide) and any in `taken`. */
+  function distinctSpots(list, taken) {
+    var seen = {}, out = [];
+    (taken || []).forEach(function (t) { seen[t[0] + "," + t[1]] = 1; });
+    list.forEach(function (sp) { var k = sp[0] + "," + sp[1]; if (!seen[k]) { seen[k] = 1; out.push(sp); } });
+    return out;
+  }
+  /** A villager standing still (NoAI keeps a crowd cheap for a laggy game) that never despawns. prof 0-4. */
+  function villager(x, y, z, prof) { return SM(x, y, z, ["{Profession:" + (prof % 5) + ",NoAI:1b,PersistenceRequired:1b}"]); }
   function SM(x, y, z, alts) { return { t: "summon", a: [x + 0.5, y, z + 0.5], alts: alts }; }
 
   function fillVolume(c) {
@@ -271,25 +282,29 @@
     ];
   }
 
-  function houseCmds(gy, p) {
+  function houseCmds(gy, p, crowd) {
     var s = p.size, h = p.h;
     var fx = p.x0 + 2 + Math.floor((12 - s) / 2), fz = p.z0 + 2 + Math.floor((12 - s) / 2);
     var roofs = [["cobblestone", 0], ["planks", 5], ["brick_block", 0]];
     var c = boxCmds(gy, fx, fz, s, s, s === 11 ? 5 : 4, ["planks", h % 3], roofs[(h >>> 3) % 3]);
-    c.push(SM(fx + Math.floor(s / 2), gy + 1, fz + Math.floor(s / 2) - 1, ["{Profession:" + ((h >>> 11) % 5) + ",NoAI:1b}"]));   // the villager who lives here
+    var x2 = fx + s - 1, z2 = fz + s - 1, cx = fx + Math.floor(s / 2), cz = fz + Math.floor(s / 2);
+    var spots = distinctSpots([[cx, cz - 1], [fx + 2, fz + 2], [x2 - 2, fz + 2], [fx + 2, z2 - 2], [x2 - 2, z2 - 2], [cx, fz + 2]]);   // all inside, clear of the door, torches and table
+    for (var i = 0; i < Math.min(crowd, spots.length); i++) c.push(villager(spots[i][0], gy + 1, spots[i][1], h >>> (11 + i)));
     return c;
   }
 
-  function shopCmds(gy, p) {
+  function shopCmds(gy, p, crowd) {
     var w = 9, d = 7, h = p.h, fx = p.x0 + 2 + 1, fz = p.z0 + 2 + 2, x2 = fx + w - 1, z2 = fz + d - 1;
     var c = boxCmds(gy, fx, fz, w, d, 4, ["planks", 5], ["cobblestone", 0]);
     c.push(F(fx, gy + 4, z2 + 1, x2, gy + 4, z2 + 1, "wool", (h >>> 5) % 2 ? 14 : 11));      // awning
     c.push(F(fx + 1, gy + 1, fz + 2, x2 - 1, gy + 1, fz + 2, "stone_slab", 0));               // counter along the back
-    c.push(SM(fx + 4, gy + 1, fz + 1, ["{Profession:" + ((h >>> 9) % 5) + ",NoAI:1b}"]));   // shopkeeper behind the counter
+    c.push(villager(fx + 4, gy + 1, fz + 1, h >>> 9));                                          // shopkeeper behind the counter
+    var customers = distinctSpots([[fx + 2, fz + 4], [fx + 6, fz + 4], [fx + 4, fz + 3], [fx + 1, fz + 3], [fx + 7, fz + 3]], [[fx + 4, fz + 1]]);   // in front of the counter
+    for (var i = 0; i < Math.min(Math.max(crowd - 1, 0), customers.length); i++) c.push(villager(customers[i][0], gy + 1, customers[i][1], h >>> (13 + i)));
     return c;
   }
 
-  function landmarkCmds(gy, p) {
+  function landmarkCmds(gy, p, crowd) {
     var lm = p.lm, w = lm.w, d = lm.d, fx = p.x0 + 2 + Math.floor((12 - w) / 2), fz = p.z0 + 2 + Math.floor((12 - d) / 2);
     var x2 = fx + w - 1, z2 = fz + d - 1, dx = fx + Math.floor(w / 2), c = boxCmds(gy, fx, fz, w, d, lm.h, lm.wall, lm.roof);
     if (lm.key === "townhall") {
@@ -312,17 +327,25 @@
     // marker: a sign by the door (UNVERIFIED sign NBT) and the named villager just inside
     c.push(B(dx - 2, gy + 1, z2 + 1, "standing_sign", 0, signNbt(lm.name)));
     c.push(SM(dx, gy + 1, z2 - 1, npcAlts(lm.npc, lm.prof)));
+    // the crowd that belongs in a big building: students in the school, elders in the town hall, customers in the shops
+    var cxl = fx + Math.floor(w / 2), czl = fz + Math.floor(d / 2), hl = p.h || 0;
+    var lspots = distinctSpots([[fx + 2, fz + 3], [x2 - 2, fz + 3], [fx + 2, z2 - 2], [x2 - 2, z2 - 2], [cxl, czl + 1], [cxl - 2, czl + 1], [cxl + 2, czl + 1]], [[dx, z2 - 1]]);
+    var lprof = lm.key === "townhall" ? 2 : lm.key === "school" ? 1 : lm.prof;
+    for (var i = 0; i < Math.min(crowd + 1, lspots.length); i++) c.push(villager(lspots[i][0], gy + 1, lspots[i][1], lprof + (i % 2 ? 1 : 0)));
     return c;
   }
 
   /** Streets: all gravel, two lamp posts (fence + glowstone) away from the gate corridor and the hall. */
-  function streetCmds(gy, p, hall) {
+  function streetCmds(gy, p, hall, crowd) {
     var rect = trimToHall({ x0: p.x0, x1: p.x1, z0: p.z0, z1: p.z1 }, hall), c = terraform(gy, rect, null);
     [[4, 4], [11, 11]].forEach(function (o) {
       var x = p.x0 + o[0], z = p.z0 + o[1];
       c.push(F(x, gy + 1, z, x, gy + 3, z, "fence"));
       c.push(B(x, gy + 4, z, "glowstone"));
     });
+    // people in the street (clear of the two lamp posts and of the hall's strip)
+    var walkers = [[8, 8], [3, 11], [12, 4], [8, 3], [3, 8], [12, 8]];
+    for (var i = 0; i < Math.min(crowd, walkers.length); i++) c.push(villager(p.x0 + walkers[i][0], gy + 1, p.z0 + walkers[i][1], (p.x0 * 7 + p.z0 * 13 + i * 3) >>> 0));
     return c;
   }
 
@@ -372,13 +395,14 @@
     opts = opts || {};
     if (u.type === "wall") return wallCmds(L, u);
     var gy = L.gy, inner = { x0: u.x0 + 2, x1: u.x0 + 13, z0: u.z0 + 2, z1: u.z0 + 13 };
+    var crowd = typeof opts.crowd === "number" ? Math.max(0, Math.min(MAX_CROWD, Math.floor(opts.crowd))) : DEFAULT_CROWD;
     if (u.kind === "square") return squareCmds(L, !!opts.hallBuilt);
-    if (u.kind === "street") return streetCmds(gy, u, L.hallRect);
+    if (u.kind === "street") return streetCmds(gy, u, L.hallRect, crowd);
     var rect = trimToHall({ x0: u.x0, x1: u.x1, z0: u.z0, z1: u.z1 }, L.hallRect);
     var c = terraform(gy, rect, inner);
-    if (u.kind === "landmark") return c.concat(landmarkCmds(gy, u));
-    if (u.kind === "shop") return c.concat(shopCmds(gy, u));
-    return c.concat(houseCmds(gy, u));
+    if (u.kind === "landmark") return c.concat(landmarkCmds(gy, u, crowd));
+    if (u.kind === "shop") return c.concat(shopCmds(gy, u, crowd));
+    return c.concat(houseCmds(gy, u, crowd));
   }
 
   // =====================================================================================
@@ -450,16 +474,16 @@
 
   /** The buildings the hall's command blocks can build COMPLETELY (a half-built house is worse than none):
    *  landmarks first, then streets, then houses and shops, nearest first. Only things in the loaded area. */
-  function hallUnits(L, rd) {
+  function hallUnits(L, rd, crowd) {
     var ox = L.origin.x, oz = L.origin.z, isL = loadedTest({ x: ox + 0.5, z: oz + 0.5 }, rd || 2), rank = { landmark: 0, street: 1, house: 2, shop: 2 }, out = [];
     var order = L.units.filter(function (u) { return u.type !== "wall" && rank[u.kind] !== undefined; });
     order.sort(function (a, b) { return rank[a.kind] - rank[b.kind] || Math.hypot(a.cx - ox, a.cz - oz) - Math.hypot(b.cx - ox, b.cz - oz); });
     order.forEach(function (u) {
       if (Math.hypot(u.cx - ox, u.cz - oz) > HALL_REACH - 8) return;
-      if (!cmdsLoaded(renderAll(unitCommands(L, u, { hallBuilt: true }), null).out, isL)) return;   // the game could not run these from the hall
+      if (!cmdsLoaded(renderAll(unitCommands(L, u, { hallBuilt: true, crowd: crowd }), null).out, isL)) return;   // the game could not run these from the hall
       var tasks = [], far = false;
-      unitCommands(L, u, { hallBuilt: true }).forEach(function (c) {
-        if ((c.t === "summon" && !c.alts.some(function (a) { return a.indexOf('"') < 0; })) || (c.nbt && c.nbt.indexOf('"') >= 0)) return;   // named villagers and signs have quotes: the builder adds them
+      unitCommands(L, u, { hallBuilt: true, crowd: crowd }).forEach(function (c) {
+        if (c.t === "summon" || (c.nbt && c.nbt.indexOf('"') >= 0)) return;   // a summon is too long for a command block, and signs have quotes: the builder adds villagers and signs
         expandShell(c).forEach(function (e) {
           if (e.t === "raw") return;
           if (e.a.some(function (v, i) { var k = i % 3; return k !== 1 && Math.abs(v - (k === 0 ? ox : oz)) > HALL_REACH; })) far = true;
@@ -487,7 +511,7 @@
     // Whole buildings only: a unit goes into command blocks only if EVERY one of its commands fits; otherwise
     // the lazy builder builds it later. Cells are used in order, so a unit's commands run in the right order.
     var cells = hallCells(L), placed = [], used = 0, built = [];
-    hallUnits(L, opts && opts.rd).forEach(function (hu) {
+    hallUnits(L, opts && opts.rd, opts && opts.crowd).forEach(function (hu) {
       if (used + hu.tasks.length > cells.length) { skippedUnits++; return; }
       var assigned = [], ok = true, i;
       for (i = 0; i < hu.tasks.length; i++) {
@@ -521,7 +545,7 @@
     var built = [];
     if (Array.isArray(o.built)) o.built.forEach(function (id) { if (typeof id === "string" && /^[pw]\d+(_\d+)?$/.test(id) && built.length < 5000) built.push(id); });
     var sp = n(o.speed);
-    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0, chunks: n(o.chunks) >= 2 && n(o.chunks) <= 32 ? n(o.chunks) : 0, at: typeof o.at === "number" && isFinite(o.at) ? o.at : 0 };
+    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0, chunks: n(o.chunks) >= 2 && n(o.chunks) <= 32 ? n(o.chunks) : 0, crowd: n(o.crowd) !== null && n(o.crowd) >= 0 && n(o.crowd) <= MAX_CROWD ? n(o.crowd) : DEFAULT_CROWD, at: typeof o.at === "number" && isFinite(o.at) ? o.at : 0 };
   }
   function saveKey(ident, origin) {
     if (ident && ident.kind !== "none" && ident.id) return STORE_PREFIX + "w." + ident.id;
@@ -540,7 +564,7 @@
     var E = {
       plan: null,            // { layout, origin, size, built:{id:true}, hallDone }
       status: "idle",        // idle | running | paused | stopped | done
-      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0, rdUser: 0, tour: null, cache: {}, log: [], chat: [], refusedGuess: 0,
+      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0, rdUser: 0, crowd: DEFAULT_CROWD, tour: null, cache: {}, log: [], chat: [], refusedGuess: 0,
       queue: [], queued: {}, cur: null, hallJob: null, pending: null, hallAt: null,
       paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null
     };
@@ -568,7 +592,7 @@
     function persist() {
       if (!E.plan) return;
       try {
-        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0, chunks: E.rdUser || 0, at: env.now() };
+        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0, chunks: E.rdUser || 0, crowd: E.crowd, at: env.now() };
         env.store.set(key, JSON.stringify(data));
         E.key = key;
         if (key.indexOf(STORE_PREFIX + "o.") === 0) {
@@ -625,7 +649,7 @@
       var built = {}; data.built.forEach(function (id) { built[id] = true; });
       E.plan = makePlan(data.size, data.origin, built, data.hallDone);
       E.speed = data.speed;
-      E.radiusUser = data.radius || 0; E.rdUser = data.chunks || 0;
+      E.radiusUser = data.radius || 0; E.rdUser = data.chunks || 0; E.crowd = typeof data.crowd === "number" ? data.crowd : DEFAULT_CROWD;
       var age = env.now() - (data.at || 0);
       if (data.at && age >= -60000 && age <= RESUME_FRESH_MS && data.built.length < E.plan.layout.units.length) {
         // reloaded while it was building (a laggy game makes you do that): carry on by itself
@@ -648,8 +672,8 @@
       return Math.min(BUILD_RADIUS, chunksRd() * 16 - 12);
     }
     function unitCmds(u) {
-      var key = u.id + (E.plan && E.plan.hallDone ? "h" : "");
-      return E.cache[key] || (E.cache[key] = renderAll(unitCommands(E.plan.layout, u, { hallBuilt: E.plan.hallDone }), null).out);
+      var key = u.id + (E.plan && E.plan.hallDone ? "h" : "") + "c" + E.crowd;
+      return E.cache[key] || (E.cache[key] = renderAll(unitCommands(E.plan.layout, u, { hallBuilt: E.plan.hallDone, crowd: E.crowd }), null).out);
     }
     /** Would the game run every command of this unit if the player stood at p? */
     function unitFits(u, p) {
@@ -854,6 +878,7 @@
       try { p = env.pos(); } catch (e) { p = null; }
       var ago = function (t) { return ((now - t) / 1000).toFixed(1) + "s ago"; };
       o.push("VILLAGETOWN REPORT  builder " + (typeof VERSION === "string" ? VERSION : "?"));
+      o.push("villagers per house: " + E.crowd + (E.plan ? "  (about " + estimateVillagers(E.crowd) + " in the whole village)" : ""));
       o.push("status: " + E.status + (E.paused ? " (paused)" : "") + "  speed " + E.speed + "/s  loaded area " + chunksRd() + " chunks (" + (E.rdUser ? "set by you" : renderChunks() ? "read from the game: " + renderChunks() : "default, render distance not readable") + ")" + (E.radiusUser ? "  radius " + E.radiusUser : ""));
       o.push("player now: " + (p ? "x " + p.x.toFixed(1) + "  y " + p.y.toFixed(1) + "  z " + p.z.toFixed(1) : "unreadable"));
       if (E.plan) {
@@ -881,7 +906,7 @@
       say("Hands-free: /villagetown all   (plan + hall + a teleport tour that builds everything, wall and villagers too)");
       say("Or: /villagetown go   (build as you walk around slowly)");
       say("or: /villagetown start [small|town|medium|full]  then  /villagetown yes");
-      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | tour | chunks <2-32> | radius <8-64> | redo | report");
+      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | tour | villagers <0-6> | chunks <2-32> | radius <8-64> | redo | report");
     }
 
     function cmdStart(args) {
@@ -928,6 +953,16 @@
       say("Saved under " + (key.indexOf(STORE_PREFIX + "w.") === 0 ? "world id (UNVERIFIED): " : "origin coordinates: ") + key.slice(STORE_PREFIX.length) + (key.indexOf(STORE_PREFIX + "o.") === 0 ? ". New world? run /villagetown reset." : "."));
     }
 
+    function estimateVillagers(n) {
+      if (!E.plan) return "?";
+      var total = 0;
+      E.plan.layout.units.forEach(function (u) {
+        if (u.type === "wall" || u.kind === "square") return;
+        total += unitCmds(u).filter(function (c) { return /^\/summon /.test(c); }).length;
+      });
+      return total;
+    }
+
     function cmdHall() {
       if (E.hallJob) { say("The hall is already being built."); return; }
       var p = env.pos();
@@ -940,7 +975,7 @@
         resumeAt = Math.max(0, rec.i - 4);
       }
       if (Math.hypot(p.x - origin.x, p.z - origin.z) > 40) { say("Stand within 40 blocks of the village centre (x " + origin.x + ", z " + origin.z + ") first: command blocks only run in loaded chunks."); return; }
-      var L = E.plan ? E.plan.layout : makeLayout(origin, size), h = hallCommands(L, { rd: chunksRd() });
+      var L = E.plan ? E.plan.layout : makeLayout(origin, size), h = hallCommands(L, { rd: chunksRd(), crowd: E.crowd });
       if (rec && rec.total && rec.total !== h.cmds.length) resumeAt = 0;
       E.hallJob = { cmds: h.cmds, started: false, startAt: Math.min(resumeAt, h.cmds.length) };
       E.hallAt = { x: origin.x, y: origin.y, z: origin.z };
@@ -1005,6 +1040,13 @@
           if (!E.plan) break;
           if (!E.plan.hallDone && !E.hallJob) cmdHall();
           cmdTour([]);
+          break;
+        }
+        case "villagers": {
+          var vn = parseInt(args[1], 10);
+          if (!(vn >= 0 && vn <= MAX_CROWD)) { say("Villagers per house: 0 to " + MAX_CROWD + " (now " + E.crowd + "). Shops, streets and big buildings get a crowd too. More villagers = more lag: try 1 if the game struggles. It applies to buildings built from now on; /villagetown tour redo rebuilds everything with the new number."); break; }
+          E.crowd = vn; E.cache = {}; persist();
+          say("Villagers per house set to " + vn + ". About " + estimateVillagers(vn) + " villagers in the whole village. Buildings already built keep the old crowd until /villagetown tour redo.");
           break;
         }
         case "chunks": {
