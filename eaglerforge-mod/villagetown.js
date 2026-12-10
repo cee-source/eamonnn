@@ -30,7 +30,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v14";
+  var VERSION = "v15";
   var STORE_PREFIX = "villagetown.v1.";
   var BUILD_RADIUS = 48;        // plots/wall pieces whose centre is nearer than this get queued
   var COMMANDS_PER_SECOND = 4;  // default speed: real-time rate, so a laggy game is never flooded
@@ -47,6 +47,12 @@
   var HALL_KEY = STORE_PREFIX + "hall";   // progress of an unfinished hall, so a page reload does not lose it
   var HALL_FRESH_MS = 30 * 60 * 1000;     // an unfinished hall record older than this is ignored
   var HALL_REACH = 60;          // hall command blocks only target blocks this close to the hall (loaded area)
+  var VERIFY_DELAY_MS = 1500;    // after a unit's last command: the client needs this long to see the block updates
+  var VERIFY_RETRY_MS = 5000;    // wait between two attempts to build a unit that did not verify
+  var VERIFY_TRIES = 3;          // attempts per unit, then it goes into the "failed" list
+  var VERIFY_NULL_RECHECK_MS = 2500;   // the sentinel chunk is not readable (not loaded on the client): look again after this
+  var VERIFY_NULL_MS = 45000;    // ...for at most this long, then the unit counts as a failed attempt
+  var MAX_SENTINELS = 4;
   var SIZES = { small: { cols: 6, rows: 5 }, town: { cols: 9, rows: 9 }, medium: { cols: 12, rows: 10 }, full: { cols: 25, rows: 20 } };
   var DEFAULT_SIZE = "town";           // 49 houses, 8 shops, 7 named buildings, a 150 x 150 block walled village
 
@@ -409,6 +415,70 @@
   }
 
   // =====================================================================================
+  // Pure part 2c: sentinels. After a unit's commands were sent, the engine reads a few blocks back from the client
+  // world. A sentinel is a position + the block name the unit's own commands put there. Only non-air blocks that no
+  // LATER command of the same unit overwrites are used, and only from commands that were really sent (renderFit).
+  // =====================================================================================
+  var SENT_SKIP = { air: 1, torch: 1, standing_sign: 1, water: 1, flowing_water: 1 };
+  var BLOCK_ALIAS = { oak_door: "wooden_door", oak_fence: "fence", lit_furnace: "furnace", flowing_water: "water", double_stone_slab: "stone_slab" };
+  function normBlock(n) { n = String(n).toLowerCase().replace(/^minecraft:/, ""); return BLOCK_ALIAS[n] || n; }
+  /** Does the block name blockAt returned ("minecraft:planks", "planks") match the 1.8 name used in a command? */
+  function blockMatches(expected, got) { return normBlock(expected) === normBlock(got); }
+  function cmdBox(c) {
+    var a = c.a;
+    return { x1: Math.min(a[0], a[3]), x2: Math.max(a[0], a[3]), y1: Math.min(a[1], a[4]), y2: Math.max(a[1], a[4]), z1: Math.min(a[2], a[5]), z2: Math.max(a[2], a[5]) };
+  }
+  function overwrites(c, x, y, z) {
+    if (c.t === "set") return c.a[0] === x && c.a[1] === y && c.a[2] === z;
+    if (c.t !== "fill" || c.m === "keep") return false;     // "keep" never replaces a block that is already there
+    var b = cmdBox(c);
+    return x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2 && z >= b.z1 && z <= b.z2;
+  }
+  /** Up to MAX_SENTINELS checks for a unit: [{x, y, z, b}]. Wall piece: two corners of its cobblestone fill. Building:
+   *  a wall block of the shell, the floor, the top roof layer and the door. Other units: a spread of their blocks. */
+  function sentinelsFor(L, u, hallBuilt) {
+    var cmds = unitCommands(L, u, { hallBuilt: !!hallBuilt }).filter(function (c) { return c.t !== "raw" && renderFit(c, null); });
+    var cand = [], hi = -1;
+    function add(i, c, x, y, z) { cand.push({ i: i, b: c.b, x: x, y: y, z: z }); }
+    function corners(i, c) { var b = cmdBox(c); add(i, c, b.x1, b.y2, b.z1); add(i, c, b.x2, b.y1, b.z2); }
+    function solidFill(c) { return c.t === "fill" && c.b !== "air" && c.m !== "keep"; }
+    cmds.forEach(function (c, i) { if (hi < 0 && c.t === "fill" && c.m === "hollow") hi = i; });
+    if (u.type === "wall") {
+      cmds.some(function (c, i) { if (solidFill(c)) { corners(i, c); return true; } return false; });
+    } else if (hi >= 0) {
+      var h = cmds[hi], hb = cmdBox(h), floor = null, roof = null, door = null;
+      cmds.forEach(function (c, i) {
+        if (i <= hi) return;
+        var layer = c.t === "fill" && !c.m && c.a[1] === c.a[4];
+        if (layer && !floor && c.b === "planks" && c.a[1] === hb.y1) floor = { i: i, c: c };
+        if (layer && c.a[1] > hb.y2 && (!roof || c.a[1] > roof.c.a[1])) roof = { i: i, c: c };
+        if (!door && c.t === "set" && c.b === "wooden_door") door = { i: i, c: c };
+      });
+      add(hi, h, hb.x1, hb.y1 + 1, hb.z1);
+      if (floor) { var fb = cmdBox(floor.c); add(floor.i, floor.c, fb.x1, fb.y1, fb.z1); }
+      if (roof) { var rb = cmdBox(roof.c); add(roof.i, roof.c, rb.x1, rb.y1, rb.z1); }
+      if (door) add(door.i, door.c, door.c.a[0], door.c.a[1], door.c.a[2]);
+    } else {
+      cmds.forEach(function (c, i) {
+        if (solidFill(c)) corners(i, c);
+        else if (c.t === "set") add(i, c, c.a[0], c.a[1], c.a[2]);
+      });
+    }
+    var seen = {}, good = cand.filter(function (s) {
+      var k = s.x + "," + s.y + "," + s.z;
+      if (SENT_SKIP[s.b] || seen[k]) return false;
+      for (var j = s.i + 1; j < cmds.length; j++) if (overwrites(cmds[j], s.x, s.y, s.z)) return false;
+      seen[k] = true;
+      return true;
+    });
+    if (good.length > MAX_SENTINELS) {
+      var n = good.length, pick = [0, Math.floor(n / 3), Math.floor(2 * n / 3), n - 1];
+      good = pick.filter(function (v, i) { return pick.indexOf(v) === i; }).map(function (i) { return good[i]; });
+    }
+    return good.map(function (s) { return { x: s.x, y: s.y, z: s.z, b: s.b }; });
+  }
+
+  // =====================================================================================
   // Pure part 3: the Command Block Hall.
   // 20x20 outside (18x18 inside), 6 high, glass roof, floor of stone brick, well in the middle, three layers of command blocks.
   // Command blocks (placed at hall floor level + 1) each hold ONE short command with "~" coordinates, and a
@@ -535,6 +605,8 @@
   // whole thing can be tested in plain Node:
   //   env.now() ms, env.pos() -> {x,y,z} | null, env.send(text), env.say(text), env.store, env.ident() -> {id,kind}|null,
   //   env.hud(text|null)
+  // optional (the engine runs unchanged without them): env.blockAt(x,y,z) -> lower-case block name | null (unreadable),
+  //   env.chatTail(n) -> the newest lines the game printed into chat (array of strings)
   // =====================================================================================
   function createEngine(env) {
     var E = {
@@ -542,7 +614,8 @@
       status: "idle",        // idle | running | paused | stopped | done
       speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0, rdUser: 0, tour: null, cache: {}, log: [], chat: [], refusedGuess: 0,
       queue: [], queued: {}, cur: null, hallJob: null, pending: null, hallAt: null,
-      paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null
+      paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null,
+      verifying: [], holding: {}, retry: {}, attempts: {}, verified: {}, failed: {}, sentCache: {}, canRead: null, nullRuns: 0
     };
 
     function safeIdent() { try { return env.ident(); } catch (e) { return null; } }
@@ -559,6 +632,7 @@
       if (!E.plan) return E.hallJob ? "Villagetown: building the hall..." + hallProg() : null;
       var L = E.plan.layout, t = "Villagetown: " + builtCount("p") + "/" + L.plots.length + " plots built, walls " + builtCount("w") + "/" + L.walls.length;
       if (E.hallJob) t += " | building the hall" + hallProg();
+      if (verifyShown()) t += " | verified " + verifiedCount() + "/" + L.units.length;
       if (E.tour) t += " | tour " + (E.tour.passes > 1 ? "pass " + E.tour.pass + "/" + E.tour.passes + " " : "") + "stop " + Math.min(E.tour.i + 1, E.tour.stops.length) + "/" + E.tour.stops.length;
       if (E.paused) t += " [paused]"; else if (E.status === "stopped") t += " [stopped]"; else if (E.status === "done") t += " [done]";
       return t;
@@ -601,6 +675,8 @@
       return { layout: makeLayout(origin, sizeName), origin: origin, size: sizeName, built: built || {}, hallDone: !!hallDone };
     }
     function resetRuntime() {
+      E.queue.forEach(release);                                    // dropped units come back through the normal scan
+      if (E.cur && E.cur.kind === "unit") release(E.cur.id);
       E.queue = []; E.queued = {}; E.fails = {};
       // A hall that is still being sent must survive /villagetown yes: its redstone blocks are the LAST commands.
       if (!(E.cur && E.cur.kind === "hall" && E.hallJob)) E.cur = null;
@@ -637,6 +713,84 @@
       }
     }
 
+    // ---------- closed loop: read blocks back from the client world and check them ----------
+    function hasReader() { return typeof env.blockAt === "function"; }
+    function canVerify() { return hasReader() && E.canRead !== false; }
+    function verifyShown() { return hasReader() && E.canRead !== false; }
+    function verifiedCount() { var n = 0; if (E.plan) for (var k in E.verified) if (E.plan.built[k]) n++; return n; }
+    function release(id) { delete E.holding[id]; delete E.retry[id]; }
+    function clearVerify(all) {
+      E.verifying = []; E.holding = {}; E.retry = {}; E.failed = {}; E.attempts = {};
+      if (all) { E.verified = {}; E.canRead = null; E.nullRuns = 0; }
+    }
+    function failedLines() {
+      var ids = Object.keys(E.failed), out = [];
+      var w = ids.filter(function (i) { return i.charAt(0) === "w"; }), pl = ids.filter(function (i) { return i.charAt(0) === "p"; });
+      if (w.length) out.push(w.length + " wall piece" + (w.length === 1 ? "" : "s") + " could not be verified: " + w.join(", "));
+      if (pl.length) out.push(pl.length + " plot" + (pl.length === 1 ? "" : "s") + " could not be verified: " + pl.join(", "));
+      return out;
+    }
+    function sentinelsOf(id) {
+      var key = id + (E.plan.hallDone ? "h" : "");
+      if (!E.sentCache[key]) { try { E.sentCache[key] = sentinelsFor(E.plan.layout, E.plan.layout.byId[id], E.plan.hallDone); } catch (e) { E.sentCache[key] = []; } }
+      return E.sentCache[key];
+    }
+    function markBuilt(id, verified) {
+      if (!E.plan) return;
+      release(id); delete E.failed[id]; delete E.attempts[id];
+      E.plan.built[id] = true;
+      if (verified) E.verified[id] = true; else delete E.verified[id];
+      persist();
+      checkDone();
+    }
+    /** All units were sent; the sentinels were read back: decide built / try again / failed. */
+    function checkUnit(v) {
+      var id = v.id, now = env.now(), ok = 0, bad = 0, i, got;
+      var sent = sentinelsOf(id);
+      for (i = 0; i < sent.length; i++) {
+        try { got = env.blockAt(sent[i].x, sent[i].y, sent[i].z); } catch (e) { got = null; }
+        if (typeof got !== "string" || !got) continue;
+        if (blockMatches(sent[i].b, got)) ok++; else bad++;
+      }
+      if (ok + bad === 0) {                                   // nothing readable
+        if (E.canRead !== true) {
+          E.nullRuns++;
+          if (E.nullRuns >= 3) { E.canRead = false; say("Villagetown: I cannot read blocks back from the game here, so I build without checking (like before)."); hud(); }
+          markBuilt(id, false);                               // exactly as before
+          return;
+        }
+        if (!v.nullSince) v.nullSince = now;
+        if (now - v.nullSince < VERIFY_NULL_MS) { v.due = now + VERIFY_NULL_RECHECK_MS; E.verifying.push(v); return; }   // chunk not loaded on the client yet: wait
+      } else { E.canRead = true; E.nullRuns = 0; }
+      if (ok + bad > 0 && bad === 0) { markBuilt(id, true); return; }
+      var n = E.attempts[id] = (E.attempts[id] || 0) + 1;     // wrong, air, or unreadable for too long
+      if (n >= VERIFY_TRIES) {
+        release(id); E.failed[id] = true;
+        note(failedLines().join("; ") + " (/villagetown report has details)");
+        persist(); checkDone(); hud();
+      } else E.retry[id] = now + VERIFY_RETRY_MS;
+    }
+    function verifyStep() {
+      if (!E.plan || (!E.verifying.length && !hasRetry())) return;
+      var now = env.now(), due = [], rest = [], id, p = null;
+      E.verifying.forEach(function (v) { (now >= v.due ? due : rest).push(v); });
+      E.verifying = rest;
+      due.forEach(checkUnit);
+      for (id in E.retry) {
+        if (now < E.retry[id]) continue;
+        if (!p) p = env.pos();
+        var u = E.plan.layout.byId[id];
+        if (!u || E.plan.built[id]) { release(id); continue; }
+        if (p && unitFits(u, p) && !E.queued[id]) { delete E.retry[id]; E.queue.unshift(id); E.queued[id] = true; }   // only while the player is inside the loaded area
+      }
+    }
+    function hasRetry() { for (var k in E.retry) return true; return false; }
+    /** Anything still waiting for a check when the tour ends could not be verified. */
+    function failHolding() {
+      for (var id in E.holding) if (E.plan && !E.plan.built[id]) E.failed[id] = true;
+      E.holding = {}; E.retry = {}; E.verifying = [];
+    }
+
     function dist(p, u) { return Math.hypot(u.cx - p.x, u.cz - p.z); }
     // 1.8 only edits LOADED chunks: a square of (render distance x 16) blocks around the player is guaranteed loaded.
     // A unit built outside it silently fails but would still be marked built, so only build well inside it.
@@ -660,7 +814,7 @@
     function scan(p) {
       var L = E.plan.layout, cand = [];
       L.units.forEach(function (u) {
-        if (E.plan.built[u.id] || E.queued[u.id] || (E.fails[u.id] || 0) >= 3) return;
+        if (E.plan.built[u.id] || E.queued[u.id] || E.holding[u.id] || E.failed[u.id] || (E.fails[u.id] || 0) >= 3) return;
         if (cheb(p, u) <= BUILD_RADIUS && unitFits(u, p)) cand.push({ id: u.id, d: dist(p, u) });
       });
       cand.sort(function (a, b) { return a.d - b.d; });
@@ -668,10 +822,12 @@
     }
 
     function checkDone() {
-      if (E.plan && E.status === "running" && Object.keys(E.plan.built).length >= E.plan.layout.units.length) {
+      if (E.plan && E.status === "running" && Object.keys(E.plan.built).length + Object.keys(E.failed).length >= E.plan.layout.units.length) {
         if (E.tour) return;                       // the tour decides when it is over (it may still have a checking pass to do)
         E.status = "done";
-        say("Villagetown is finished: all " + E.plan.layout.plots.length + " plots and the wall are built.");
+        var fl = failedLines();
+        say(fl.length ? "Villagetown is finished, but not everything could be verified." : "Villagetown is finished: all " + E.plan.layout.plots.length + " plots and the wall are built.");
+        fl.forEach(say);
         hud();
       }
     }
@@ -686,8 +842,8 @@
         for (i = 0; i < E.queue.length; i++) { var d = dist(p, E.plan.layout.byId[E.queue[i]]); if (d < bd) { bd = d; bi = i; } }
         var id = E.queue.splice(bi, 1)[0];
         delete E.queued[id];
-        if (E.plan.built[id]) continue;
-        if (!unitFits(E.plan.layout.byId[id], p)) continue;   // walked away: the game would refuse these commands, do not build blind
+        if (E.plan.built[id] || E.failed[id]) { release(id); continue; }
+        if (!unitFits(E.plan.layout.byId[id], p)) { release(id); continue; }   // walked away: the game would refuse these commands, do not build blind
         return { kind: "unit", id: id, cmds: unitCmds(E.plan.layout.byId[id]).slice(), i: 0 };
       }
       return null;
@@ -699,9 +855,11 @@
         if (E.plan) { E.plan.hallDone = true; persist(); }
         say("Villagetown: the Command Block Hall is built (it was placed around x " + (E.hallAt ? E.hallAt.x : "?") + ", z " + (E.hallAt ? E.hallAt.z : "?") + "). Its command blocks run once; the builder repeats anything they missed.");
       } else if (E.plan) {
-        E.plan.built[job.id] = true;
-        persist();
-        checkDone();
+        if (canVerify() && sentinelsOf(job.id).length) {
+          // sent, but the game may have refused it silently: read blocks back before calling it built
+          E.holding[job.id] = true;
+          E.verifying.push({ id: job.id, due: env.now() + VERIFY_DELAY_MS, nullSince: 0 });
+        } else markBuilt(job.id, false);
       }
       hud();
     }
@@ -727,7 +885,7 @@
         if (p && !cmdLoaded(cmd, loadedTest(p, chunksRd()))) {
           if (!E.cur.waitSince) E.cur.waitSince = nowMs;
           if (E.cur.kind === "hall") { if (nowMs - E.cur.waitSince > 8000) note("the hall needs you nearby: go back to it so the game loads it"); }
-          else if (nowMs - E.cur.waitSince > 20000) { var dj = E.cur; E.cur = null; delete E.queued[dj.id]; }
+          else if (nowMs - E.cur.waitSince > 20000) { var dj = E.cur; E.cur = null; delete E.queued[dj.id]; release(dj.id); }
           return;
         }
         E.cur.waitSince = 0;
@@ -752,7 +910,7 @@
     // ---------- the tour: teleport from place to place so every chunk is loaded while it is built ----------
     function unbuiltNear(p) {
       var n = 0;
-      E.plan.layout.units.forEach(function (u) { if (!E.plan.built[u.id] && (E.fails[u.id] || 0) < 3 && cheb(p, u) <= BUILD_RADIUS && unitFits(u, p)) n++; });
+      E.plan.layout.units.forEach(function (u) { if (!E.plan.built[u.id] && !E.failed[u.id] && (E.fails[u.id] || 0) < 3 && cheb(p, u) <= BUILD_RADIUS && unitFits(u, p)) n++; });
       return n;
     }
     /** Stops that together cover every unbuilt unit: each stop covers what is within (radius - 4) blocks of it. */
@@ -783,7 +941,8 @@
       try { send("/effect @p 11 0"); } catch (e) { /* ignore */ }
       if (E.plan && ok) { try { send("/tp @p " + E.plan.origin.x + " " + (E.plan.origin.y + 1) + " " + E.plan.origin.z); } catch (e) { /* ignore */ } }
       if (why) say("Villagetown tour " + (ok ? "finished" : "stopped") + ": " + why);
-      else say("Villagetown tour " + (ok ? "finished: " + builtCount("p") + "/" + (E.plan ? E.plan.layout.plots.length : 0) + " plots and " + builtCount("w") + "/" + (E.plan ? E.plan.layout.walls.length : 0) + " wall pieces built. Anything missing: /villagetown tour redo." : "stopped."));
+      else say("Villagetown tour " + (ok ? "finished: " + builtCount("p") + "/" + (E.plan ? E.plan.layout.plots.length : 0) + " plots and " + builtCount("w") + "/" + (E.plan ? E.plan.layout.walls.length : 0) + " wall pieces built" + (verifyShown() ? ", " + verifiedCount() + "/" + (E.plan ? E.plan.layout.units.length : 0) + " verified" : "") + ". Anything missing: /villagetown tour redo." : "stopped."));
+      if (ok) failedLines().forEach(say);
       if (ok) checkDone();
       hud();
     }
@@ -796,12 +955,22 @@
           if (T.pass < T.passes) {
             // a second pass: forget what was built and check everything again (a command the game refused while it was
             // still loading the land leaves no trace, so only building it again proves it is there)
-            T.pass++; E.plan.built = {}; resetRuntime();
-            T.stops = tourStops(); T.i = 0;
-            say("Villagetown tour: pass " + T.pass + " of " + T.passes + ", checking everything again.");
+            if (E.verifying.length) return;       // let the last checks finish first
+            T.pass++;
+            if (E.canRead === true) {
+              // blocks can be read back: only units that are not verified are sent again
+              for (var bid in E.plan.built) if (!E.verified[bid]) delete E.plan.built[bid];
+              clearVerify(false); resetRuntime();
+              T.stops = tourStops(); T.i = 0;
+              say("Villagetown tour: pass " + T.pass + " of " + T.passes + ", " + (T.stops.length ? "sending again only what is not verified (" + (E.plan.layout.units.length - verifiedCount()) + " pieces)." : "everything is verified."));
+            } else {
+              E.plan.built = {}; clearVerify(false); resetRuntime();
+              T.stops = tourStops(); T.i = 0;
+              say("Villagetown tour: pass " + T.pass + " of " + T.passes + ", checking everything again.");
+            }
             persist(); hud();
             if (!T.stops.length) { endTour(true); return; }
-          } else { endTour(true); return; }
+          } else { if (E.verifying.length) return; failHolding(); endTour(true); return; }
         }
         var st = T.stops[T.i];
         try {
@@ -822,7 +991,7 @@
         }
       } else if (T.phase === "build") {
         var p = env.pos(), idle = !E.cur && E.queue.length === 0;
-        if ((idle && p && unbuiltNear(p) === 0) || now - T.stopAt > TOUR_STOP_MAX_MS) { T.i++; T.phase = "tp"; hud(); }
+        if ((idle && p && unbuiltNear(p) === 0 && !E.verifying.length) || now - T.stopAt > TOUR_STOP_MAX_MS) { T.i++; T.phase = "tp"; hud(); }
       }
     }
     function cmdTour(args) {
@@ -839,7 +1008,8 @@
         else { say("Usage: /villagetown tour [1|2|3 passes] [wait <seconds>] [redo]"); return; }
       }
       if (!E.plan) { cmdStart([DEFAULT_SIZE]); if (E.pending) cmdYes(); if (!E.plan) return; }
-      if (redoAll && E.plan) E.plan.built = {};
+      if (redoAll && E.plan) { E.plan.built = {}; E.verified = {}; }
+      clearVerify(false);                      // a new tour tries the failed pieces again
       var stops = tourStops();
       if (!stops.length) { say("Everything in the plan is already built. /villagetown redo rebuilds the plots near you."); return; }
       E.paused = false; E.status = "running"; E.lastScan = -1e9;
@@ -865,6 +1035,17 @@
         var T = E.tour, st = T.stops[Math.min(T.i, T.stops.length - 1)];
         o.push("tour: pass " + T.pass + "/" + T.passes + "  stop " + (T.i + 1) + "/" + T.stops.length + "  phase " + T.phase + (st ? "  target x " + st.x + " z " + st.z : "") + "  waited " + ((now - T.stopAt) / 1000).toFixed(0) + "s  fell-detected " + (T.fell ? "yes" : "no") + "  target hover y " + T.y0);
       } else o.push("tour: not running");
+      var sample = null, readsOk = false;
+      if (hasReader()) { try { if (p) sample = env.blockAt(Math.floor(p.x), Math.floor(p.y) - 1, Math.floor(p.z)); } catch (e) { sample = null; } readsOk = typeof sample === "string" && !!sample; }
+      o.push("block reading: " + (readsOk ? "yes" : "no") + " (sample at your feet: " + (readsOk ? sample : hasReader() ? "unreadable" : "not available in this client") + ")" + (E.canRead === false ? "  [gave up: nothing could be read while building]" : ""));
+      if (E.plan) {
+        o.push("verified " + verifiedCount() + "/" + L.units.length + "  failed " + Object.keys(E.failed).length + "  waiting for a check " + E.verifying.length + "  waiting to retry " + Object.keys(E.retry).length);
+        failedLines().forEach(function (l) { o.push("  " + l); });
+      }
+      var tail = [];
+      try { tail = typeof env.chatTail === "function" ? (env.chatTail(10) || []) : []; } catch (e) { tail = []; }
+      o.push("chat reading: " + (typeof env.chatTail === "function" ? (tail.length ? "yes" : "no lines seen yet") : "no") + "  - last " + Math.min(10, tail.length) + " reply lines from the game:");
+      tail.slice(-10).forEach(function (l) { o.push("  | " + String(l).replace(/§./g, "")); });
       o.push("");
       o.push("last messages from the builder:");
       E.chat.slice(-14).forEach(function (m) { o.push("  " + ago(m.t) + "  " + m.s.replace(/§./g, "")); });
@@ -924,6 +1105,8 @@
       var L = E.plan.layout, q = E.queue.length + (E.cur && E.cur.kind === "unit" ? 1 : 0);
       say("Villagetown " + E.plan.size + ": " + E.status + ", " + builtCount("p") + "/" + L.plots.length + " plots, walls " + builtCount("w") + "/" + L.walls.length + ", queued " + q + ", speed " + E.speed + ".");
       say("Loaded area: " + chunksRd() + " chunks around you (" + (E.rdUser ? "set by you" : renderChunks() ? "from your render distance" : "safe default, render distance not readable") + ")" + (E.radiusUser ? ", build radius " + E.radiusUser : "") + ". Centre x " + E.plan.origin.x + ", y " + E.plan.origin.y + ", z " + E.plan.origin.z + ". Hall: " + (E.plan.hallDone ? "built" : "not built") + ". Skipped too-long commands: " + E.skipped + ".");
+      if (hasReader() && E.canRead !== false) say("Verified " + verifiedCount() + "/" + L.units.length + " (read back from the game).");
+      failedLines().forEach(say);
       var key = E.key || saveKey(safeIdent(), E.plan.origin);
       say("Saved under " + (key.indexOf(STORE_PREFIX + "w.") === 0 ? "world id (UNVERIFIED): " : "origin coordinates: ") + key.slice(STORE_PREFIX.length) + (key.indexOf(STORE_PREFIX + "o.") === 0 ? ". New world? run /villagetown reset." : "."));
     }
@@ -1024,7 +1207,7 @@
           var pr = env.pos();
           if (!pr) { say("I cannot read your position. Are you in a world?"); break; }
           var nr = 0, rr = loadedRadius();
-          E.plan.layout.units.forEach(function (u) { if (E.plan.built[u.id] && cheb(pr, u) <= rr) { delete E.plan.built[u.id]; delete E.fails[u.id]; nr++; } });
+          E.plan.layout.units.forEach(function (u) { if ((E.plan.built[u.id] || E.failed[u.id]) && cheb(pr, u) <= rr) { delete E.plan.built[u.id]; delete E.fails[u.id]; delete E.verified[u.id]; delete E.failed[u.id]; delete E.attempts[u.id]; release(u.id); nr++; } });
           if (E.status === "done") E.status = "running";
           E.lastScan = -1e9; persist();
           say("Building " + nr + " plots near you again (this repairs half-built houses). " + (E.status === "stopped" ? "Type /villagetown resume to start." : ""));
@@ -1036,7 +1219,7 @@
             var key = E.plan ? (E.key || saveKey(safeIdent(), E.plan.origin)) : null;
             if (key) { env.store.remove(key); var idx = storeIndex(env.store).filter(function (k) { return k !== key; }); env.store.set(STORE_PREFIX + "index", JSON.stringify(idx)); }
           } catch (e) { /* storage blocked */ }
-          E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; clearHall(); E.tour = null; E.paused = false; E.key = null; resetRuntime();
+          E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; clearHall(); E.tour = null; E.paused = false; E.key = null; resetRuntime(); clearVerify(true);
           say("Villagetown forgotten (the blocks already built stay in the world)."); hud();
           break;
         default: say("Unknown option. Type /villagetown for help.");
@@ -1057,6 +1240,7 @@
       if (E.pending && now > E.pending.until) { E.pending = null; say("Villagetown start timed out. Type /villagetown start again."); }
       var active = (E.status === "running" || E.hallJob) && !E.paused;
       if (!active) return;
+      verifyStep();
       if (E.tour) {
         tourStep();
         // between a teleport and the end of the wait the game is still loading the land: build nothing (the commands would be refused)
@@ -1073,7 +1257,7 @@
 
     function leaveWorld() {
       E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; E.tour = null; E.paused = false; E.loaded = false; E.key = null; E.hallAt = null;
-      resetRuntime(); hud();
+      resetRuntime(); clearVerify(true); hud();
     }
 
     return { handle: handle, tick: tick, leaveWorld: leaveWorld, state: E, hudText: hudText };
@@ -1083,7 +1267,7 @@
     SIZES: SIZES, LANDMARKS: LANDMARKS, BUILD_RADIUS: BUILD_RADIUS, COMMANDS_PER_SECOND: COMMANDS_PER_SECOND, HALL_REACH: HALL_REACH,
     makeLayout: makeLayout, unitCommands: unitCommands, hallCommands: hallCommands, hallCells: hallCells, wellCmds: wellCmds,
     render: render, renderFit: renderFit, commandCost: commandCost, loadedTest: loadedTest, cmdLoaded: cmdLoaded, cmdsLoaded: cmdsLoaded, renderAll: renderAll, fillVolume: fillVolume, trimToHall: trimToHall,
-    sanitizeSave: sanitizeSave, saveKey: saveKey, createEngine: createEngine, STORE_PREFIX: STORE_PREFIX
+    sentinelsFor: sentinelsFor, blockMatches: blockMatches, sanitizeSave: sanitizeSave, saveKey: saveKey, createEngine: createEngine, STORE_PREFIX: STORE_PREFIX
   };
   if (typeof module === "object" && module && module.exports) module.exports = api;
 
@@ -1143,7 +1327,14 @@
         return jc ? !!(jc.$theWorld && jc.$thePlayer) : true;
       } catch (e) { return false; }
     }
-    function say(text) { try { ModAPI.displayToChat(text); } catch (e) { /* not in a world */ } }
+    var ownLines = [], ownBusy = false;     // what this mod printed itself, so chatErrors() shows only the game's replies
+    function plain(t) { return String(t).replace(/\u00a7./g, ""); }
+    function say(text) {
+      ownLines.push(plain(text)); if (ownLines.length > 120) ownLines.shift();
+      ownBusy = true;
+      try { ModAPI.displayToChat(text); } catch (e) { /* not in a world */ }
+      ownBusy = false;
+    }
     function sendCmd(text) { ModAPI.player.sendChatMessage(ModAPI.util.str(text)); }
 
     // The report panel: plain text the player can select and copy (click in it, Cmd+A, Cmd+C), Esc closes it.
@@ -1185,6 +1376,111 @@
       return { id: "", kind: "none" };
     }
 
+    // ---------- reading the world and the chat (closed loop) ----------
+    // Block ids of Minecraft 1.8 for the blocks the village uses (Block.getIdFromBlock is VERIFIED: ModAPI.util.getIdFromBlock,
+    // core/postinit.js line 1254). The names are the 1.8 registry names, so they match the names in the commands.
+    var BLOCK_NAMES = { 0: "air", 1: "stone", 2: "grass", 3: "dirt", 4: "cobblestone", 5: "planks", 8: "flowing_water", 9: "water", 12: "sand", 13: "gravel",
+      17: "log", 18: "leaves", 20: "glass", 24: "sandstone", 35: "wool", 42: "iron_block", 44: "stone_slab", 45: "brick_block", 47: "bookshelf",
+      48: "mossy_cobblestone", 50: "torch", 58: "crafting_table", 61: "furnace", 62: "lit_furnace", 63: "standing_sign", 64: "wooden_door",
+      85: "fence", 89: "glowstone", 92: "cake", 98: "stonebrick", 102: "glass_pane", 137: "command_block", 145: "anvil", 152: "redstone_block",
+      155: "quartz_block", 161: "leaves2", 162: "log2", 169: "sea_lantern", 170: "hay_block" };
+    function rawOf(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
+    var bpCtor = null;
+    /** BlockPos(int,int,int) through the reflect constructors; each candidate is tested once (getX/getY/getZ must come back). */
+    function blockPosCtor() {
+      if (bpCtor) return bpCtor;
+      var ids = ModAPI.is_1_12 ? ["net.minecraft.util.math.BlockPos", "net.minecraft.util.BlockPos"] : ["net.minecraft.util.BlockPos", "net.minecraft.util.math.BlockPos"];
+      for (var i = 0; i < ids.length && !bpCtor; i++) {
+        var cls = null;
+        try { cls = ModAPI.reflect.getClassById(ids[i]); } catch (e) { cls = null; }
+        var list = (cls && cls.constructors) || [];
+        for (var j = 0; j < list.length && !bpCtor; j++) {
+          if (list[j].length !== 3) continue;
+          try { var t = ModAPI.util.wrap(list[j](1, 2, 3)); if (t.getX() === 1 && t.getY() === 2 && t.getZ() === 3) bpCtor = list[j]; } catch (e) { /* next constructor */ }
+        }
+      }
+      return bpCtor;
+    }
+    /** Lower-case block name at integer x,y,z in the CLIENT world, or null when it cannot be read (not in a world, chunk not
+     *  received yet, API missing). UNVERIFIED: world.getBlockState, state.getBlock, getChunkFromBlockCoords(..).isEmpty are vanilla 1.8
+     *  methods; the Injector docs say ModAPI.world is a WorldClient but show no example of calling them. */
+    function blockAt(x, y, z) {
+      try {
+        if (!inWorld() || typeof x !== "number" || y < 0 || y > 255) return null;
+        var ctor = blockPosCtor();
+        if (!ctor) return null;
+        var pos = ctor(x, y, z);
+        try {                                                  // a chunk the client has not received is an EmptyChunk: unreadable, not "air"
+          var ch = ModAPI.world.getChunkFromBlockCoords(pos);
+          if (ch && ch.isEmpty()) return null;
+        } catch (e) { /* cannot tell: read the block anyway (air then simply fails a check) */ }
+        var st = ModAPI.world.getBlockState(pos);
+        if (!st) return null;
+        var id = ModAPI.util.getIdFromBlock(rawOf(st.getBlock()));
+        if (typeof id !== "number" || !isFinite(id)) return null;
+        return BLOCK_NAMES[id] || ("block#" + id);
+      } catch (e) { return null; }
+    }
+
+    // Chat lines. Two ways, both UNVERIFIED (the docs list no client "message received" event; "receivechatmessage" is server only):
+    //  1. read the chat GUI list: ModAPI.javaClient.$ingameGUI.$persistantChatGUI (these two field names ARE verified, core/postinit.js
+    //     line 889, displayToChat) -> getCorrective().chatLines (vanilla GuiNewChat; index 0 = newest) -> ChatLine.getChatComponent().getUnformattedText().
+    //  2. hook GuiNewChat.printChatMessage (its method name is verified at postinit line 889; replacing methods through ModAPI.hooks.methods
+    //     is verified at line 1047 for sendChatMessage). It may have been inlined by TeaVM, so it is only a fallback.
+    var hookBuf = [], hookNames = [];
+    function hookChat() {
+      ["nmcg_GuiNewChat_printChatMessage", "nmcg_GuiNewChat_printChatMessageWithOptionalDeletion"].forEach(function (nm) {
+        try {
+          var orig = ModAPI.hooks.methods[nm];
+          if (typeof orig !== "function") return;
+          ModAPI.hooks.methods[nm] = function ($this, $comp) {
+            var r = orig.apply(this, arguments);
+            try { if (!ownBusy && $comp && hookBuf[hookBuf.length - 1] !== $comp) { hookBuf.push($comp); if (hookBuf.length > 60) hookBuf.shift(); } } catch (e) { /* never break the chat */ }
+            return r;
+          };
+          hookNames.push(nm);
+        } catch (e) { /* hook not possible */ }
+      });
+    }
+    function compText(comp) { try { return plain(jstr(ModAPI.util.wrap(rawOf(comp)).getUnformattedText())); } catch (e) { return ""; } }
+    /** Every line in the chat GUI, oldest first; null when the list cannot be read. */
+    function chatLinesAll(max) {
+      try {
+        var gui = ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI);
+        var cg = typeof gui.getCorrective === "function" ? gui.getCorrective() : gui;
+        var lines = cg.chatLines, n = lines.size(), out = [];
+        for (var i = 0; i < n && i < max; i++) {
+          var cl = lines.get(i), t = "";
+          try { t = compText(cl.getChatComponent()); } catch (e) { t = ""; }
+          if (!t) { try { t = compText(cl.lineString); } catch (e) { t = ""; } }
+          out.push(t);
+        }
+        return out.reverse();
+      } catch (e) { return null; }
+    }
+    /** The newest lines the GAME printed (command replies such as "Cannot place blocks outside of the world"), not this mod's own. */
+    function chatErrors(n) {
+      n = n || 10;
+      try {
+        var all = chatLinesAll(80);
+        if (!all) all = hookBuf.slice(-60).map(compText);
+        return all.filter(function (t) { return t && ownLines.indexOf(t) < 0; }).slice(-n);
+      } catch (e) { return []; }
+    }
+    var chatMode = "";
+    /** One probe: print a tagged line, then see whether the chat GUI list (or the hook) saw it. */
+    function probeChat() {
+      var tag = "[Villagetown chat check " + Math.floor(Math.random() * 1e6) + "]";
+      ownLines.push(tag);
+      var before = hookBuf.length, mark = hookBuf[hookBuf.length - 1];
+      try { ModAPI.displayToChat(tag); } catch (e) { /* ignore */ }
+      var all = chatLinesAll(10);
+      if (all && all.indexOf(tag) >= 0) return "chat lines";
+      var seen = hookBuf.length !== before || hookBuf[hookBuf.length - 1] !== mark;
+      return seen ? "hook (only confirmed once a game reply arrives)" : "";
+    }
+    try { hookChat(); } catch (e) { /* ignore */ }
+
     var store = {
       get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
       set: function (k, v) { localStorage.setItem(k, v); },
@@ -1208,7 +1504,8 @@
     }
 
     var engine = createEngine({
-      now: function () { return Date.now(); }, chunks: chunks, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud, report: showReport
+      now: function () { return Date.now(); }, chunks: chunks, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud, report: showReport,
+      blockAt: blockAt, chatTail: chatErrors
     });
 
     ModAPI.addEventListener("sendchatmessage", function (ev) {
@@ -1222,12 +1519,24 @@
       } catch (e) { say("Villagetown error: " + e); }
     });
 
-    var wasIn = false;
+    var wasIn = false, probeAt = 0, probeTries = 0, probeDone = true;
     ModAPI.addEventListener("update", function () {
       try {
         var now = inWorld();
         if (!now) { if (wasIn) { wasIn = false; engine.leaveWorld(); } return; }
+        if (!wasIn) { probeDone = false; probeTries = 0; probeAt = Date.now() + 3000; }
         wasIn = true;
+        if (!probeDone && Date.now() >= probeAt) {
+          // probe once per world visit: can this client read blocks and chat lines? (retried for a few seconds while the land loads)
+          var p0 = pos(), sample = p0 ? blockAt(Math.floor(p0.x), Math.floor(p0.y) - 1, Math.floor(p0.z)) : null;
+          probeTries++;
+          if (sample !== null || probeTries >= 8) {
+            probeDone = true;
+            chatMode = probeChat();
+            say("Villagetown: block reading: " + (sample !== null ? "yes (under your feet: " + sample + ")" : "no") + ", chat reading: " + (chatMode ? "yes (" + chatMode + ")" : "no") + "." +
+              (sample === null ? " Without block reading the builder cannot check its work." : ""));
+          } else probeAt = Date.now() + 1000;
+        }
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
