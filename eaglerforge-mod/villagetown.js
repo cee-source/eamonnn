@@ -374,42 +374,68 @@
 
   // =====================================================================================
   // Pure part 3: the Command Block Hall.
-  // 20x20 outside (18x18 inside), 6 high, glass roof, floor of stone brick, well in the middle.
+  // 20x20 outside (18x18 inside), 6 high, glass roof, floor of stone brick, well in the middle, two layers of command blocks.
   // Command blocks (placed at hall floor level + 1) each hold ONE short command with "~" coordinates, and a
   // redstone_block placed next to each one runs it. Command blocks only run in LOADED chunks, so the hall can
   // only do nearby work; the lazy builder does everything else (and repeats anything the hall did).
   // =====================================================================================
+  /** Command-block cells: two layers (floor level + 1 and + 3), a block every 3 in x and every 2 in z; the
+   *  redstone block that fires a cell goes at x + 1. The area around the well is left free. */
   function hallCells(L) {
-    var ox = L.origin.x, oz = L.origin.z, cells = [], i, j;
-    for (j = 0; j < 9; j++) {
-      for (i = 0; i < 6; i++) {
-        var dx = -9 + 3 * i, dz = -9 + 2 * j;             // command block at (dx,dz), redstone block at (dx+1,dz)
-        if (Math.abs(dz) <= 2 && ((dx >= -2 && dx <= 2) || (dx + 1 >= -2 && dx + 1 <= 2))) continue;   // keep the well area free
-        cells.push({ x: ox + dx, z: oz + dz });
+    var ox = L.origin.x, oz = L.origin.z, cells = [], layer, i, j;
+    for (layer = 0; layer < 2; layer++) {
+      for (j = 0; j < 9; j++) {
+        for (i = 0; i < 6; i++) {
+          var dx = -9 + 3 * i, dz = -9 + 2 * j;
+          if (Math.abs(dz) <= 2 && ((dx >= -2 && dx <= 2) || (dx + 1 >= -2 && dx + 1 <= 2))) continue;   // keep the well area free
+          cells.push({ x: ox + dx, z: oz + dz, dy: 1 + 2 * layer });
+        }
       }
     }
     return cells;
   }
 
-  /** Structured commands the hall's command blocks should hold: nearest units first, only things in loaded range. */
-  function hallTaskCommands(L) {
-    var ox = L.origin.x, oz = L.origin.z, order = L.units.filter(function (u) { return u.kind !== "square"; });
-    order.sort(function (a, b) { return Math.hypot(a.cx - ox, a.cz - oz) - Math.hypot(b.cx - ox, b.cz - oz); });
-    var tasks = [];
-    order.forEach(function (u) {
-      if (Math.hypot(u.cx - ox, u.cz - oz) > HALL_REACH - 8) return;
-      unitCommands(L, u, { hallBuilt: true }).forEach(function (c) {
-        if (c.t === "summon" || (c.nbt && c.nbt.indexOf('"') >= 0)) return;   // quotes cannot go into the Command tag here
-        var far = c.a.some(function (v, i) { var k = i % 3; return k !== 1 && Math.abs(v - (k === 0 ? ox : oz)) > HALL_REACH; });
-        if (!far) tasks.push(c);
-      });
-    });
-    return tasks;
+  /** A hollow or outline box as plain solid /fill faces: each one is short enough to fit inside a command block
+   *  (the one-piece "... hollow" command is the longest of all and used to be dropped, leaving houses without walls). */
+  function expandShell(c) {
+    if (c.t !== "fill" || (c.m !== "hollow" && c.m !== "outline")) return [c];
+    var a = c.a, x1 = Math.min(a[0], a[3]), x2 = Math.max(a[0], a[3]), y1 = Math.min(a[1], a[4]), y2 = Math.max(a[1], a[4]),
+      z1 = Math.min(a[2], a[5]), z2 = Math.max(a[2], a[5]), out = [];
+    var f = function (xa, ya, za, xb, yb, zb) { return F(xa, ya, za, xb, yb, zb, c.b, c.d); };
+    out.push(f(x1, y1, z1, x2, y1, z2));                    // floor row
+    out.push(f(x1, y2, z1, x2, y2, z2));                    // ceiling row
+    out.push(f(x1, y1 + 1, z1, x1, y2 - 1, z2));            // west wall
+    out.push(f(x2, y1 + 1, z1, x2, y2 - 1, z2));            // east wall
+    out.push(f(x1 + 1, y1 + 1, z1, x2 - 1, y2 - 1, z1));    // north wall
+    out.push(f(x1 + 1, y1 + 1, z2, x2 - 1, y2 - 1, z2));    // south wall
+    if (c.m === "hollow" && x2 - x1 >= 2 && y2 - y1 >= 2 && z2 - z1 >= 2) out.push(F(x1 + 1, y1 + 1, z1 + 1, x2 - 1, y2 - 1, z2 - 1, "air"));
+    return out;
   }
 
-  /** All chat commands that build the hall. Returns { cmds: [strings], blocksUsed, skipped }. */
+  /** The buildings the hall's command blocks can build COMPLETELY (a half-built house is worse than none):
+   *  landmarks first, then streets, then houses and shops, nearest first. Only things in the loaded area. */
+  function hallUnits(L) {
+    var ox = L.origin.x, oz = L.origin.z, rank = { landmark: 0, street: 1, house: 2, shop: 2 }, out = [];
+    var order = L.units.filter(function (u) { return u.type !== "wall" && rank[u.kind] !== undefined; });
+    order.sort(function (a, b) { return rank[a.kind] - rank[b.kind] || Math.hypot(a.cx - ox, a.cz - oz) - Math.hypot(b.cx - ox, b.cz - oz); });
+    order.forEach(function (u) {
+      if (Math.hypot(u.cx - ox, u.cz - oz) > HALL_REACH - 8) return;
+      var tasks = [], far = false;
+      unitCommands(L, u, { hallBuilt: true }).forEach(function (c) {
+        if (c.t === "summon" || (c.nbt && c.nbt.indexOf('"') >= 0)) return;   // villagers cannot go into a command block here; the builder adds them
+        expandShell(c).forEach(function (e) {
+          if (e.t === "raw") return;
+          if (e.a.some(function (v, i) { var k = i % 3; return k !== 1 && Math.abs(v - (k === 0 ? ox : oz)) > HALL_REACH; })) far = true;
+          tasks.push(e);
+        });
+      });
+      if (!far && tasks.length) out.push({ unit: u, tasks: tasks });
+    });
+    return out;
+  }
+
   function hallCommands(L) {
-    var gy = L.gy, hr = L.hallRect, ox = L.origin.x, oz = L.origin.z, s = [], skipped = 0;
+    var gy = L.gy, hr = L.hallRect, ox = L.origin.x, oz = L.origin.z, s = [], skippedUnits = 0;
     s.push(RAW("/gamerule commandBlockOutput false"));
     s.push(F(hr.x0, gy + 1, hr.z0, hr.x1, gy + 13, hr.z1, "air"));
     s.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt", 0, "keep"));
@@ -421,20 +447,30 @@
     s.push(F(hr.x1, gy + 1, oz - 1, hr.x1, gy + 3, oz + 1, "air"));
     [[-6, -6], [6, -6], [-6, 6], [6, 6]].forEach(function (o) { s.push(B(ox + o[0], gy + 6, oz + o[1], "sea_lantern")); });
     wellCmds(gy, ox, oz).forEach(function (c) { s.push(c); });
-    var cells = hallCells(L), tasks = hallTaskCommands(L), placed = [], used = 0;
-    for (var t = 0; t < tasks.length && used < cells.length; t++) {
-      var cell = cells[used], base = [cell.x, gy + 1, cell.z];
-      var inner = renderFit(tasks[t], base);
-      var cb = inner ? B(cell.x, gy + 1, cell.z, "command_block", 0, '{Command:"' + inner + '"}') : null;
-      var outer = cb ? renderFit(cb, null) : null;
-      if (!outer || inner.indexOf('"') >= 0) { skipped++; continue; }
-      placed.push({ cell: cell, cb: cb });
-      used++;
-    }
+    // Whole buildings only: a unit goes into command blocks only if EVERY one of its commands fits; otherwise
+    // the lazy builder builds it later. Cells are used in order, so a unit's commands run in the right order.
+    var cells = hallCells(L), placed = [], used = 0, built = [];
+    hallUnits(L).forEach(function (hu) {
+      if (used + hu.tasks.length > cells.length) { skippedUnits++; return; }
+      var assigned = [], ok = true, i;
+      for (i = 0; i < hu.tasks.length; i++) {
+        var cell = cells[used + i], base = [cell.x, gy + cell.dy, cell.z];
+        var inner = renderFit(hu.tasks[i], base);
+        var cb = inner && inner.indexOf('"') < 0 ? B(cell.x, gy + cell.dy, cell.z, "command_block", 0, '{Command:"' + inner + '"}') : null;
+        var outer = cb ? renderFit(cb, null) : null;
+        if (!outer) { ok = false; break; }
+        assigned.push({ cell: cell, cb: cb });
+      }
+      if (!ok) { skippedUnits++; return; }
+      assigned.forEach(function (a) { placed.push(a); });
+      used += hu.tasks.length;
+      built.push(hu.unit);
+    });
     placed.forEach(function (p) { s.push(p.cb); });
-    placed.forEach(function (p) { s.push(B(p.cell.x + 1, gy + 1, p.cell.z, "redstone_block")); });   // the redstone blocks run them
+    placed.forEach(function (p) { s.push(B(p.cell.x + 1, gy + p.cell.dy, p.cell.z, "redstone_block")); });   // the redstone blocks run them
     var r = renderAll(s, null);
-    return { cmds: r.out, blocksUsed: placed.length, skipped: skipped + r.skipped };
+    return { cmds: r.out, blocksUsed: placed.length, skipped: skippedUnits + r.skipped, units: built.map(function (u) { return u.id; }),
+      names: built.map(function (u) { return u.kind === "landmark" && u.lm ? u.lm.name : u.kind; }) };
   }
 
   // =====================================================================================
@@ -727,7 +763,8 @@
       if (resumeAt > 0) say("Found an unfinished hall (it got to step " + rec.i + " of " + rec.total + "). Continuing from step " + resumeAt + ".");
       say("Building the Command Block Hall at x " + origin.x + ", z " + origin.z + ": " + h.cmds.length + " commands, " + h.blocksUsed + " command blocks. It takes about a minute: do not reload the page, but if you must, type /villagetown hall again afterwards.");
       say("Command blocks only run in loaded chunks, so they handle the nearby terraforming; the lazy builder does the rest.");
-      if (h.skipped) say(h.skipped + " hall commands were too long for a command block and were skipped (the builder does them instead).");
+      if (h.names && h.names.length) say("Its command blocks build these completely: " + h.names.join(", ") + ". The rest is built by /villagetown go as you walk around.");
+      if (h.skipped) say(h.skipped + " buildings did not fit into the command blocks; the builder does them instead.");
       hud();
     }
 
@@ -963,7 +1000,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v8 loaded. Type /villagetown", true);
+    banner("Villagetown builder v9 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
