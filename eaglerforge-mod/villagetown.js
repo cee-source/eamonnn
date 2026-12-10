@@ -37,6 +37,7 @@
   var PLOT = 16;                // plot size (blocks)
   var QUEUE_MAX = 8;            // never hold more than this many queued units
   var CONFIRM_MS = 30000;
+  var SAFE_RADIUS = 22;         // used when the render distance cannot be read: fine for a render distance of 2 chunks or more
   var HALL_KEY = STORE_PREFIX + "hall";   // progress of an unfinished hall, so a page reload does not lose it
   var HALL_FRESH_MS = 30 * 60 * 1000;     // an unfinished hall record older than this is ignored
   var HALL_REACH = 60;          // hall command blocks only target blocks this close to the hall (loaded area)
@@ -446,7 +447,7 @@
     var built = [];
     if (Array.isArray(o.built)) o.built.forEach(function (id) { if (typeof id === "string" && /^[pw]\d+(_\d+)?$/.test(id) && built.length < 5000) built.push(id); });
     var sp = n(o.speed);
-    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND };
+    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0 };
   }
   function saveKey(ident, origin) {
     if (ident && ident.kind !== "none" && ident.id) return STORE_PREFIX + "w." + ident.id;
@@ -465,7 +466,7 @@
     var E = {
       plan: null,            // { layout, origin, size, built:{id:true}, hallDone }
       status: "idle",        // idle | running | paused | stopped | done
-      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS,
+      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0,
       queue: [], queued: {}, cur: null, hallJob: null, pending: null, hallAt: null,
       paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null
     };
@@ -490,7 +491,7 @@
     function persist() {
       if (!E.plan) return;
       try {
-        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed };
+        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0 };
         env.store.set(key, JSON.stringify(data));
         E.key = key;
         if (key.indexOf(STORE_PREFIX + "o.") === 0) {
@@ -547,18 +548,27 @@
       var built = {}; data.built.forEach(function (id) { built[id] = true; });
       E.plan = makePlan(data.size, data.origin, built, data.hallDone);
       E.speed = data.speed;
+      E.radiusUser = data.radius || 0;
       E.status = "stopped";
       say("Villagetown: found a saved village (" + data.size + ", " + builtCount("p") + "/" + E.plan.layout.plots.length + " plots built). Type /villagetown resume to continue.");
     }
 
     function dist(p, u) { return Math.hypot(u.cx - p.x, u.cz - p.z); }
+    // 1.8 only edits LOADED chunks: a square of (render distance x 16) blocks around the player is guaranteed loaded.
+    // A unit built outside it silently fails but would still be marked built, so only build well inside it.
+    function cheb(p, u) { return Math.max(Math.abs(u.cx - p.x), Math.abs(u.cz - p.z)); }
+    function renderChunks() { try { var v = env.chunks && env.chunks(); return typeof v === "number" && v >= 2 && v <= 32 ? v : null; } catch (e) { return null; } }
+    function loadedRadius() {
+      if (E.radiusUser) return E.radiusUser;
+      var rd = renderChunks();
+      return rd ? Math.min(BUILD_RADIUS, rd * 16 - 10) : SAFE_RADIUS;   // plot half-width 8 + a margin of 2
+    }
 
     function scan(p) {
       var L = E.plan.layout, cand = [];
       L.units.forEach(function (u) {
         if (E.plan.built[u.id] || E.queued[u.id] || (E.fails[u.id] || 0) >= 3) return;
-        var d = dist(p, u);
-        if (d <= E.radius) cand.push({ id: u.id, d: d });
+        if (cheb(p, u) <= loadedRadius()) cand.push({ id: u.id, d: dist(p, u) });
       });
       cand.sort(function (a, b) { return a.d - b.d; });
       for (var i = 0; i < cand.length && E.queue.length < QUEUE_MAX; i++) { E.queue.push(cand[i].id); E.queued[cand[i].id] = true; }
@@ -583,7 +593,7 @@
         var id = E.queue.splice(bi, 1)[0];
         delete E.queued[id];
         if (E.plan.built[id]) continue;
-        if (bd > E.radius + 16) continue;                // walked away: those chunks may be unloaded, do not build blind
+        if (cheb(p, E.plan.layout.byId[id]) > loadedRadius() + 8) continue;   // walked away: those chunks may be unloaded, do not build blind
         var r = renderAll(unitCommands(E.plan.layout, E.plan.layout.byId[id], { hallBuilt: E.plan.hallDone }), null);
         E.skipped += r.skipped;
         return { kind: "unit", id: id, cmds: r.out, i: 0 };
@@ -639,7 +649,7 @@
     function help() {
       say("Villagetown (builds a walled village as you walk; use a NEW world, cheats ON):");
       say("/villagetown start [small|medium|full]  then  /villagetown yes");
-      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall");
+      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | radius <8-64> | redo");
     }
 
     function cmdStart(args) {
@@ -672,7 +682,7 @@
       E.status = "running";
       E.lastScan = -1e9;
       persist();
-      say("Villagetown started. Walk around: plots within " + E.radius + " blocks are built, " + E.speed + " commands per second.");
+      say("Villagetown started. Walk around: plots within " + loadedRadius() + " blocks are built, " + E.speed + " commands per second.");
       say("Command blocks and /fill only work in loaded chunks, so stay within about 4 chunks of what is being built.");
       hud();
     }
@@ -681,7 +691,7 @@
       if (!E.plan) { say("No village yet. Type /villagetown start."); return; }
       var L = E.plan.layout, q = E.queue.length + (E.cur && E.cur.kind === "unit" ? 1 : 0);
       say("Villagetown " + E.plan.size + ": " + E.status + ", " + builtCount("p") + "/" + L.plots.length + " plots, walls " + builtCount("w") + "/" + L.walls.length + ", queued " + q + ", speed " + E.speed + ".");
-      say("Centre x " + E.plan.origin.x + ", y " + E.plan.origin.y + ", z " + E.plan.origin.z + ". Hall: " + (E.plan.hallDone ? "built" : "not built") + ". Skipped too-long commands: " + E.skipped + ".");
+      say("Build radius " + loadedRadius() + (E.radiusUser ? " (set by you)" : renderChunks() ? " (from your render distance, " + renderChunks() + " chunks)" : " (safe default: render distance not readable)") + ". Centre x " + E.plan.origin.x + ", y " + E.plan.origin.y + ", z " + E.plan.origin.z + ". Hall: " + (E.plan.hallDone ? "built" : "not built") + ". Skipped too-long commands: " + E.skipped + ".");
       var key = E.key || saveKey(safeIdent(), E.plan.origin);
       say("Saved under " + (key.indexOf(STORE_PREFIX + "w.") === 0 ? "world id (UNVERIFIED): " : "origin coordinates: ") + key.slice(STORE_PREFIX.length) + (key.indexOf(STORE_PREFIX + "o.") === 0 ? ". New world? run /villagetown reset." : "."));
     }
@@ -742,6 +752,24 @@
           break;
         }
         case "hall": cmdHall(); break;
+        case "radius": {
+          var rn = parseInt(args[1], 10);
+          if (!(rn >= 8 && rn <= 64)) { say("Radius is how far from you it builds, 8 to 64 blocks (now " + loadedRadius() + "). Keep it under your render distance in blocks (chunks x 16). Houses half built? Try /villagetown radius 20."); break; }
+          E.radiusUser = rn; persist(); say("Build radius set to " + rn + " blocks.");
+          break;
+        }
+        case "redo": {
+          if (!E.plan) { say("No village yet. Type /villagetown start."); break; }
+          var pr = env.pos();
+          if (!pr) { say("I cannot read your position. Are you in a world?"); break; }
+          var nr = 0, rr = loadedRadius();
+          E.plan.layout.units.forEach(function (u) { if (E.plan.built[u.id] && cheb(pr, u) <= rr) { delete E.plan.built[u.id]; delete E.fails[u.id]; nr++; } });
+          if (E.status === "done") E.status = "running";
+          E.lastScan = -1e9; persist();
+          say("Building " + nr + " plots near you again (this repairs half-built houses). " + (E.status === "stopped" ? "Type /villagetown resume to start." : ""));
+          hud();
+          break;
+        }
         case "reset":
           try {
             var key = E.plan ? (E.key || saveKey(safeIdent(), E.plan.origin)) : null;
@@ -817,6 +845,16 @@
     // Player position: ModAPI.player.posX / posY / posZ (VERIFIED: used in the Injector VClip tutorial).
     // The "corrective" proxy is only a fallback for TeaVM's renamed fields (documented in the quirks page).
     function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+    // Render distance in chunks. UNVERIFIED field name (vanilla GameSettings.renderDistanceChunks); null when unreadable,
+    // in which case the engine uses its safe default radius.
+    function chunks() {
+      try {
+        var gs = ModAPI.mc.gameSettings, v = gs.renderDistanceChunks;
+        if (typeof v !== "number" && typeof gs.getCorrective === "function") v = gs.getCorrective().renderDistanceChunks;
+        return typeof v === "number" ? v : null;
+      } catch (e) { return null; }
+    }
+
     function pos() {
       try {
         var pl = ModAPI.player;
@@ -881,7 +919,7 @@
     }
 
     var engine = createEngine({
-      now: function () { return Date.now(); }, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud
+      now: function () { return Date.now(); }, chunks: chunks, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud
     });
 
     ModAPI.addEventListener("sendchatmessage", function (ev) {
@@ -904,7 +942,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v6 loaded. Type /villagetown", true);
+    banner("Villagetown builder v7 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
