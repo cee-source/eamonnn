@@ -38,11 +38,14 @@
   var QUEUE_MAX = 8;            // never hold more than this many queued units
   var CONFIRM_MS = 30000;
   var RESUME_FRESH_MS = 30 * 60 * 1000;   // a village saved less than this long ago continues by itself after a reload
+  var TOUR_WAIT_MS = 9000;       // after a teleport: time for the game to load or generate the chunks around you
+  var TOUR_STOP_MAX_MS = 150000; // never stay longer than this at one stop
   var SAFE_RADIUS = 22;         // used when the render distance cannot be read: fine for a render distance of 2 chunks or more
   var HALL_KEY = STORE_PREFIX + "hall";   // progress of an unfinished hall, so a page reload does not lose it
   var HALL_FRESH_MS = 30 * 60 * 1000;     // an unfinished hall record older than this is ignored
   var HALL_REACH = 60;          // hall command blocks only target blocks this close to the hall (loaded area)
-  var SIZES = { small: { cols: 6, rows: 5 }, medium: { cols: 12, rows: 10 }, full: { cols: 25, rows: 20 } };
+  var SIZES = { small: { cols: 6, rows: 5 }, town: { cols: 9, rows: 9 }, medium: { cols: 12, rows: 10 }, full: { cols: 25, rows: 20 } };
+  var DEFAULT_SIZE = "town";           // 49 houses, 8 shops, 7 named buildings, a 150 x 150 block walled village
 
   // On-screen status box so a failed start is visible without opening the console (same as warrior-diary).
   function banner(text, good, tries) {
@@ -269,7 +272,9 @@
     var s = p.size, h = p.h;
     var fx = p.x0 + 2 + Math.floor((12 - s) / 2), fz = p.z0 + 2 + Math.floor((12 - s) / 2);
     var roofs = [["cobblestone", 0], ["planks", 5], ["brick_block", 0]];
-    return boxCmds(gy, fx, fz, s, s, s === 11 ? 5 : 4, ["planks", h % 3], roofs[(h >>> 3) % 3]);
+    var c = boxCmds(gy, fx, fz, s, s, s === 11 ? 5 : 4, ["planks", h % 3], roofs[(h >>> 3) % 3]);
+    c.push(SM(fx + Math.floor(s / 2), gy + 1, fz + Math.floor(s / 2) - 1, ["{Profession:" + ((h >>> 11) % 5) + ",NoAI:1b}"]));   // the villager who lives here
+    return c;
   }
 
   function shopCmds(gy, p) {
@@ -335,7 +340,8 @@
     var gy = L.gy, hr = L.hallRect, c = [];
     if (!hallBuilt) {
       // If the hall already stands, never clear or pave: the hall owns this area.
-      c.push(F(hr.x0, gy + 1, hr.z0, hr.x1, gy + 13, hr.z1, "air"));
+      // Air only over the plot itself (16 x 16): the 2-block strip around it belongs to the neighbours, whose roofs overhang it.
+      c.push(F(L.origin.x - 8, gy + 1, L.origin.z - 8, L.origin.x + 7, gy + 13, L.origin.z + 7, "air"));
       c.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt", 0, "keep"));
       c.push(F(hr.x0, gy, hr.z0, hr.x1, gy, hr.z1, "stonebrick"));
     }
@@ -373,17 +379,44 @@
   }
 
   // =====================================================================================
+  // Pure part 2b: which commands can the game run from where the player stands?
+  // 1.8 refuses /fill ("Cannot place blocks outside of the world") unless the chunk at EVERY sample position is
+  // loaded, and the samples run from the region's minimum corner in steps of 16 up to 15 blocks PAST its maximum
+  // corner (CommandFill: for z = z1; z < z2 + 16; z += 16, for x = x1; x < x2 + 16; x += 16). The game loads the
+  // chunks within (render distance) chunks of the player's chunk. A refused command does nothing and says nothing
+  // to the builder, so every unit is checked here BEFORE it is sent.
+  // =====================================================================================
+  function loadedTest(p, rd) {
+    var pcx = Math.floor(p.x / 16), pcz = Math.floor(p.z / 16);
+    return function (x, z) { return Math.abs((x >> 4) - pcx) <= rd && Math.abs((z >> 4) - pcz) <= rd; };
+  }
+  function cmdLoaded(cmd, isLoaded) {
+    var m = /^\/fill (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)/.exec(cmd);
+    if (m) {
+      var x1 = Math.min(+m[1], +m[4]), x2 = Math.max(+m[1], +m[4]), z1 = Math.min(+m[3], +m[6]), z2 = Math.max(+m[3], +m[6]), x, z;
+      for (z = z1; z < z2 + 16; z += 16) for (x = x1; x < x2 + 16; x += 16) if (!isLoaded(x, z)) return false;
+      return true;
+    }
+    var b = /^\/setblock (-?\d+) (-?\d+) (-?\d+)/.exec(cmd) || /^\/summon \S+ (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/.exec(cmd);
+    return b ? isLoaded(Math.floor(+b[1]), Math.floor(+b[3])) : true;
+  }
+  function cmdsLoaded(cmds, isLoaded) {
+    for (var i = 0; i < cmds.length; i++) if (!cmdLoaded(cmds[i], isLoaded)) return false;
+    return true;
+  }
+
+  // =====================================================================================
   // Pure part 3: the Command Block Hall.
-  // 20x20 outside (18x18 inside), 6 high, glass roof, floor of stone brick, well in the middle, two layers of command blocks.
+  // 20x20 outside (18x18 inside), 6 high, glass roof, floor of stone brick, well in the middle, three layers of command blocks.
   // Command blocks (placed at hall floor level + 1) each hold ONE short command with "~" coordinates, and a
   // redstone_block placed next to each one runs it. Command blocks only run in LOADED chunks, so the hall can
   // only do nearby work; the lazy builder does everything else (and repeats anything the hall did).
   // =====================================================================================
-  /** Command-block cells: two layers (floor level + 1 and + 3), a block every 3 in x and every 2 in z; the
+  /** Command-block cells: three layers (floor level + 1, + 3 and + 5), a block every 3 in x and every 2 in z; the
    *  redstone block that fires a cell goes at x + 1. The area around the well is left free. */
   function hallCells(L) {
     var ox = L.origin.x, oz = L.origin.z, cells = [], layer, i, j;
-    for (layer = 0; layer < 2; layer++) {
+    for (layer = 0; layer < 3; layer++) {
       for (j = 0; j < 9; j++) {
         for (i = 0; i < 6; i++) {
           var dx = -9 + 3 * i, dz = -9 + 2 * j;
@@ -414,15 +447,16 @@
 
   /** The buildings the hall's command blocks can build COMPLETELY (a half-built house is worse than none):
    *  landmarks first, then streets, then houses and shops, nearest first. Only things in the loaded area. */
-  function hallUnits(L) {
-    var ox = L.origin.x, oz = L.origin.z, rank = { landmark: 0, street: 1, house: 2, shop: 2 }, out = [];
+  function hallUnits(L, rd) {
+    var ox = L.origin.x, oz = L.origin.z, isL = loadedTest({ x: ox + 0.5, z: oz + 0.5 }, rd || 2), rank = { landmark: 0, street: 1, house: 2, shop: 2 }, out = [];
     var order = L.units.filter(function (u) { return u.type !== "wall" && rank[u.kind] !== undefined; });
     order.sort(function (a, b) { return rank[a.kind] - rank[b.kind] || Math.hypot(a.cx - ox, a.cz - oz) - Math.hypot(b.cx - ox, b.cz - oz); });
     order.forEach(function (u) {
       if (Math.hypot(u.cx - ox, u.cz - oz) > HALL_REACH - 8) return;
+      if (!cmdsLoaded(renderAll(unitCommands(L, u, { hallBuilt: true }), null).out, isL)) return;   // the game could not run these from the hall
       var tasks = [], far = false;
       unitCommands(L, u, { hallBuilt: true }).forEach(function (c) {
-        if (c.t === "summon" || (c.nbt && c.nbt.indexOf('"') >= 0)) return;   // villagers cannot go into a command block here; the builder adds them
+        if ((c.t === "summon" && !c.alts.some(function (a) { return a.indexOf('"') < 0; })) || (c.nbt && c.nbt.indexOf('"') >= 0)) return;   // named villagers and signs have quotes: the builder adds them
         expandShell(c).forEach(function (e) {
           if (e.t === "raw") return;
           if (e.a.some(function (v, i) { var k = i % 3; return k !== 1 && Math.abs(v - (k === 0 ? ox : oz)) > HALL_REACH; })) far = true;
@@ -434,7 +468,7 @@
     return out;
   }
 
-  function hallCommands(L) {
+  function hallCommands(L, opts) {
     var gy = L.gy, hr = L.hallRect, ox = L.origin.x, oz = L.origin.z, s = [], skippedUnits = 0;
     s.push(RAW("/gamerule commandBlockOutput false"));
     s.push(F(hr.x0, gy + 1, hr.z0, hr.x1, gy + 13, hr.z1, "air"));
@@ -450,7 +484,7 @@
     // Whole buildings only: a unit goes into command blocks only if EVERY one of its commands fits; otherwise
     // the lazy builder builds it later. Cells are used in order, so a unit's commands run in the right order.
     var cells = hallCells(L), placed = [], used = 0, built = [];
-    hallUnits(L).forEach(function (hu) {
+    hallUnits(L, opts && opts.rd).forEach(function (hu) {
       if (used + hu.tasks.length > cells.length) { skippedUnits++; return; }
       var assigned = [], ok = true, i;
       for (i = 0; i < hu.tasks.length; i++) {
@@ -484,7 +518,7 @@
     var built = [];
     if (Array.isArray(o.built)) o.built.forEach(function (id) { if (typeof id === "string" && /^[pw]\d+(_\d+)?$/.test(id) && built.length < 5000) built.push(id); });
     var sp = n(o.speed);
-    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0, at: typeof o.at === "number" && isFinite(o.at) ? o.at : 0 };
+    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0, chunks: n(o.chunks) >= 2 && n(o.chunks) <= 32 ? n(o.chunks) : 0, at: typeof o.at === "number" && isFinite(o.at) ? o.at : 0 };
   }
   function saveKey(ident, origin) {
     if (ident && ident.kind !== "none" && ident.id) return STORE_PREFIX + "w." + ident.id;
@@ -503,7 +537,7 @@
     var E = {
       plan: null,            // { layout, origin, size, built:{id:true}, hallDone }
       status: "idle",        // idle | running | paused | stopped | done
-      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0,
+      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS, radiusUser: 0, rdUser: 0, tour: null, cache: {},
       queue: [], queued: {}, cur: null, hallJob: null, pending: null, hallAt: null,
       paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null
     };
@@ -520,6 +554,7 @@
       if (!E.plan) return E.hallJob ? "Villagetown: building the hall..." + hallProg() : null;
       var L = E.plan.layout, t = "Villagetown: " + builtCount("p") + "/" + L.plots.length + " plots built, walls " + builtCount("w") + "/" + L.walls.length;
       if (E.hallJob) t += " | building the hall" + hallProg();
+      if (E.tour) t += " | tour stop " + Math.min(E.tour.i + 1, E.tour.stops.length) + "/" + E.tour.stops.length;
       if (E.paused) t += " [paused]"; else if (E.status === "stopped") t += " [stopped]"; else if (E.status === "done") t += " [done]";
       return t;
     }
@@ -528,7 +563,7 @@
     function persist() {
       if (!E.plan) return;
       try {
-        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0, at: env.now() };
+        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0, chunks: E.rdUser || 0, at: env.now() };
         env.store.set(key, JSON.stringify(data));
         E.key = key;
         if (key.indexOf(STORE_PREFIX + "o.") === 0) {
@@ -585,7 +620,7 @@
       var built = {}; data.built.forEach(function (id) { built[id] = true; });
       E.plan = makePlan(data.size, data.origin, built, data.hallDone);
       E.speed = data.speed;
-      E.radiusUser = data.radius || 0;
+      E.radiusUser = data.radius || 0; E.rdUser = data.chunks || 0;
       var age = env.now() - (data.at || 0);
       if (data.at && age >= -60000 && age <= RESUME_FRESH_MS && data.built.length < E.plan.layout.units.length) {
         // reloaded while it was building (a laggy game makes you do that): carry on by itself
@@ -602,17 +637,26 @@
     // A unit built outside it silently fails but would still be marked built, so only build well inside it.
     function cheb(p, u) { return Math.max(Math.abs(u.cx - p.x), Math.abs(u.cz - p.z)); }
     function renderChunks() { try { var v = env.chunks && env.chunks(); return typeof v === "number" && v >= 2 && v <= 32 ? v : null; } catch (e) { return null; } }
-    function loadedRadius() {
+    function chunksRd() { return E.rdUser || renderChunks() || 2; }   // 2 = the smallest render distance the game allows
+    function loadedRadius() {                                          // only a display/limit value now: unitFits() is the real test
       if (E.radiusUser) return E.radiusUser;
-      var rd = renderChunks();
-      return rd ? Math.min(BUILD_RADIUS, rd * 16 - 10) : SAFE_RADIUS;   // plot half-width 8 + a margin of 2
+      return Math.min(BUILD_RADIUS, chunksRd() * 16 - 12);
+    }
+    function unitCmds(u) {
+      var key = u.id + (E.plan && E.plan.hallDone ? "h" : "");
+      return E.cache[key] || (E.cache[key] = renderAll(unitCommands(E.plan.layout, u, { hallBuilt: E.plan.hallDone }), null).out);
+    }
+    /** Would the game run every command of this unit if the player stood at p? */
+    function unitFits(u, p) {
+      if (E.radiusUser && cheb(p, u) > E.radiusUser) return false;
+      return cmdsLoaded(unitCmds(u), loadedTest(p, chunksRd()));
     }
 
     function scan(p) {
       var L = E.plan.layout, cand = [];
       L.units.forEach(function (u) {
         if (E.plan.built[u.id] || E.queued[u.id] || (E.fails[u.id] || 0) >= 3) return;
-        if (cheb(p, u) <= loadedRadius()) cand.push({ id: u.id, d: dist(p, u) });
+        if (cheb(p, u) <= BUILD_RADIUS && unitFits(u, p)) cand.push({ id: u.id, d: dist(p, u) });
       });
       cand.sort(function (a, b) { return a.d - b.d; });
       for (var i = 0; i < cand.length && E.queue.length < QUEUE_MAX; i++) { E.queue.push(cand[i].id); E.queued[cand[i].id] = true; }
@@ -620,6 +664,7 @@
 
     function checkDone() {
       if (E.plan && E.status === "running" && Object.keys(E.plan.built).length >= E.plan.layout.units.length) {
+        if (E.tour) { endTour(true); }
         E.status = "done";
         say("Villagetown is finished: all " + E.plan.layout.plots.length + " plots and the wall are built.");
         hud();
@@ -637,10 +682,8 @@
         var id = E.queue.splice(bi, 1)[0];
         delete E.queued[id];
         if (E.plan.built[id]) continue;
-        if (cheb(p, E.plan.layout.byId[id]) > loadedRadius() + 8) continue;   // walked away: those chunks may be unloaded, do not build blind
-        var r = renderAll(unitCommands(E.plan.layout, E.plan.layout.byId[id], { hallBuilt: E.plan.hallDone }), null);
-        E.skipped += r.skipped;
-        return { kind: "unit", id: id, cmds: r.out, i: 0 };
+        if (!unitFits(E.plan.layout.byId[id], p)) continue;   // walked away: the game would refuse these commands, do not build blind
+        return { kind: "unit", id: id, cmds: unitCmds(E.plan.layout.byId[id]).slice(), i: 0 };
       }
       return null;
     }
@@ -671,7 +714,19 @@
           if (!E.cur) return;
         }
         if (E.cur.i >= E.cur.cmds.length) { var fj = E.cur; E.cur = null; finish(fj); continue; }
-        var cmd = E.cur.cmds[E.cur.i++];
+        // Check EVERY command against the loaded area from where the player stands NOW: walking away mid-build would make
+        // the game refuse the rest silently. Wait for the player to come back; give up on a unit after 20 seconds
+        // (it is not marked built, so it is tried again when the player is near).
+        var cmd = E.cur.cmds[E.cur.i];
+        if (!p) p = env.pos();
+        if (p && !cmdLoaded(cmd, loadedTest(p, chunksRd()))) {
+          if (!E.cur.waitSince) E.cur.waitSince = nowMs;
+          if (E.cur.kind === "hall") { if (nowMs - E.cur.waitSince > 8000) note("the hall needs you nearby: go back to it so the game loads it"); }
+          else if (nowMs - E.cur.waitSince > 20000) { var dj = E.cur; E.cur = null; delete E.queued[dj.id]; }
+          return;
+        }
+        E.cur.waitSince = 0;
+        E.cur.i++;
         try {
           env.send(cmd);
         } catch (e) {
@@ -689,18 +744,94 @@
       }
     }
 
+    // ---------- the tour: teleport from place to place so every chunk is loaded while it is built ----------
+    function unbuiltNear(p) {
+      var n = 0;
+      E.plan.layout.units.forEach(function (u) { if (!E.plan.built[u.id] && (E.fails[u.id] || 0) < 3 && cheb(p, u) <= BUILD_RADIUS && unitFits(u, p)) n++; });
+      return n;
+    }
+    /** Stops that together cover every unbuilt unit: each stop covers what is within (radius - 4) blocks of it. */
+    function tourStops() {
+      var L = E.plan.layout, left = L.units.filter(function (u) { return !E.plan.built[u.id]; });
+      left.sort(function (a, b) {
+        var ra = Math.round(a.cz / 32), rb = Math.round(b.cz / 32);
+        return ra !== rb ? ra - rb : (ra % 2 ? b.cx - a.cx : a.cx - b.cx);     // snake through the village
+      });
+      var stops = [];
+      while (left.length) {
+        var u = left[0], x = Math.round(u.cx), z = Math.round(u.cz);
+        if (u.type === "wall") {                                                 // stand just inside the wall, not in it
+          if (u.side === "N") z += 5; else if (u.side === "S") z -= 5; else if (u.side === "W") x += 5; else if (u.side === "E") x -= 5;
+        }
+        var st = { x: x, z: z };
+        if (!unitFits(u, st)) { st = { x: Math.round(u.cx), z: Math.round(u.cz) }; }     // the shifted spot is too far: stand on the unit itself
+        var before = left.length;
+        left = left.filter(function (v) { return !(cheb(st, v) <= BUILD_RADIUS && unitFits(v, st)) && v !== u; });
+        if (left.length === before) left = left.slice(1);                              // cannot happen; never loop forever
+        stops.push(st);
+      }
+      return stops;
+    }
+    function endTour(ok, why) {
+      var T = E.tour; if (!T) return;
+      E.tour = null;
+      try { env.send("/effect @p 11 0"); } catch (e) { /* ignore */ }
+      if (E.plan && ok) { try { env.send("/tp @p " + E.plan.origin.x + " " + (E.plan.origin.y + 1) + " " + E.plan.origin.z); } catch (e) { /* ignore */ } }
+      if (why) say("Villagetown tour " + (ok ? "finished" : "stopped") + ": " + why);
+      else say("Villagetown tour " + (ok ? "finished: " + builtCount("p") + "/" + (E.plan ? E.plan.layout.plots.length : 0) + " plots built. Anything missing: /villagetown tour again." : "stopped."));
+      hud();
+    }
+    function tourStep() {
+      var T = E.tour;
+      if (!T || E.paused || E.hallJob || !E.plan) return;
+      var now = env.now();
+      if (T.phase === "tp") {
+        if (T.i >= T.stops.length) { endTour(true); return; }
+        var st = T.stops[T.i];
+        try {
+          env.send("/effect @p 11 600 4");                                      // Resistance V: no fall, suffocation or any other damage
+          env.send("/tp @p " + st.x + " " + (E.plan.layout.gy + 12) + " " + st.z);
+        } catch (e) { endTour(false, "a command could not be sent (" + (e && e.message || e) + ")"); return; }
+        T.phase = "wait"; T.until = now + T.waitMs; T.stopAt = now; E.lastScan = -1e9;
+        resetRuntime(); if (!(E.cur && E.cur.kind === "hall")) E.cur = null;   // units not finished here start again at their own stop
+        hud();
+      } else if (T.phase === "wait") {
+        if (now >= T.until) { T.phase = "build"; E.lastScan = -1e9; }
+      } else if (T.phase === "build") {
+        var p = env.pos(), idle = !E.cur && E.queue.length === 0;
+        if ((idle && p && unbuiltNear(p) === 0) || now - T.stopAt > TOUR_STOP_MAX_MS) { T.i++; T.phase = "tp"; hud(); }
+      }
+    }
+    function cmdTour(args) {
+      if (E.tour) { say("A tour is already running. /villagetown stop ends it."); return; }
+      var waitMs = TOUR_WAIT_MS;
+      if (String(args[0] || "").toLowerCase() === "wait") {
+        var ws = parseInt(args[1], 10);
+        if (!(ws >= 3 && ws <= 60)) { say("Usage: /villagetown tour wait <3-60 seconds>: how long to wait after each teleport for the game to load the land (now " + Math.round(TOUR_WAIT_MS / 1000) + ")."); return; }
+        waitMs = ws * 1000;
+      }
+      if (!E.plan) { cmdStart([DEFAULT_SIZE]); if (E.pending) cmdYes(); if (!E.plan) return; }
+      var stops = tourStops();
+      if (!stops.length) { say("Everything in the plan is already built. /villagetown redo rebuilds the plots near you."); return; }
+      E.paused = false; E.status = "running"; E.lastScan = -1e9;
+      E.tour = { stops: stops, i: 0, phase: "tp", until: 0, stopAt: 0, waitMs: waitMs };
+      say("Tour: " + stops.length + " stops, about a minute each. You get teleported from place to place while the village is built, and you take no damage (Resistance). Do not reload the page: if you must, type /villagetown tour again to continue. /villagetown stop ends it.");
+      hud();
+    }
+
     // ---------- chat commands ----------
     function help() {
       say("Villagetown (builds a walled village as you walk; use a NEW world, cheats ON):");
-      say("Easiest: /villagetown go   (starts or continues the village, then walk around slowly)");
-      say("or: /villagetown start [small|medium|full]  then  /villagetown yes");
-      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | radius <8-64> | redo");
+      say("Hands-free: /villagetown all   (plan + hall + a teleport tour that builds everything, wall and villagers too)");
+      say("Or: /villagetown go   (build as you walk around slowly)");
+      say("or: /villagetown start [small|town|medium|full]  then  /villagetown yes");
+      say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | tour | chunks <2-32> | radius <8-64> | redo");
     }
 
     function cmdStart(args) {
       if (E.plan) { say("A village is already planned. Use /villagetown resume to continue it or /villagetown reset to forget it."); return; }
-      var name = String(args[0] || "full").toLowerCase();
-      if (!SIZES[name]) { say("Size must be small, medium or full."); return; }
+      var name = String(args[0] || DEFAULT_SIZE).toLowerCase();
+      if (!SIZES[name]) { say("Size must be small, town, medium or full."); return; }
       var p = env.pos();
       if (!p) { say("I cannot read your position. Are you in a world?"); return; }
       var origin = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
@@ -736,7 +867,7 @@
       if (!E.plan) { say("No village yet. Type /villagetown start."); return; }
       var L = E.plan.layout, q = E.queue.length + (E.cur && E.cur.kind === "unit" ? 1 : 0);
       say("Villagetown " + E.plan.size + ": " + E.status + ", " + builtCount("p") + "/" + L.plots.length + " plots, walls " + builtCount("w") + "/" + L.walls.length + ", queued " + q + ", speed " + E.speed + ".");
-      say("Build radius " + loadedRadius() + (E.radiusUser ? " (set by you)" : renderChunks() ? " (from your render distance, " + renderChunks() + " chunks)" : " (safe default: render distance not readable)") + ". Centre x " + E.plan.origin.x + ", y " + E.plan.origin.y + ", z " + E.plan.origin.z + ". Hall: " + (E.plan.hallDone ? "built" : "not built") + ". Skipped too-long commands: " + E.skipped + ".");
+      say("Loaded area: " + chunksRd() + " chunks around you (" + (E.rdUser ? "set by you" : renderChunks() ? "from your render distance" : "safe default, render distance not readable") + ")" + (E.radiusUser ? ", build radius " + E.radiusUser : "") + ". Centre x " + E.plan.origin.x + ", y " + E.plan.origin.y + ", z " + E.plan.origin.z + ". Hall: " + (E.plan.hallDone ? "built" : "not built") + ". Skipped too-long commands: " + E.skipped + ".");
       var key = E.key || saveKey(safeIdent(), E.plan.origin);
       say("Saved under " + (key.indexOf(STORE_PREFIX + "w.") === 0 ? "world id (UNVERIFIED): " : "origin coordinates: ") + key.slice(STORE_PREFIX.length) + (key.indexOf(STORE_PREFIX + "o.") === 0 ? ". New world? run /villagetown reset." : "."));
     }
@@ -746,14 +877,14 @@
       var p = env.pos();
       if (!p) { say("I cannot read your position. Are you in a world?"); return; }
       var origin = E.plan ? E.plan.origin : { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
-      var size = E.plan ? E.plan.size : "small", rec = loadHall(), resumeAt = 0;
+      var size = E.plan ? E.plan.size : DEFAULT_SIZE, rec = loadHall(), resumeAt = 0;
       // An unfinished hall from before a page reload: continue it from where it stopped.
       if (rec && Math.hypot(rec.origin.x - origin.x, rec.origin.z - origin.z) <= (E.plan ? 2 : 40)) {
         if (!E.plan) { origin = rec.origin; size = rec.size; }
         resumeAt = Math.max(0, rec.i - 4);
       }
       if (Math.hypot(p.x - origin.x, p.z - origin.z) > 40) { say("Stand within 40 blocks of the village centre (x " + origin.x + ", z " + origin.z + ") first: command blocks only run in loaded chunks."); return; }
-      var L = E.plan ? E.plan.layout : makeLayout(origin, size), h = hallCommands(L);
+      var L = E.plan ? E.plan.layout : makeLayout(origin, size), h = hallCommands(L, { rd: chunksRd() });
       if (rec && rec.total && rec.total !== h.cmds.length) resumeAt = 0;
       E.hallJob = { cmds: h.cmds, started: false, startAt: Math.min(resumeAt, h.cmds.length) };
       E.hallAt = { x: origin.x, y: origin.y, z: origin.z };
@@ -786,7 +917,7 @@
           else say("Villagetown is " + E.status + ".");
           break;
         case "stop":
-          E.hallJob = null; clearHall(); resetRuntime(); E.paused = false;
+          E.hallJob = null; clearHall(); endTour(false); resetRuntime(); E.paused = false;
           if (E.plan && E.status !== "done") E.status = "stopped";
           say("Villagetown stopped. Progress is saved; /villagetown resume continues."); hud();
           break;
@@ -804,12 +935,27 @@
             if (E.status === "stopped" || E.status === "done" || E.status === "idle") E.status = "running";
             E.lastScan = -1e9; persist(); say("Villagetown is building. Walk around slowly."); hud();
           } else {
-            cmdStart([args[1] || "small"]);
+            cmdStart([args[1] || DEFAULT_SIZE]);
             if (E.pending) cmdYes();
           }
           break;
         }
         case "hall": cmdHall(); break;
+        case "tour": cmdTour(args.slice(1)); break;
+        case "all": {
+          // the hands-free way: plan the village, build the hall, then tour every part of it
+          if (!E.plan) { cmdStart([args[1] || DEFAULT_SIZE]); if (E.pending) cmdYes(); }
+          if (!E.plan) break;
+          if (!E.plan.hallDone && !E.hallJob) cmdHall();
+          cmdTour([]);
+          break;
+        }
+        case "chunks": {
+          var cn = parseInt(args[1], 10);
+          if (!(cn >= 2 && cn <= 32)) { say("Usage: /villagetown chunks <2-32>: your render distance in chunks (now " + chunksRd() + (E.rdUser ? ", set by you" : renderChunks() ? ", read from the game" : ", the safe default") + "). Houses half built? Try /villagetown chunks 2."); break; }
+          E.rdUser = cn; E.cache = {}; persist(); say("Loaded area set to " + cn + " chunks around you.");
+          break;
+        }
         case "radius": {
           var rn = parseInt(args[1], 10);
           if (!(rn >= 8 && rn <= 64)) { say("Radius is how far from you it builds, 8 to 64 blocks (now " + loadedRadius() + "). Keep it under your render distance in blocks (chunks x 16). Houses half built? Try /villagetown radius 20."); break; }
@@ -833,7 +979,7 @@
             var key = E.plan ? (E.key || saveKey(safeIdent(), E.plan.origin)) : null;
             if (key) { env.store.remove(key); var idx = storeIndex(env.store).filter(function (k) { return k !== key; }); env.store.set(STORE_PREFIX + "index", JSON.stringify(idx)); }
           } catch (e) { /* storage blocked */ }
-          E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; clearHall(); E.paused = false; E.key = null; resetRuntime();
+          E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; clearHall(); E.tour = null; E.paused = false; E.key = null; resetRuntime();
           say("Villagetown forgotten (the blocks already built stay in the world)."); hud();
           break;
         default: say("Unknown option. Type /villagetown for help.");
@@ -854,6 +1000,11 @@
       if (E.pending && now > E.pending.until) { E.pending = null; say("Villagetown start timed out. Type /villagetown start again."); }
       var active = (E.status === "running" || E.hallJob) && !E.paused;
       if (!active) return;
+      if (E.tour) {
+        tourStep();
+        // between a teleport and the end of the wait the game is still loading the land: build nothing (the commands would be refused)
+        if (E.tour && E.tour.phase !== "build" && !E.hallJob) return;
+      }
       if (E.status === "running" && E.plan && now - E.lastScan >= 1000) {
         E.lastScan = now;
         var p = env.pos();
@@ -864,7 +1015,7 @@
     }
 
     function leaveWorld() {
-      E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; E.paused = false; E.loaded = false; E.key = null; E.hallAt = null;
+      E.plan = null; E.status = "idle"; E.pending = null; E.hallJob = null; E.tour = null; E.paused = false; E.loaded = false; E.key = null; E.hallAt = null;
       resetRuntime(); hud();
     }
 
@@ -874,7 +1025,7 @@
   var api = {
     SIZES: SIZES, LANDMARKS: LANDMARKS, BUILD_RADIUS: BUILD_RADIUS, COMMANDS_PER_SECOND: COMMANDS_PER_SECOND, HALL_REACH: HALL_REACH,
     makeLayout: makeLayout, unitCommands: unitCommands, hallCommands: hallCommands, hallCells: hallCells, wellCmds: wellCmds,
-    render: render, renderFit: renderFit, commandCost: commandCost, renderAll: renderAll, fillVolume: fillVolume, trimToHall: trimToHall,
+    render: render, renderFit: renderFit, commandCost: commandCost, loadedTest: loadedTest, cmdLoaded: cmdLoaded, cmdsLoaded: cmdsLoaded, renderAll: renderAll, fillVolume: fillVolume, trimToHall: trimToHall,
     sanitizeSave: sanitizeSave, saveKey: saveKey, createEngine: createEngine, STORE_PREFIX: STORE_PREFIX
   };
   if (typeof module === "object" && module && module.exports) module.exports = api;
@@ -1000,7 +1151,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v9 loaded. Type /villagetown", true);
+    banner("Villagetown builder v12 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
