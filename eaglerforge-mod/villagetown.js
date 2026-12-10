@@ -20,7 +20,7 @@
  * Every command is cut at 100 characters, "/fill" is limited to 32768 blocks, and in 1.8 /fill and
  * /setblock only work inside LOADED chunks (about the render distance around you). So the village is built
  * LAZILY: once a second the mod reads your position and queues the plots and wall pieces whose centre is
- * within BUILD_RADIUS (48) blocks; it sends at most COMMANDS_PER_TICK (2) commands per tick. Walk around
+ * within BUILD_RADIUS (48) blocks; it sends at most COMMANDS_PER_SECOND (4) commands per second of REAL time (never catching up after a lag spike). Walk around
  * to grow the village. Command blocks in the hall ALSO only run inside loaded chunks.
  *
  * Verified from the Injector docs/source: update event every client tick, sendchatmessage event with
@@ -32,8 +32,8 @@
 
   var STORE_PREFIX = "villagetown.v1.";
   var BUILD_RADIUS = 48;        // plots/wall pieces whose centre is nearer than this get queued
-  var COMMANDS_PER_TICK = 2;    // default speed
-  var MAX_SPEED = 6;
+  var COMMANDS_PER_SECOND = 4;  // default speed: real-time rate, so a laggy game is never flooded
+  var MAX_SPEED = 20;
   var PLOT = 16;                // plot size (blocks)
   var QUEUE_MAX = 8;            // never hold more than this many queued units
   var CONFIRM_MS = 30000;
@@ -193,7 +193,7 @@
     var c = [];
     if (rect.x1 < rect.x0 || rect.z1 < rect.z0) return c;
     c.push(F(rect.x0, gy + 1, rect.z0, rect.x1, gy + 13, rect.z1, "air"));
-    c.push(F(rect.x0, gy - 6, rect.z0, rect.x1, gy - 1, rect.z1, "dirt"));
+    c.push(F(rect.x0, gy - 6, rect.z0, rect.x1, gy - 1, rect.z1, "dirt", 0, "keep"));
     c.push(F(rect.x0, gy, rect.z0, rect.x1, gy, rect.z1, "gravel"));
     if (grassRect) {
       var g = { x0: Math.max(grassRect.x0, rect.x0), x1: Math.min(grassRect.x1, rect.x1), z0: Math.max(grassRect.z0, rect.z0), z1: Math.min(grassRect.z1, rect.z1) };
@@ -323,7 +323,7 @@
     if (!hallBuilt) {
       // If the hall already stands, never clear or pave: the hall owns this area.
       c.push(F(hr.x0, gy + 1, hr.z0, hr.x1, gy + 13, hr.z1, "air"));
-      c.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt"));
+      c.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt", 0, "keep"));
       c.push(F(hr.x0, gy, hr.z0, hr.x1, gy, hr.z1, "stonebrick"));
     }
     return c.concat(wellCmds(gy, L.origin.x, L.origin.z));
@@ -399,7 +399,7 @@
     var gy = L.gy, hr = L.hallRect, ox = L.origin.x, oz = L.origin.z, s = [], skipped = 0;
     s.push(RAW("/gamerule commandBlockOutput false"));
     s.push(F(hr.x0, gy + 1, hr.z0, hr.x1, gy + 13, hr.z1, "air"));
-    s.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt"));
+    s.push(F(hr.x0, gy - 6, hr.z0, hr.x1, gy - 1, hr.z1, "dirt", 0, "keep"));
     s.push(F(hr.x0, gy, hr.z0, hr.x1, gy + 6, hr.z1, "stonebrick", 0, "hollow"));          // floor, walls, roof; inside becomes air
     s.push(F(hr.x0 + 1, gy + 6, hr.z0 + 1, hr.x1 - 1, gy + 6, hr.z1 - 1, "glass"));       // glass roof
     s.push(F(ox - 1, gy + 1, hr.z0, ox + 1, gy + 3, hr.z0, "air"));                       // four doorways
@@ -435,7 +435,7 @@
     var built = [];
     if (Array.isArray(o.built)) o.built.forEach(function (id) { if (typeof id === "string" && /^[pw]\d+(_\d+)?$/.test(id) && built.length < 5000) built.push(id); });
     var sp = n(o.speed);
-    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_TICK };
+    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND };
   }
   function saveKey(ident, origin) {
     if (ident && ident.kind !== "none" && ident.id) return STORE_PREFIX + "w." + ident.id;
@@ -454,7 +454,7 @@
     var E = {
       plan: null,            // { layout, origin, size, built:{id:true}, hallDone }
       status: "idle",        // idle | running | paused | stopped | done
-      speed: COMMANDS_PER_TICK, radius: BUILD_RADIUS,
+      speed: COMMANDS_PER_SECOND, credit: 0, lastProc: 0, radius: BUILD_RADIUS,
       queue: [], queued: {}, cur: null, hallJob: null, pending: null, hallAt: null,
       paused: false, lastScan: -1e9, loaded: false, fails: {}, skipped: 0, lastErr: "", key: null
     };
@@ -576,7 +576,12 @@
     }
 
     function process() {
-      var budget = E.speed, p = null;
+      // Real-time rate limit: E.speed commands per second. Time that passed during a lag spike (more than
+      // 400 ms between two ticks) earns no credit, so the builder never "catches up" in a burst.
+      var nowMs = env.now(), dt = nowMs - E.lastProc, p = null;
+      E.lastProc = nowMs;
+      if (dt > 0 && dt < 400) E.credit = Math.min(2, E.credit + dt * E.speed / 1000);
+      var budget = Math.floor(E.credit);
       while (budget > 0) {
         if (!E.cur) {
           if (!p) p = env.pos();
@@ -592,7 +597,7 @@
           else { E.fails[j.id] = (E.fails[j.id] || 0) + 1; note("a command could not be sent (" + (e && e.message || e) + ")"); }
           return;
         }
-        budget--;
+        budget--; E.credit -= 1;
         if (E.cur && E.cur.kind === "hall" && E.cur.i % 10 === 0) hud();
         if (E.cur.i >= E.cur.cmds.length) { var fj2 = E.cur; E.cur = null; finish(fj2); }
       }
@@ -635,7 +640,7 @@
       E.status = "running";
       E.lastScan = -1e9;
       persist();
-      say("Villagetown started. Walk around: plots within " + E.radius + " blocks are built, " + E.speed + " commands per tick.");
+      say("Villagetown started. Walk around: plots within " + E.radius + " blocks are built, " + E.speed + " commands per second.");
       say("Command blocks and /fill only work in loaded chunks, so stay within about 4 chunks of what is being built.");
       hud();
     }
@@ -690,8 +695,8 @@
         case "status": cmdStatus(); break;
         case "speed": {
           var n = parseInt(args[1], 10);
-          if (!(n >= 1 && n <= MAX_SPEED)) { say("Speed is commands per tick, 1 to " + MAX_SPEED + " (now " + E.speed + "). A laggy computer wants 1 or 2."); break; }
-          E.speed = n; persist(); say("Speed set to " + n + " command" + (n === 1 ? "" : "s") + " per tick.");
+          if (!(n >= 1 && n <= MAX_SPEED)) { say("Speed is commands per second, 1 to " + MAX_SPEED + " (now " + E.speed + "). A laggy computer wants 1 to 3."); break; }
+          E.speed = n; persist(); say("Speed set to " + n + " command" + (n === 1 ? "" : "s") + " per second.");
           break;
         }
         case "hall": cmdHall(); break;
@@ -737,7 +742,7 @@
   }
 
   var api = {
-    SIZES: SIZES, LANDMARKS: LANDMARKS, BUILD_RADIUS: BUILD_RADIUS, COMMANDS_PER_TICK: COMMANDS_PER_TICK, HALL_REACH: HALL_REACH,
+    SIZES: SIZES, LANDMARKS: LANDMARKS, BUILD_RADIUS: BUILD_RADIUS, COMMANDS_PER_SECOND: COMMANDS_PER_SECOND, HALL_REACH: HALL_REACH,
     makeLayout: makeLayout, unitCommands: unitCommands, hallCommands: hallCommands, hallCells: hallCells, wellCmds: wellCmds,
     render: render, renderFit: renderFit, renderAll: renderAll, fillVolume: fillVolume, trimToHall: trimToHall,
     sanitizeSave: sanitizeSave, saveKey: saveKey, createEngine: createEngine, STORE_PREFIX: STORE_PREFIX
@@ -855,7 +860,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v4 loaded. Type /villagetown", true);
+    banner("Villagetown builder v5 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
