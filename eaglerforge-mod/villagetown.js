@@ -37,6 +37,7 @@
   var PLOT = 16;                // plot size (blocks)
   var QUEUE_MAX = 8;            // never hold more than this many queued units
   var CONFIRM_MS = 30000;
+  var RESUME_FRESH_MS = 30 * 60 * 1000;   // a village saved less than this long ago continues by itself after a reload
   var SAFE_RADIUS = 22;         // used when the render distance cannot be read: fine for a render distance of 2 chunks or more
   var HALL_KEY = STORE_PREFIX + "hall";   // progress of an unfinished hall, so a page reload does not lose it
   var HALL_FRESH_MS = 30 * 60 * 1000;     // an unfinished hall record older than this is ignored
@@ -447,7 +448,7 @@
     var built = [];
     if (Array.isArray(o.built)) o.built.forEach(function (id) { if (typeof id === "string" && /^[pw]\d+(_\d+)?$/.test(id) && built.length < 5000) built.push(id); });
     var sp = n(o.speed);
-    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0 };
+    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0, at: typeof o.at === "number" && isFinite(o.at) ? o.at : 0 };
   }
   function saveKey(ident, origin) {
     if (ident && ident.kind !== "none" && ident.id) return STORE_PREFIX + "w." + ident.id;
@@ -491,7 +492,7 @@
     function persist() {
       if (!E.plan) return;
       try {
-        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0 };
+        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0, at: env.now() };
         env.store.set(key, JSON.stringify(data));
         E.key = key;
         if (key.indexOf(STORE_PREFIX + "o.") === 0) {
@@ -549,8 +550,15 @@
       E.plan = makePlan(data.size, data.origin, built, data.hallDone);
       E.speed = data.speed;
       E.radiusUser = data.radius || 0;
-      E.status = "stopped";
-      say("Villagetown: found a saved village (" + data.size + ", " + builtCount("p") + "/" + E.plan.layout.plots.length + " plots built). Type /villagetown resume to continue.");
+      var age = env.now() - (data.at || 0);
+      if (data.at && age >= -60000 && age <= RESUME_FRESH_MS && data.built.length < E.plan.layout.units.length) {
+        // reloaded while it was building (a laggy game makes you do that): carry on by itself
+        E.status = "running"; E.lastScan = -1e9;
+        say("Villagetown: continuing your village after the reload (" + builtCount("p") + "/" + E.plan.layout.plots.length + " plots built). /villagetown pause stops it.");
+      } else {
+        E.status = "stopped";
+        say("Villagetown: found a saved village (" + data.size + ", " + builtCount("p") + "/" + E.plan.layout.plots.length + " plots built). Type /villagetown resume to continue.");
+      }
     }
 
     function dist(p, u) { return Math.hypot(u.cx - p.x, u.cz - p.z); }
@@ -648,7 +656,8 @@
     // ---------- chat commands ----------
     function help() {
       say("Villagetown (builds a walled village as you walk; use a NEW world, cheats ON):");
-      say("/villagetown start [small|medium|full]  then  /villagetown yes");
+      say("Easiest: /villagetown go   (starts or continues the village, then walk around slowly)");
+      say("or: /villagetown start [small|medium|full]  then  /villagetown yes");
       say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | radius <8-64> | redo");
     }
 
@@ -749,6 +758,18 @@
           var n = parseInt(args[1], 10);
           if (!(n >= 1 && n <= MAX_SPEED)) { say("Speed is commands per second, 1 to " + MAX_SPEED + " (now " + E.speed + "). A laggy computer wants 1 to 3."); break; }
           E.speed = n; persist(); say("Speed set to " + n + " command" + (n === 1 ? "" : "s") + " per second.");
+          break;
+        }
+        case "go": {
+          // everything in one step: start (or continue) the village without the extra confirmation
+          if (E.plan) {
+            E.paused = false;
+            if (E.status === "stopped" || E.status === "done" || E.status === "idle") E.status = "running";
+            E.lastScan = -1e9; persist(); say("Villagetown is building. Walk around slowly."); hud();
+          } else {
+            cmdStart([args[1] || "small"]);
+            if (E.pending) cmdYes();
+          }
           break;
         }
         case "hall": cmdHall(); break;
@@ -942,7 +963,7 @@
         engine.tick();
       } catch (e) { /* never break the game loop */ }
     });
-    banner("Villagetown builder v7 loaded. Type /villagetown", true);
+    banner("Villagetown builder v8 loaded. Type /villagetown", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Villagetown] failed to start", err);
     banner("Villagetown failed to start: " + err, false);
