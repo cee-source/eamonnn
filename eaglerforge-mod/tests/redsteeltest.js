@@ -1,0 +1,348 @@
+// Tests for redsteel.js with a mock ModAPI: a client realm AND a second "server worker" realm (vm context) that runs the injected code.
+// The fake CraftingManager records every recipe (shape, ingredients, output name and NBT).
+const assert = require('assert');
+const vm = require('vm');
+const path = require('path');
+const FILE = path.join(__dirname, '..', 'redsteel.js');
+const SEC = '§';
+
+// ---------------------------------------------------------------- mock game classes (one set per realm)
+function makeRealm(o) {
+  o = o || {};
+  const R = { chat: [], sent: [], recipes: [], listeners: {}, mode: 0, clientMode: 0, pending: [], tick: 0, packets: [], ownerOps: [] };
+  const mk = (extra) => Object.assign({ getRef() { return this; } }, extra);
+  const itemNames = ['apple', 'netherbrick', 'stick', 'string', 'iron_sword', 'diamond_pickaxe', 'diamond_axe', 'diamond_shovel', 'diamond_hoe', 'bow',
+    'leather_helmet', 'leather_chestplate', 'leather_leggings', 'leather_boots'];
+  const items = {}, blocks = {}, blockItems = {};
+  itemNames.forEach(n => { items[n] = mk({ name: n }); });
+  ['redstone_block', 'iron_block'].forEach(n => { blocks[n] = mk({ name: n }); blockItems[n] = mk({ name: n, isBlockItem: true }); });
+  const tagType = (v, t) => ({ type: t, v });
+  function Tag() {
+    const t = { map: {}, getRef() { return this; } };
+    const def = (name, type) => { if (o.missing && o.missing.indexOf(name) >= 0) return; t[name] = (k, v) => { t.map[k] = tagType(v, type); }; };
+    def('setString', 'string'); def('setInteger', 'int'); def('setDouble', 'double'); def('setByte', 'byte'); def('setShort', 'short'); def('setLong', 'long');
+    t.setTag = (k, v) => { if (o.missing && o.missing.indexOf('setTag') >= 0) throw new Error('setTag boom'); t.map[k] = tagType(v, 'tag'); };
+    t.getLong = (k) => { const e = t.map[k]; return e ? (o.badLong ? e.v + 1 : e.v) : 0; };
+    t.hasKey = (k) => !!t.map[k];
+    t.getTagList = (k) => t.map[k].v;
+    return t;
+  }
+  function List() { const l = { items: [], getRef() { return this; } }; l.appendTag = (x) => { l.items.push(x); }; return l; }
+  function Stack(item, n, meta) {
+    const s = { item, stackSize: n, meta, tag: null, getRef() { return this; } };
+    s.getItem = () => s.item;
+    s.setTagCompound = (t) => { s.tag = t; };
+    s.getDisplayName = () => (s.tag && s.tag.map.display ? s.tag.map.display.v.map.Name.v : s.item.name);
+    s.addEnchantment = (e, lvl) => {
+      if (o.missing && o.missing.indexOf('addEnchantment') >= 0) throw new Error('addEnchantment boom');
+      if (!s.tag) s.tag = Tag();
+      if (!s.tag.map.ench) s.tag.map.ench = tagType(List(), 'tag');
+      s.tag.map.ench.v.items.push({ id: e.name, lvl });
+    };
+    return s;
+  }
+  const classes = {};
+  classes['net.minecraft.item.ItemStack'] = { constructors: [
+    // the Block constructor has the same shape: it must be skipped because it does not hold our item
+    (b, n, m) => Stack(blockItems[b && b.name] && b.isBlockItem ? b : null, n, m),
+    (it, n, m) => { if (o.stackCtorFails) throw new Error('ctor boom'); return Stack(it, n, m); }
+  ], getConstructorByArgs() { return undefined; } };
+  classes['net.minecraft.nbt.NBTTagCompound'] = { constructors: [() => Tag()] };
+  classes['net.minecraft.nbt.NBTTagList'] = { constructors: [() => List()] };
+  classes['net.minecraft.item.crafting.ShapedRecipes'] = { constructors: [(w, h, arr, out) => ({ w, h, ing: arr.data, out, getRef() { return this; } })] };
+  const list = { size: () => R.recipes.length, add: (r) => { if (o.listAddFails) throw new Error('list add boom'); if (!o.listSilentNoop) R.recipes.push(r); return 1; } };
+  const mgr = { getRecipeList: o.noRecipeList ? undefined : () => list, getRef() { return this; } };
+  classes['net.minecraft.item.crafting.CraftingManager'] = { staticMethods: { getInstance: { method: () => mgr } }, constructors: [] };
+  classes['net.minecraft.util.ChatComponentText'] = { constructors: [(s) => ({ text: s })] };
+  if (!o.noC10) classes['net.minecraft.network.play.client.C10PacketCreativeInventoryAction'] = { constructors: [(slot, st) => ({ slot, st })] };
+
+  const api = {
+    flavour: 'injector', is_1_12: false, isServer: !!o.server,
+    meta: { title() {}, description() {}, credits() {} }, require() {},
+    items, blocks, enchantments: { protection: mk({ name: 'protection' }), efficiency: mk({ name: 'efficiency' }), power: mk({ name: 'power' }), sharpness: mk({ name: 'sharpness' }) },
+    util: { str: s => s, string: s => s, unstr: s => s, wrap: x => x, getItemFromBlock: b => blockItems[b.name] },
+    array: { object: (cls, arr) => ({ data: arr, cls }) },
+    reflect: { getClassById: id => classes[id] || null },
+    hooks: { methods: {} },
+    dedicatedServer: { _wasUsed: !!o.tooLate, _data: [], appendCode(c) { if (this._wasUsed) return; this._data.push(typeof c === 'function' ? '(' + c.toString() + ')(true)' : c); } },
+    addEventListener: (n, f) => { (R.listeners[n] = R.listeners[n] || []).push(f); },
+    displayToChat: t => { R.chat.push(t); R.lines.unshift({ getChatComponent: () => ({ getUnformattedText: () => t.replace(/§./g, ''), getRef() { return this; } }) }); },
+  };
+  if (o.noItems) { delete api.items.apple; }
+  R.lines = [];
+  R.api = api; R.items = items; R.blockItems = blockItems; R.classes = classes;
+  R.fire = (n, d) => (R.listeners[n] || []).forEach(f => f(d));
+  if (!o.server) {
+    R.inv = new Array(36).fill(null);
+    api.player = { inventory: { mainInventory: R.inv, currentItem: 0 }, sendChatMessage: (s) => R.onSend(s) };
+    api.world = {};
+    api.javaClient = { $ingameGUI: { $persistantChatGUI: o.chatUnreadable ? null : { chatLines: { size: () => R.lines.length, get: i => R.lines[i] }, getCorrective() { return this; } } } };
+    api.mc = { playerController: { isInCreativeMode: () => R.clientMode === 1, getCurrentGameType: () => ({ getID: () => R.clientMode }),
+      sendSlotPacket(st, slot) { R.packets.push({ st, slot }); if (R.mode === 1 && !o.ignorePacket) R.inv[slot - 36] = st; } } };
+    if (o.noSlotPacket) { delete api.mc.playerController.sendSlotPacket; }
+    if (o.noSlotPacket) api.network = null;
+    api.network = o.noSlotPacket ? null : { addToSendQueue() {} };
+  }
+  return R;
+}
+
+// ---------------------------------------------------------------- harness: client + optional server worker
+function boot(o) {
+  o = o || {};
+  const client = makeRealm(Object.assign({}, o.client));
+  const server = o.noServer ? null : makeRealm(Object.assign({ server: true }, o.server));
+  const banners = [], panels = [];
+  const mkEl = (tag) => ({ tagName: tag, style: {}, children: [], textContent: '', appendChild(c) { this.children.push(c); }, addEventListener() {} });
+  global.document = { body: { appendChild(e) {
+    if (e.id === 'rs-report') { const pre = e.children[0].children.find(c => c.tagName === 'pre'); panels.push(pre.textContent); }
+    else banners.push({ text: e.textContent, css: e.style.cssText });
+  } }, getElementById: () => null, createElement: mkEl };
+  global.window = { addEventListener() {} };
+  global.localStorage = { getItem: () => null, setItem() {} };
+  let clock = 1000; Date.now = () => clock;
+  // client command handling = the "game server" side
+  client.onSend = (s) => {
+    client.sent.push(s);
+    const ev = { message: s, preventDefault: false };
+    client.fire('sendchatmessage', ev);
+    if (ev.preventDefault) return;
+    const cmd = s.replace(/^\//, '').split(/\s+/);
+    if (cmd[0] === 'gamemode') {
+      const m = parseInt(cmd[1], 10);
+      if (client.noCreative) return;
+      client.pending.push({ at: client.tick + 2, fn: () => { client.mode = m; } });
+      client.pending.push({ at: client.tick + 4, fn: () => { client.clientMode = m; } });
+    } else if (cmd[0] === 'clear') {
+      const name = cmd[2], n = parseInt(cmd[4], 10); let left = n;
+      for (let i = 0; i < 36 && left > 0; i++) { const st = client.inv[i]; if (st && st.item.name === name) { const t = Math.min(left, st.stackSize); st.stackSize -= t; left -= t; if (!st.stackSize) client.inv[i] = null; } }
+    } else if (cmd[0] === 'redsteelprobe') {
+      if (server) {
+        const evs = { command: s, preventDefault: false, sender: { addChatMessage: c => client.api.displayToChat(c.text) } };
+        server.fire('processcommand', evs);
+        if (!evs.preventDefault) client.api.displayToChat('Unknown command. Try /help for a list of commands');
+      } else client.api.displayToChat('Unknown command. Try /help for a list of commands');
+    }
+  };
+  client.noCreative = !!(o.client && o.client.noCreative);
+  global.ModAPI = client.api;
+  delete require.cache[FILE];
+  const mod = require(FILE);
+  let serverCtx = null;
+  const startServer = (events) => {
+    // exactly what the Injector does: the queued code runs inside the worker next to its own ModAPI
+    const codes = client.api.dedicatedServer._data.splice(0);
+    client.api.dedicatedServer._wasUsed = true;
+    serverCtx = vm.createContext({ ModAPI: server.api, console });
+    codes.forEach(c => vm.runInContext(c, serverCtx));
+    (events || ['bootstrap', 'serverstart']).forEach(e => server.fire(e, {}));
+    return codes;
+  };
+  const tick = (n) => { for (let i = 0; i < (n || 1); i++) { client.tick++; clock += 50; client.pending.filter(p => p.at <= client.tick).forEach(p => p.fn()); client.pending = client.pending.filter(p => p.at > client.tick); client.fire('update', {}); } };
+  const type = (s) => { client.onSend(s); };
+  const plain = () => client.chat.map(t => t.replace(/§./g, ''));
+  return { client, server, mod, banners, panels, startServer, tick, type, plain, serverCtx: () => serverCtx };
+}
+const giveStack = (g, slot, name, n) => { g.client.inv[slot] = { item: g.client.items[name] || g.client.blockItems[name], stackSize: n, getItem() { return this.item; }, getRef() { return this; } }; };
+const dump = (tag) => { const o = {}; Object.keys(tag.map).forEach(k => { const e = tag.map[k]; o[k] = e.type === 'tag' ? (e.v.items ? e.v.items.map(x => (x.map ? dump(x) : x)) : dump(e.v)) : e.type + ':' + e.v; }); return o; };
+const noBad = (g) => g.client.sent.forEach(c => { assert.ok(c.length <= 100, 'command too long (' + c.length + '): ' + c); assert.ok(c.indexOf(SEC) < 0, 'section sign sent: ' + c); });
+const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name === name ? s.stackSize : 0), 0);
+
+// ---------------------------------------------------------------- 1. the recipe table (pure)
+{
+  const m = require(FILE); // no ModAPI here: prints the "needs a client" note and exports the pure parts
+  assert.deepStrictEqual(m.costOf(m.findRecipe('ingot')), { redstone_block: 8, iron_block: 1 }, 'ingot = 8 redstone blocks + 1 iron block');
+  const expect = { sword: [2, 1, 'stick'], pickaxe: [3, 2, 'stick'], axe: [3, 2, 'stick'], shovel: [1, 2, 'stick'], hoe: [2, 2, 'stick'], helmet: [5], chestplate: [8], leggings: [7], boots: [4], bow: [3, 3, 'string'] };
+  Object.keys(expect).forEach(k => { const c = m.costOf(m.findRecipe(k)), e = expect[k]; assert.strictEqual(c.netherbrick, e[0], k + ' ingots'); if (e[1]) assert.strictEqual(c[e[2]], e[1], k + ' ' + e[2]); });
+  assert.deepStrictEqual(m.findRecipe('sword').rows, ['I', 'I', 'S']);
+  assert.deepStrictEqual(m.findRecipe('boots').rows, ['I I', 'I I']);
+  assert.strictEqual(m.findRecipe('nothing'), null);
+  assert.deepStrictEqual(m.clearCommands(m.costTimes(m.findRecipe('ingot'), 3)), ['/clear @p redstone_block 0 24', '/clear @p iron_block 0 3']);
+  assert.deepStrictEqual(m.missingFor({ a: 8 }, { a: 5 }), ['3 more a (have 5, need 8)']);
+  m.RECIPES.forEach(r => { const g = m.giveCommand(r, 64); assert.ok(g.ok && g.len <= 100 && g.cmd.indexOf(SEC) < 0, r.key + ' give command: ' + g.cmd + ' ' + g.len); });
+  assert.ok(/Sharpness|ench:\[\{id:16,lvl:15\}\]/.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'sword fallback = sharpness 15');
+  const src = m.serverSource(m.makeSpec());
+  assert.ok(!/[\\`]/.test(src) && src.indexOf('//') < 0 && src.indexOf(SEC) < 0, 'server code has no backslash, backtick, line comment or section sign');
+  assert.ok(new vm.Script(src), 'server code parses');
+}
+
+// ---------------------------------------------------------------- 2. registration in both realms, once
+{
+  const g = boot();
+  assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
+  assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
+  assert.ok(g.banners.some(b => /Redsteel v1 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  g.startServer();
+  assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
+  vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
+  g.server.fire('bootstrap', {}); g.server.fire('serverstart', {});
+  assert.strictEqual(g.server.recipes.length, 11, 'running the server code twice does not register twice');
+  // the same script loaded again in the same page: nothing new
+  delete require.cache[FILE]; global.ModAPI = g.client.api; require(FILE);
+  assert.strictEqual(g.client.recipes.length, 11, 'loading the script again does not register again');
+  // shapes and outputs, both realms identical
+  [g.client, g.server].forEach(R => {
+    const by = {}; R.recipes.forEach(r => { by[r.out.tag.map.display.v.map.Name.v.slice(2)] = r; });
+    const ing = r => r.ing.map(s => (s ? s.item.name : '.')).join(',');
+    assert.strictEqual(R.recipes.length, 11);
+    let r = by['Redsteel Ingot'];
+    assert.strictEqual(r.w + 'x' + r.h, '3x3'); assert.strictEqual(ing(r), 'redstone_block,redstone_block,redstone_block,redstone_block,iron_block,redstone_block,redstone_block,redstone_block,redstone_block');
+    assert.strictEqual(r.out.item.name, 'netherbrick');
+    r = by['Redsteel Sword']; assert.strictEqual(r.w + 'x' + r.h, '1x3'); assert.strictEqual(ing(r), 'netherbrick,netherbrick,stick');
+    const t = dump(r.out.tag);
+    assert.strictEqual(t.display.Name, 'string:' + SEC + 'cRedsteel Sword'); assert.strictEqual(r.out.item.name, 'iron_sword');
+    assert.strictEqual(t.ench, undefined, 'sword has NO enchantments'); assert.strictEqual(t.Unbreakable, 'byte:1');
+    const mod = t.AttributeModifiers[0];
+    assert.strictEqual(mod.AttributeName, 'string:generic.attackDamage'); assert.strictEqual(mod.Amount, 'double:14'); assert.strictEqual(mod.Operation, 'int:0');
+    assert.ok(/^long:[1-9]/.test(mod.UUIDMost) && /^long:[1-9]/.test(mod.UUIDLeast), 'UUID halves are non-zero longs: ' + mod.UUIDMost + ' ' + mod.UUIDLeast);
+    assert.ok(mod.Name.length > 'string:'.length, 'modifier name is not empty');
+    r = by['Redsteel Pickaxe']; assert.strictEqual(r.w + 'x' + r.h, '3x3'); assert.strictEqual(ing(r), 'netherbrick,netherbrick,netherbrick,.,stick,.,.,stick,.');
+    assert.deepStrictEqual(r.out.tag.map.ench.v.items, [{ id: 'efficiency', lvl: 10 }]); assert.strictEqual(r.out.item.name, 'diamond_pickaxe');
+    r = by['Redsteel Axe']; assert.strictEqual(ing(r), 'netherbrick,netherbrick,netherbrick,stick,.,stick'); assert.ok(dump(r.out.tag).AttributeModifiers[0].Amount.startsWith('double:'));
+    r = by['Redsteel Shovel']; assert.strictEqual(ing(r), 'netherbrick,stick,stick');
+    r = by['Redsteel Hoe']; assert.strictEqual(ing(r), 'netherbrick,netherbrick,.,stick,.,stick');
+    r = by['Redsteel Bow']; assert.deepStrictEqual(r.out.tag.map.ench.v.items, [{ id: 'power', lvl: 10 }]); assert.strictEqual(ing(r), '.,netherbrick,string,netherbrick,.,string,.,netherbrick,string');
+    r = by['Redsteel Helmet']; assert.strictEqual(r.w + 'x' + r.h, '3x2'); assert.strictEqual(r.out.item.name, 'leather_helmet');
+    assert.strictEqual(dump(r.out.tag).display.color, 'int:11674146'); assert.deepStrictEqual(r.out.tag.map.ench.v.items, [{ id: 'protection', lvl: 10 }]);
+    r = by['Redsteel Boots']; assert.strictEqual(ing(r), 'netherbrick,.,netherbrick,netherbrick,.,netherbrick');
+    ['Chestplate', 'Leggings'].forEach(n => assert.ok(by['Redsteel ' + n]));
+    // ingredient stacks are wildcard-damage plain items, never named (recipe matching ignores NBT)
+    assert.ok(by['Redsteel Sword'].ing.filter(Boolean).every(s => s.tag === null && s.meta === 32767));
+  });
+}
+
+// ---------------------------------------------------------------- 3. probe: server answers, chat says yes / no
+{
+  const g = boot(); g.startServer();
+  g.client.api.player.sendChatMessage = g.client.api.player.sendChatMessage; // already wired
+  g.tick(PROBE = 90);
+  const msg = g.plain().find(l => /crafting recipes registered/.test(l));
+  assert.ok(/registered: yes \(client 11, server yes\)/.test(msg), msg);
+  assert.ok(g.client.sent.indexOf('/redsteelprobe') >= 0);
+  const noServer = boot({ noServer: true }); noServer.tick(200);
+  const m2 = noServer.plain().find(l => /crafting recipes registered/.test(l));
+  assert.ok(/registered: no \(client 11, server no answer\)/.test(m2), m2);
+  const blind = boot({ noServer: true, client: { chatUnreadable: true } }); blind.tick(200);
+  assert.ok(/registered: no .*server unknown/.test(blind.plain().find(l => /crafting recipes registered/.test(l)) || ''), 'chat unreadable -> unknown, never "yes"');
+  // server realm that failed to register says so
+  const bad = boot({ server: { listAddFails: true } }); bad.startServer(); bad.tick(200);
+  const m3 = bad.plain().find(l => /crafting recipes registered/.test(l));
+  assert.ok(/registered: no .*server NO \(NOT registered/.test(m3), m3);
+  // client side registration failing is reported too
+  const cf = boot({ client: { listAddFails: true } }); cf.startServer(); cf.tick(200);
+  assert.ok(/registered: no \(client NO/.test(cf.plain().find(l => /crafting recipes registered/.test(l))), 'client failure reported');
+  // too late for the server
+  const late = boot({ client: { tooLate: true } }); assert.strictEqual(late.client.api.dedicatedServer._data.length, 0);
+  late.type('/forge report'); assert.ok(/TOO LATE/.test(late.panels[late.panels.length - 1]));
+}
+var PROBE;
+
+// ---------------------------------------------------------------- 4. /forge happy path with the creative packet (path A)
+{
+  const g = boot(); g.startServer(); g.tick(5);
+  g.type('/forge'); assert.ok(g.plain().some(l => /Redsteel recipes/.test(l)) && g.plain().some(l => / sword: 2 ingot, 1 stick/.test(l)));
+  // missing ingredients: refused, nothing sent
+  const before = g.client.sent.length;
+  g.type('/forge ingot 2'); assert.ok(g.plain().some(l => /Not enough for 2 Redsteel Ingot: 16 more redstone_block \(have 0, need 16\); 2 more iron_block/.test(l)), g.plain().join('|'));
+  assert.deepStrictEqual(g.client.sent.slice(before), ['/forge ingot 2'], 'only the typed line, no /clear or /give was sent');
+  giveStack(g, 10, 'redstone_block', 64); giveStack(g, 11, 'redstone_block', 20); giveStack(g, 12, 'iron_block', 3);
+  g.type('/forge ingot 2'); g.tick(60);
+  const sentNow = g.client.sent.slice(before + 1);
+  assert.ok(sentNow.indexOf('/gamemode 1') >= 0 && sentNow.indexOf('/gamemode 0') > sentNow.indexOf('/gamemode 1'), 'temporary Creative and restore: ' + sentNow.join(' | '));
+  assert.ok(sentNow.indexOf('/clear @p redstone_block 0 16') >= 0 && sentNow.indexOf('/clear @p iron_block 0 2') >= 0, 'clear commands: ' + sentNow.join(' | '));
+  assert.strictEqual(g.client.clientMode, 0, 'back in survival');
+  assert.strictEqual(g.client.packets.length, 1); assert.strictEqual(g.client.packets[0].slot, 36, 'hotbar slot 0 = container slot 36');
+  assert.strictEqual(g.client.packets[0].st.stackSize, 2); assert.strictEqual(g.client.inv[0].item.name, 'netherbrick');
+  assert.strictEqual(count(g, 'redstone_block'), 84 - 16); assert.strictEqual(count(g, 'iron_block'), 1);
+  assert.ok(g.plain().some(l => /Redsteel Ingot ready \(A\)/.test(l)), g.plain().join('|'));
+  noBad(g);
+  // sword: needs 2 ingots + 1 stick; the result is red and has the attribute modifier, built in JavaScript
+  giveStack(g, 1, 'netherbrick', 2); giveStack(g, 2, 'stick', 4);
+  g.client.inv[0] = null; // free hotbar slot 0 (the ingot stack is "used")
+  g.type('/forge sword'); g.tick(60);
+  const swordPkt = g.client.packets[1].st, st = dump(swordPkt.tag);
+  assert.strictEqual(swordPkt.item.name, 'iron_sword'); assert.strictEqual(st.display.Name, 'string:' + SEC + 'cRedsteel Sword'); assert.strictEqual(st.ench, undefined);
+  assert.strictEqual(count(g, 'netherbrick'), 0, 'ingots taken'); assert.strictEqual(count(g, 'stick'), 3);
+  noBad(g);
+  assert.ok(g.client.sent.indexOf('/clear @p netherbrick 0 2') >= 0 && g.client.sent.indexOf('/clear @p stick 0 1') >= 0);
+  assert.ok(g.plain().some(l => /Redsteel Sword ready \(A\)/.test(l)));
+}
+
+// ---------------------------------------------------------------- 5. each step failing in turn -> path B, with the failing step named
+function failCase(label, o, rx, extra) {
+  const g = boot({ client: o }); g.startServer(); g.tick(5);
+  giveStack(g, 5, 'netherbrick', 2); giveStack(g, 6, 'stick', 1);
+  if (extra) extra(g);
+  g.type('/forge sword'); g.tick(120);
+  const says = g.plain().join(' | ');
+  const give = g.client.sent.find(c => /^\/give /.test(c));
+  assert.ok(give, label + ': path B /give was sent: ' + says);
+  assert.ok(give.length <= 100 && give.indexOf(SEC) < 0, label + ': ' + give);
+  assert.ok(/\/give @p 267 1 0 \{display:\{Name:"Redsteel Sword"\},ench:\[\{id:16,lvl:15\}\]/.test(give), label + ': sword fallback is iron sword + Sharpness 15: ' + give);
+  assert.ok(/NOT red/.test(says) && /Sharpness 15/.test(says), label + ': chat says plainly it is not red: ' + says);
+  assert.ok(rx.test(says), label + ': names the failing step. Got: ' + says);
+  assert.ok(g.client.sent.indexOf('/clear @p netherbrick 0 2') >= 0, label + ': ingredients still taken after path B');
+  noBad(g);
+  g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
+  assert.ok(/path B ok len \d+ cmd: \/give/.test(rep), label + ': report shows the B result');
+  return rep;
+}
+failCase('no slot packet', { noSlotPacket: true }, /no way to send a slot packet|unavailable/);
+failCase('setTag missing', { missing: ['setTag'] }, /NBT setTag: setTag boom/);
+failCase('ItemStack ctor', { stackCtorFails: true }, /ItemStack\(Item,int,int\): no constructor held iron_sword/);
+failCase('setString missing', { missing: ['setString'] }, /NBT setString: NBTTagCompound\.setString is missing/);
+failCase('cannot enter Creative', { noCreative: true }, /could not switch to Creative within 3 seconds/);
+failCase('server ignores the packet', { ignorePacket: true }, /never put the item into hotbar slot/);
+{
+  const rep = failCase('hotbar full', {}, /hotbar is full/, g => { for (let i = 0; i < 9; i++) if (!g.client.inv[i]) giveStack(g, i, 'apple', 1); });
+  assert.ok(true, rep.length > 0);
+}
+// setLong that does not round-trip falls back to int (still valid: the game's getLong takes any number tag) and the sword is still built
+{
+  const g = boot({ client: { badLong: true } }); g.startServer(); g.tick(5); giveStack(g, 5, 'netherbrick', 2); giveStack(g, 6, 'stick', 1);
+  g.type('/forge sword'); g.tick(60);
+  const mod = dump(g.client.packets[0].st.tag).AttributeModifiers[0];
+  assert.ok(/^int:[1-9]/.test(mod.UUIDMost), 'long did not round-trip -> int: ' + mod.UUIDMost);
+  g.type('/forge report'); assert.ok(/FAILED NBT setLong \(UUID\)/.test(g.panels[g.panels.length - 1]));
+}
+// addEnchantment failing falls back to manual NBT
+{
+  const g = boot({ client: { missing: ['addEnchantment'] } }); g.startServer(); g.tick(5);
+  giveStack(g, 5, 'netherbrick', 3); giveStack(g, 6, 'stick', 2);
+  g.type('/forge pickaxe'); g.tick(60);
+  const t = dump(g.client.packets[0].st.tag); assert.ok(t.ench && t.ench.length === 1, JSON.stringify(t));
+}
+
+// ---------------------------------------------------------------- 6. /forge free, unreadable inventory, unknown product
+{
+  const g = boot(); g.startServer(); g.tick(5);
+  g.type('/forge sword'); assert.ok(g.plain().some(l => /Not enough for 1 Redsteel Sword/.test(l)));
+  g.type('/forge free'); assert.ok(g.plain().some(l => /FREE MODE ON/.test(l)), 'free mode is announced');
+  g.type('/forge sword'); g.tick(60);
+  assert.ok(!g.client.sent.some(c => /^\/clear/.test(c)), 'free mode takes nothing'); assert.strictEqual(g.client.packets.length, 1);
+  assert.ok(g.plain().some(l => /free mode: nothing taken/.test(l)));
+  g.type('/forge free'); assert.ok(g.plain().some(l => /Free mode off/.test(l)));
+  g.type('/forge banana'); assert.ok(g.plain().some(l => /Unknown product: banana/.test(l)));
+  // inventory unreadable
+  g.client.api.player.inventory.mainInventory = null;
+  g.type('/forge sword'); assert.ok(g.plain().some(l => /Cannot read your inventory .*Use \/forge free/.test(l)));
+  noBad(g);
+}
+
+// ---------------------------------------------------------------- 7. report text, re-queue of the server code, no ModAPI
+{
+  const g = boot(); g.startServer(); g.tick(100);
+  g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
+  ['REDSTEEL REPORT v1', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+    'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
+  assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
+  // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
+  assert.strictEqual(g.client.api.dedicatedServer._data.length, 0);
+  g.client.api.player = null; g.tick(2);
+  assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 're-queued'); g.tick(2); assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'only once');
+}
+{
+  delete global.ModAPI; const banners = []; global.document = { body: { appendChild(e) { banners.push(e); } }, createElement: () => ({ style: {}, appendChild() {} }) };
+  delete require.cache[FILE]; const logs = []; const ol = console.log; console.log = (...a) => logs.push(a.join(' ')); require(FILE); console.log = ol;
+  assert.ok(banners.length === 1 && /no ModAPI/.test(banners[0].textContent) && /b71c1c/.test(banners[0].style.cssText), 'red banner with the reason');
+}
+console.log('REDSTEEL TEST: PASSED');

@@ -1,0 +1,907 @@
+/*
+ * Redsteel v1 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ *
+ * INSTALL: main menu or pause menu -> "Mods" -> "Add New" (paste this file's URL) or "Upload". Then start a world
+ *          (mods must be loaded BEFORE the world is opened: the server part is injected when the world starts).
+ *
+ * WHAT IT ADDS: a new metal, Redsteel.
+ *   CRAFT IT in a real crafting table:  8 redstone blocks around 1 iron block (ring) = 1 Redsteel Ingot.
+ *   Then tools / armor with the normal vanilla shapes, ingots instead of planks/iron (see RECIPES below).
+ *   The Redsteel Sword is RED, deals 15 damage with NO enchantments (attack modifier +14, base 1), unbreakable.
+ *   Its name is exactly "Redsteel Sword": warrior-diary.js (Over Blade, keys G then H) looks for that name.
+ *
+ * COMMANDS (typed in chat, never sent to the server):
+ *   /forge                 list the recipes and how many ingots you have
+ *   /forge ingot [n]       take 8 redstone blocks + 1 iron block per ingot, give n ingots
+ *   /forge <product>       sword pickaxe axe shovel hoe bow helmet chestplate leggings boots
+ *   /forge free            toggle: skip the ingredient check (announced loudly)
+ *   /forge probe           ask the server part if the crafting recipes are registered there
+ *   /forge report          copy-and-paste panel with every step, OK or FAILED, and the exact error
+ *
+ * WHERE RECIPES GET REGISTERED (researched in the Injector source, core/postinit.js, see the report panel):
+ *   EaglercraftX runs the singleplayer server in a separate worker (a second JavaScript world with its own copy of
+ *   CraftingManager). ModAPI.dedicatedServer.appendCode(code) puts code into that worker before it starts
+ *   (postinit.js lines 209-217, 1011-1027), and the "bootstrap"/"serverstart" events run there (lines 1089, 1178).
+ *   So this mod registers the SAME recipes in BOTH places: the worker (the server decides what a crafting table
+ *   produces) and the client (the client predicts the output slot and sends it back in the click packet; a client
+ *   that does not know the recipe makes the server refuse the click). A recipe known only to the client does nothing.
+ *   Recipe MATCHING ignores NBT, so a plain nether brick also works as an "ingot" in the grid. Accepted loophole:
+ *   the output still carries the red name, enchantments and attribute modifier (ShapedRecipes copies the output stack).
+ *   Fallback that was NOT built: hooking PlayerControllerMP.windowClick to swap the output slot. It could duplicate
+ *   or delete the crafted stack (client and server disagree about the cursor item) and is more fragile than the
+ *   recipe registration, so /forge (command path) is the fallback instead.
+ */
+(function () {
+  "use strict";
+
+  var S = "§";
+
+  // ======================================================================================================
+  // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
+  // "@ingot" means the Redsteel Ingot (the base item INGOT_ITEM). "out" describes the product stack:
+  //   base item, name (shown in red when color is "c"), atk = attack damage added by an attribute modifier
+  //   (player base damage is 1, so the sword hits for 1 + 14 = 15; a custom modifier REPLACES the item's own damage),
+  //   ench = [[enchantment, level]], unb = Unbreakable, dye = leather colour (11674146 = red).
+  // ======================================================================================================
+  var INGOT_ITEM = "netherbrick";
+  var DYE_RED = 11674146;
+  var RECIPES = [
+    { key: "ingot", rows: ["RRR", "RIR", "RRR"], ing: { R: "redstone_block", I: "iron_block" },
+      out: { base: INGOT_ITEM, name: "Redsteel Ingot", color: "c" } },
+    { key: "sword", rows: ["I", "I", "S"], ing: { I: "@ingot", S: "stick" },
+      out: { base: "iron_sword", name: "Redsteel Sword", color: "c", atk: 14, unb: 1 } },
+    { key: "pickaxe", rows: ["III", " S ", " S "], ing: { I: "@ingot", S: "stick" },
+      out: { base: "diamond_pickaxe", name: "Redsteel Pickaxe", color: "c", ench: [["efficiency", 10]], unb: 1 } },
+    { key: "axe", rows: ["II", "IS", " S"], ing: { I: "@ingot", S: "stick" },
+      out: { base: "diamond_axe", name: "Redsteel Axe", color: "c", atk: 9, ench: [["efficiency", 10]], unb: 1 } },
+    { key: "shovel", rows: ["I", "S", "S"], ing: { I: "@ingot", S: "stick" },
+      out: { base: "diamond_shovel", name: "Redsteel Shovel", color: "c", ench: [["efficiency", 10]], unb: 1 } },
+    { key: "hoe", rows: ["II", " S", " S"], ing: { I: "@ingot", S: "stick" },
+      out: { base: "diamond_hoe", name: "Redsteel Hoe", color: "c", ench: [["efficiency", 10]], unb: 1 } },
+    { key: "bow", rows: [" IS", "I S", " IS"], ing: { I: "@ingot", S: "string" },
+      out: { base: "bow", name: "Redsteel Bow", color: "c", ench: [["power", 10]], unb: 1 } },
+    { key: "helmet", rows: ["III", "I I"], ing: { I: "@ingot" },
+      out: { base: "leather_helmet", name: "Redsteel Helmet", color: "c", dye: DYE_RED, ench: [["protection", 10]], unb: 1 } },
+    { key: "chestplate", rows: ["I I", "III", "III"], ing: { I: "@ingot" },
+      out: { base: "leather_chestplate", name: "Redsteel Chestplate", color: "c", dye: DYE_RED, ench: [["protection", 10]], unb: 1 } },
+    { key: "leggings", rows: ["III", "I I", "I I"], ing: { I: "@ingot" },
+      out: { base: "leather_leggings", name: "Redsteel Leggings", color: "c", dye: DYE_RED, ench: [["protection", 10]], unb: 1 } },
+    { key: "boots", rows: ["I I", "I I"], ing: { I: "@ingot" },
+      out: { base: "leather_boots", name: "Redsteel Boots", color: "c", dye: DYE_RED, ench: [["protection", 10]], unb: 1 } }
+  ];
+  // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
+  var ITEM_IDS = { netherbrick: 405, iron_sword: 267, diamond_pickaxe: 278, diamond_axe: 279, diamond_shovel: 277, diamond_hoe: 293,
+    bow: 261, leather_helmet: 298, leather_chestplate: 299, leather_leggings: 300, leather_boots: 301 };
+  var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
+  var MAX_CMD = 100;                 // chat and commands are cut at 100 characters
+  var JOB_TIMEOUT_TICKS = 60, VERIFY_TICKS = 30, PROBE_DELAY_TICKS = 80, PROBE_WAIT_MS = 4000;
+
+  // ---------- pure logic (unit-testable, no ModAPI) ----------
+  function findRecipe(key) {
+    key = String(key || "").toLowerCase();
+    for (var i = 0; i < RECIPES.length; i++) if (RECIPES[i].key === key) return RECIPES[i];
+    return null;
+  }
+  function itemOfLetter(rec, ch) { var n = rec.ing[ch]; return n === "@ingot" ? INGOT_ITEM : n; }
+  /** { item: count } needed for one craft of rec. */
+  function costOf(rec) {
+    var need = {};
+    rec.rows.forEach(function (row) {
+      for (var i = 0; i < row.length; i++) {
+        if (row.charAt(i) === " ") continue;
+        var it = itemOfLetter(rec, row.charAt(i));
+        need[it] = (need[it] || 0) + 1;
+      }
+    });
+    return need;
+  }
+  function costTimes(rec, n) { var c = costOf(rec), o = {}; Object.keys(c).forEach(function (k) { o[k] = c[k] * n; }); return o; }
+  /** have: {item: count}. Returns [] when affordable, else lines like "3 more redstone_block (have 5, need 8)". */
+  function missingFor(need, have) {
+    var out = [];
+    Object.keys(need).forEach(function (k) {
+      var h = have[k] || 0;
+      if (h < need[k]) out.push((need[k] - h) + " more " + k + " (have " + h + ", need " + need[k] + ")");
+    });
+    return out;
+  }
+  function clearCommands(need) {
+    return Object.keys(need).filter(function (k) { return need[k] > 0; }).map(function (k) { return "/clear @p " + k + " 0 " + need[k]; });
+  }
+  /** The flat recipe description sent to both realms (plain JSON, no quotes or backslashes inside the strings). */
+  function makeSpec() {
+    return RECIPES.map(function (r) {
+      var ing = {};
+      Object.keys(r.ing).forEach(function (k) { ing[k] = itemOfLetter(r, k); });
+      var o = r.out, out = { base: o.base, name: o.name, color: o.color || "", count: 1 };
+      if (o.atk) out.atk = o.atk;
+      if (o.ench) out.ench = o.ench;
+      if (o.unb) out.unb = 1;
+      if (o.dye != null) out.dye = o.dye;
+      return { key: r.key, rows: r.rows, ing: ing, out: out };
+    });
+  }
+  /**
+   * /give command for the fallback path B (numeric ids, no section sign, at most 100 characters).
+   * Returns { cmd, len, dropped: [what had to go], red: bool, enchanted: bool }.
+   */
+  function giveCommand(rec, count) {
+    var o = rec.out, id = ITEM_IDS[o.base];
+    if (typeof id !== "number") return null;
+    function build(parts) {
+      var tag = [];
+      var disp = 'Name:"' + o.name + '"';
+      if (parts.dye && o.dye != null) disp += ",color:" + o.dye;
+      tag.push("display:{" + disp + "}");
+      var en = [];
+      if (rec.key === "sword") en.push("{id:16,lvl:15}");           // sword fallback: Sharpness 15 (iron 7 + 8 = 15 damage)
+      else if (o.ench) o.ench.forEach(function (e) { en.push("{id:" + ENCH_IDS[e[0]] + ",lvl:" + e[1] + "}"); });
+      if (en.length && parts.ench) tag.push("ench:[" + en.join(",") + "]");
+      if (parts.atk && o.atk && rec.key !== "sword") {
+        tag.push('AttributeModifiers:[{AttributeName:"generic.attackDamage",Name:"r",Amount:' + o.atk + "d,Operation:0,UUIDMost:1L,UUIDLeast:1L}]");
+      }
+      if (parts.unb && o.unb) tag.push("Unbreakable:1");
+      return "/give @p " + id + " " + count + " 0 {" + tag.join(",") + "}";
+    }
+    var stages = [
+      { parts: { dye: 1, ench: 1, atk: 1, unb: 1 }, dropped: [] },
+      { parts: { dye: 1, ench: 1, atk: 0, unb: 1 }, dropped: ["attack bonus"] },
+      { parts: { dye: 1, ench: 1, atk: 0, unb: 0 }, dropped: ["attack bonus", "unbreakable"] },
+      { parts: { dye: 0, ench: 1, atk: 0, unb: 0 }, dropped: ["attack bonus", "unbreakable", "red dye"] }
+    ];
+    var plain = o.base === INGOT_ITEM;
+    if (plain) { return finish({ cmd: "/give @p " + id + " " + count + " 0 {display:{Name:\"" + o.name + "\"}}", dropped: [] }); }
+    for (var i = 0; i < stages.length; i++) {
+      var cmd = build(stages[i].parts);
+      if (cmd.length <= MAX_CMD) return finish({ cmd: cmd, dropped: applicable(stages[i].dropped) });
+    }
+    return finish({ cmd: build(stages[3].parts), dropped: applicable(stages[3].dropped) });
+    function applicable(list) {   /* only name what this product really had */
+      return list.filter(function (d) { return d === "attack bonus" ? !!o.atk && rec.key !== "sword" : d === "unbreakable" ? !!o.unb : o.dye != null; });
+    }
+    function finish(r) { r.len = r.cmd.length; r.ok = r.len <= MAX_CMD && r.cmd.indexOf(S) < 0; r.red = false; r.enchanted = rec.key === "sword"; return r; }
+  }
+
+  // ---------- the Creative swap state machine (from warrior-diary v4, plus a verify phase) ----------
+  /** env: { isCreative(), sendCmd(text), sendStack(stack, slot) -> bool, verify() -> true|false|null (null = cannot read) }. */
+  function newJob(prev, slot, stack) {
+    return { phase: "start", ticks: 0, prev: prev, slot: slot, stack: stack, needRestore: false, seen: false,
+      done: false, ok: false, msg: "", failMsg: "" };
+  }
+  function jobFinish(j, ok, msg) { j.done = true; j.ok = ok; j.msg = msg || ""; }
+  function stepJob(j, env) {
+    if (j.done) return j;
+    j.ticks++;
+    if (j.phase === "start") {
+      if (env.isCreative()) { j.phase = "send"; j.ticks = 0; return j; }
+      j.needRestore = true;
+      env.sendCmd("/gamemode 1");
+      j.phase = "waitCreative"; j.ticks = 0;
+    } else if (j.phase === "waitCreative") {
+      if (env.isCreative()) {
+        if (!j.seen) { j.seen = true; return j; }           // one settle tick: the server switched first, the client follows
+        j.phase = "send"; j.ticks = 0;
+      } else if (j.ticks > JOB_TIMEOUT_TICKS) {
+        jobFinish(j, false, "could not switch to Creative within 3 seconds (cheats must be ON). Nothing was changed.");
+      }
+    } else if (j.phase === "send") {
+      if (!env.sendStack(j.stack, j.slot)) j.failMsg = "the creative slot packet could not be sent.";
+      j.phase = j.failMsg ? "settle" : "verify"; j.ticks = 0;
+    } else if (j.phase === "verify") {
+      var v = null;
+      try { v = env.verify(); } catch (e) { v = null; }
+      if (v === true) { j.phase = "settle"; j.ticks = 0; }
+      else if (v === null && j.ticks >= 4) { j.phase = "settle"; j.ticks = 0; }       // slot unreadable: trust the packet
+      else if (j.ticks > VERIFY_TICKS) {
+        j.failMsg = "the server never put the item into hotbar slot " + (j.slot - 35) + " (slot packet ignored).";
+        j.phase = "settle"; j.ticks = 0;
+      }
+    } else if (j.phase === "settle") {
+      if (j.ticks < 2) return j;
+      if (j.needRestore) {
+        env.sendCmd("/gamemode " + j.prev);
+        j.phase = "waitRestore"; j.ticks = 0;
+      } else jobFinish(j, !j.failMsg, j.failMsg);
+    } else if (j.phase === "waitRestore") {
+      if (!env.isCreative()) jobFinish(j, !j.failMsg, j.failMsg);
+      else if (j.ticks > JOB_TIMEOUT_TICKS) {
+        jobFinish(j, !j.failMsg, (j.failMsg ? j.failMsg + " " : "") + "Could not switch back automatically: type /gamemode " + j.prev + ".");
+      }
+    }
+    return j;
+  }
+  function pickGiveSlot(held, selected) {
+    if (selected >= 0 && selected < 9 && !held[selected]) return selected;
+    for (var i = 0; i < 9; i++) if (!held[i]) return i;
+    return -1;
+  }
+
+  // ======================================================================================================
+  // THE KIT: runs in BOTH worlds (client page and singleplayer server worker). It is converted to text with
+  // toString() and injected into the worker, so it must be completely self-contained: no variables from outside,
+  // no backslashes, no backticks, no line comments, no section-sign literal (the worker bootstrap forbids them).
+  // Every game call goes through step(name, fn) which records OK / FAILED + the exact error for /forge report.
+  // ======================================================================================================
+  function redsteelKit(ModAPI) {
+    var log = {};
+    var SEC = String.fromCharCode(167);
+    function step(name, fn) {
+      var e = log[name] || (log[name] = { ok: 0, fail: 0, err: "" });
+      try { var r = fn(); e.ok++; return r; }
+      catch (x) {
+        var m = String(x && x.message || x).slice(0, 140);
+        e.fail++; e.err = m;
+        throw new Error(name + ": " + m);
+      }
+    }
+    function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
+    function wrap(o) { try { return ModAPI.util.wrap(o) || o; } catch (e) { return o; } }
+    function jstr(x) { try { if (x == null) return ""; var r = raw(x); return typeof r === "string" ? r : String(ModAPI.util.unstr(r)); } catch (e) { return ""; } }
+    function str(s) { return ModAPI.util.str(s); }
+    function need(obj, name, what) {
+      if (!obj || typeof obj[name] !== "function") throw new Error(what + "." + name + " is missing in this client");
+      return obj[name].bind(obj);
+    }
+    function classOf(id) {
+      var c = ModAPI.reflect.getClassById(id);
+      if (!c) throw new Error(id.split(".").pop() + " class not found");
+      return c;
+    }
+    function newObj(id, argc) {
+      var c = classOf(id), ctors = c.constructors || [];
+      var f = ctors.filter(function (x) { return x.length === argc; })[0];
+      if (!f) throw new Error(id.split(".").pop() + " has no " + argc + "-argument constructor");
+      return f;
+    }
+    function newNbt(id) {
+      var f = newObj(id, 0), o = f();
+      if (!o) throw new Error("could not construct " + id.split(".").pop());
+      return wrap(o);
+    }
+    function itemRaw(name) {
+      return step("item lookup", function () {
+        var it = ModAPI.items && ModAPI.items[name];
+        if (it) return raw(it);
+        var b = ModAPI.blocks && ModAPI.blocks[name];
+        if (b) {
+          var r = ModAPI.util.getItemFromBlock(raw(b));
+          if (r) return raw(r);
+          throw new Error("no item for block " + name);
+        }
+        throw new Error("item or block " + name + " not found (items ready: " + !!(ModAPI.items && ModAPI.items.apple) + ")");
+      });
+    }
+    function makeStack(name, count, meta) {
+      var ir = itemRaw(name);
+      return step("ItemStack(Item,int,int)", function () {
+        var cls = classOf("net.minecraft.item.ItemStack"), tries = [];
+        try { var g = cls.getConstructorByArgs("itemIn", "amount", "meta"); if (g) tries.push(g); } catch (e) { /* next */ }
+        (cls.constructors || []).forEach(function (f) { if (f.length === 3 && tries.indexOf(f) < 0) tries.push(f); });
+        for (var i = 0; i < tries.length; i++) {
+          try {
+            var st = wrap(tries[i](ir, count, meta));
+            if (raw(st.getItem()) === ir) return st;
+          } catch (e) { /* the Block constructor has the same shape: try the next one */ }
+        }
+        throw new Error("no constructor held " + name);
+      });
+    }
+    function setS(tag, k, v) { step("NBT setString", function () { need(tag, "setString", "NBTTagCompound")(str(k), str(v)); }); }
+    function setI(tag, k, v) { step("NBT setInteger", function () { need(tag, "setInteger", "NBTTagCompound")(str(k), v); }); }
+    function setD(tag, k, v) { step("NBT setDouble", function () { need(tag, "setDouble", "NBTTagCompound")(str(k), v); }); }
+    function setB(tag, k, v) { step("NBT setByte", function () { need(tag, "setByte", "NBTTagCompound")(str(k), v); }); }
+    function setT(tag, k, v) { step("NBT setTag", function () { need(tag, "setTag", "NBTTagCompound")(str(k), raw(v)); }); }
+    /** UUID halves must be non-zero longs. Try setLong and read it back; if the long does not round-trip use an int (the game's getLong accepts any number tag). */
+    function setUuid(tag, k, v) {
+      try {
+        step("NBT setLong (UUID)", function () {
+          need(tag, "setLong", "NBTTagCompound")(str(k), v);
+          var back = Number(need(tag, "getLong", "NBTTagCompound")(str(k)));
+          if (back !== v) throw new Error("long did not round-trip, read back " + back);
+        });
+      } catch (e) { setI(tag, k, v); }
+    }
+    function setShortOrInt(tag, k, v) {
+      try { step("NBT setShort", function () { need(tag, "setShort", "NBTTagCompound")(str(k), v); }); }
+      catch (e) { setI(tag, k, v); }
+    }
+    function addEnchant(stack, tag, name, lvl) {
+      var ench = ModAPI.enchantments && ModAPI.enchantments[name];
+      try {
+        step("ItemStack.addEnchantment", function () {
+          if (!ench) throw new Error("enchantment " + name + " not found");
+          need(stack, "addEnchantment", "ItemStack")(raw(ench), lvl);
+        });
+        return;
+      } catch (e) { /* manual NBT below */ }
+      var ids = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
+      if (typeof ids[name] !== "number") throw new Error("no id for enchantment " + name);
+      var list = null;
+      try { if (need(tag, "hasKey", "NBTTagCompound")(str("ench"), 9)) list = need(tag, "getTagList", "NBTTagCompound")(str("ench"), 10); } catch (e) { list = null; }
+      var fresh = !list;
+      if (!list) list = newNbt("net.minecraft.nbt.NBTTagList");
+      var c = newNbt("net.minecraft.nbt.NBTTagCompound");
+      setShortOrInt(c, "id", ids[name]);
+      setShortOrInt(c, "lvl", lvl);
+      step("NBTTagList.appendTag", function () { need(list, "appendTag", "NBTTagList")(raw(c)); });
+      if (fresh) setT(tag, "ench", list);
+    }
+    /** def: { base, name, color, count, atk, ench, unb, dye }. Returns the finished ItemStack (proxy). */
+    function buildProduct(def) {
+      var stack = makeStack(def.base, def.count || 1, 0);
+      var tag = newNbt("net.minecraft.nbt.NBTTagCompound");
+      var disp = newNbt("net.minecraft.nbt.NBTTagCompound");
+      setS(disp, "Name", (def.color ? SEC + def.color : "") + def.name);
+      if (typeof def.dye === "number") setI(disp, "color", def.dye);
+      setT(tag, "display", disp);
+      if (def.atk) {
+        var mod = newNbt("net.minecraft.nbt.NBTTagCompound");
+        setS(mod, "AttributeName", "generic.attackDamage");
+        setS(mod, "Name", def.name + " damage");
+        setD(mod, "Amount", def.atk);
+        setI(mod, "Operation", 0);
+        setUuid(mod, "UUIDMost", 1380189267);
+        setUuid(mod, "UUIDLeast", 1413563724);
+        var alist = newNbt("net.minecraft.nbt.NBTTagList");
+        step("NBTTagList.appendTag", function () { need(alist, "appendTag", "NBTTagList")(raw(mod)); });
+        setT(tag, "AttributeModifiers", alist);
+      }
+      if (def.unb) setB(tag, "Unbreakable", 1);
+      step("ItemStack.setTagCompound", function () { need(stack, "setTagCompound", "ItemStack")(raw(tag)); });
+      (def.ench || []).forEach(function (e) { addEnchant(stack, tag, e[0], e[1]); });
+      return stack;
+    }
+
+    /* ----- crafting recipes ----- */
+    function manager() {
+      return step("CraftingManager.getInstance", function () {
+        var c = classOf("net.minecraft.item.crafting.CraftingManager");
+        var g = c.staticMethods && c.staticMethods.getInstance;
+        var inst = g && typeof g.method === "function" ? g.method() : null;
+        if (!inst) { try { inst = c.staticVariables && c.staticVariables.instance; } catch (e) { inst = null; } }
+        if (!inst) throw new Error("getInstance is missing");
+        return raw(inst);
+      });
+    }
+    function recipeList(instRaw) {
+      return step("CraftingManager recipe list", function () {
+        var w = wrap(instRaw), l = null;
+        try { if (typeof w.getRecipeList === "function") l = w.getRecipeList(); } catch (e) { l = null; }
+        if (!l) { try { l = w.recipes; } catch (e) { l = null; } }
+        if (!l) { try { l = w.getCorrective().recipes; } catch (e) { l = null; } }
+        if (!l || typeof l.size !== "function" || typeof l.add !== "function") throw new Error("the recipe list cannot be reached");
+        return l;
+      });
+    }
+    /** Flat ingredient array (width x height, null = empty cell) of ItemStacks; 32767 = any damage value, like vanilla. */
+    function ingredientArray(rec) {
+      var h = rec.rows.length, w = 0, flat = [];
+      rec.rows.forEach(function (r) { if (r.length > w) w = r.length; });
+      var cache = {};
+      rec.rows.forEach(function (row) {
+        for (var i = 0; i < w; i++) {
+          var ch = i < row.length ? row.charAt(i) : " ";
+          if (ch === " ") { flat.push(null); continue; }
+          if (!cache[ch]) cache[ch] = raw(makeStack(rec.ing[ch], 1, 32767));
+          flat.push(cache[ch]);
+        }
+      });
+      return { w: w, h: h, flat: flat };
+    }
+    function registry() {
+      if (!ModAPI.__redsteelDone) ModAPI.__redsteelDone = {};
+      return ModAPI.__redsteelDone;
+    }
+    /** Adds every recipe that is not in the registry yet. Never registers a recipe twice. Returns { ok, total, added, before, after, route, errors }. */
+    function registerAll(spec) {
+      var done = registry(), res = { ok: false, total: 0, added: 0, before: -1, after: -1, route: "", errors: [] };
+      var inst = manager(), list = recipeList(inst);
+      res.before = list.size();
+      spec.forEach(function (rec) {
+        if (done[rec.key]) { res.total++; return; }
+        try {
+          var out = buildProduct(rec.out);
+          var ing = ingredientArray(rec);
+          var arr = step("ModAPI.array.object", function () { return ModAPI.array.object("net.minecraft.item.ItemStack", ing.flat); });
+          var recipe = step("ShapedRecipes constructor", function () {
+            var f = newObj("net.minecraft.item.crafting.ShapedRecipes", 4);
+            var r = f(ing.w, ing.h, arr, raw(out));
+            if (!r) throw new Error("constructor returned nothing");
+            return r;
+          });
+          var n0 = list.size();
+          step("recipe list add", function () { list.add(raw(recipe)); });
+          var n1 = list.size();
+          if (n1 !== n0 + 1) throw new Error("recipe list did not grow (" + n0 + " -> " + n1 + ")");
+          done[rec.key] = true; res.total++; res.added++; res.route = "ShapedRecipes + recipe list";
+        } catch (e) { res.errors.push(rec.key + " " + String(e && e.message || e).slice(0, 120)); }
+      });
+      res.after = list.size();
+      res.ok = res.total === spec.length && res.errors.length === 0;
+      return res;
+    }
+    return { log: log, step: step, raw: raw, wrap: wrap, jstr: jstr, itemRaw: itemRaw, makeStack: makeStack, buildProduct: buildProduct,
+      registerAll: registerAll, newObj: newObj, classOf: classOf };
+  }
+
+  /** Runs inside the singleplayer server worker (after postinit): registers the recipes and answers /redsteelprobe. */
+  function redsteelServerMain(makeKit, spec) {
+    try {
+      var G = typeof globalThis !== "undefined" ? globalThis : self;
+      if (G.__redsteelSrv) return;
+      var st = G.__redsteelSrv = { state: "waiting", msg: "", info: null };
+      var kit = makeKit(ModAPI);
+      var attempt = function () {
+        if (st.state === "done") return;
+        try {
+          st.info = kit.registerAll(spec);
+          st.state = st.info.ok ? "done" : "failed";
+          st.msg = st.info.ok ? "" : st.info.errors.join("; ").slice(0, 100);
+        } catch (e) { st.state = "failed"; st.msg = String(e && e.message || e).slice(0, 100); }
+      };
+      ModAPI.addEventListener("bootstrap", attempt);
+      ModAPI.addEventListener("serverstart", attempt);
+      ModAPI.addEventListener("processcommand", function (ev) {
+        try {
+          var cmd = String(ev && ev.command || "").toLowerCase().trim();
+          if (cmd.charAt(0) === "/") cmd = cmd.slice(1);
+          if (cmd !== "redsteelprobe") return;
+          if (st.state !== "done") attempt();
+          var text = "Redsteel server check: " + (st.state === "done"
+            ? st.info.total + " recipes registered (" + st.info.route + ", list " + st.info.before + " -> " + st.info.after + ")"
+            : "NOT registered: " + (st.msg || st.state));
+          var mk = ModAPI.util.string || ModAPI.util.str;
+          var comp = ModAPI.reflect.getClassById("net.minecraft.util.ChatComponentText").constructors[0](mk(text));
+          ev.sender.addChatMessage(comp);
+          ev.preventDefault = true;
+        } catch (e) { /* no reply: the client reports "no answer" */ }
+      });
+      try { if (ModAPI.items && ModAPI.items.apple) attempt(); } catch (e) { /* not bootstrapped yet: the events do it */ }
+    } catch (e) { try { console.log("[Redsteel] server code failed: " + e); } catch (e2) { /* ignore */ } }
+  }
+  /** The text that goes into the worker. */
+  function serverSource(spec) {
+    return "(" + redsteelServerMain.toString() + ")(" + redsteelKit.toString() + "," + JSON.stringify(spec) + ")";
+  }
+
+  // ---------- exports for tests ----------
+  var api = {
+    RECIPES: RECIPES, INGOT_ITEM: INGOT_ITEM, findRecipe: findRecipe, costOf: costOf, costTimes: costTimes, missingFor: missingFor,
+    clearCommands: clearCommands, makeSpec: makeSpec, giveCommand: giveCommand, newJob: newJob, stepJob: stepJob,
+    pickGiveSlot: pickGiveSlot, serverSource: serverSource, redsteelKit: redsteelKit, MAX_CMD: MAX_CMD
+  };
+  if (typeof module === "object" && module && module.exports) module.exports = api;
+
+  // On-screen status box so a failed start is visible without opening the console.
+  function banner(text, good, tries) {
+    try {
+      if (typeof document === "undefined") return;
+      if (!document.body) {
+        if ((tries || 0) < 20) setTimeout(function () { banner(text, good, (tries || 0) + 1); }, 500);
+        return;
+      }
+      var d = document.createElement("div");
+      d.textContent = text;
+      d.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+        "padding:8px 14px;font:14px monospace;color:#fff;border:2px solid #000;max-width:90vw;" +
+        "pointer-events:none;background:" + (good ? "#2e7d32" : "#b71c1c");
+      document.body.appendChild(d);
+      setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 12000);
+    } catch (e) { /* ignore */ }
+  }
+
+  // ---------- everything below needs the real EaglerForge Injector ModAPI ----------
+  if (typeof ModAPI === "undefined" || ModAPI.flavour !== "injector" || !ModAPI.reflect || !ModAPI.util) {
+    var why = typeof ModAPI === "undefined" ? "this game has no ModAPI"
+      : "ModAPI found, flavour: " + String(ModAPI.flavour) + ", reflect: " + typeof ModAPI.reflect + ", util: " + typeof ModAPI.util;
+    if (typeof console !== "undefined") console.log("[Redsteel] needs an EaglerForgeInjector client; not started (" + why + ").");
+    banner("Redsteel loaded but cannot run here: " + why, false);
+    return;
+  }
+
+  try {
+    try {
+      ModAPI.meta.title("Redsteel");
+      ModAPI.meta.description("A new metal: craft Redsteel ingots, a red 15-damage sword, tools and armor. Type /forge.");
+      ModAPI.meta.credits("Eamonn");
+    } catch (e) { /* metadata is optional */ }
+    ModAPI.require("player");
+    ModAPI.require("world");
+    try { ModAPI.require("network"); } catch (e) { /* only for the second packet route */ }
+
+    var kit = redsteelKit(ModAPI), SPEC = makeSpec();
+    var raw = kit.raw, jstr = kit.jstr;
+    var steps = kit.log;                                  // every API step with OK/FAILED, shared with the report
+    var free = false;                                     // /forge free
+    var job = null, forgeLog = [], ownLines = [];
+
+    function plain(t) { return String(t).replace(/§./g, ""); }
+    function say(text) {
+      ownLines.push(plain(text)); if (ownLines.length > 150) ownLines.shift();
+      try { ModAPI.displayToChat(text); } catch (e) { /* not in a world */ }
+    }
+    function sendCmd(text) {
+      if (text.length > MAX_CMD || text.indexOf(S) >= 0) throw new Error("refused to send a command that is too long or has a section sign: " + text.slice(0, 40));
+      ModAPI.player.sendChatMessage(ModAPI.util.str(text));
+      cmdSent.push(text);
+    }
+    var cmdSent = [];
+    function inWorld() { return !!(ModAPI.player && ModAPI.world); }
+    function record(r) { forgeLog.push(r); if (forgeLog.length > 8) forgeLog.shift(); }
+    function mstep(name, fn) { return kit.step(name, fn); }
+
+    // ----- reading chat (same idea as villagetown.js: chat lines list, hook as fallback) -----
+    var hookBuf = [];
+    function compText(comp) { try { return plain(jstr(ModAPI.util.wrap(raw(comp)).getUnformattedText())); } catch (e) { return ""; } }
+    function hookChat() {
+      ["nmcg_GuiNewChat_printChatMessage"].forEach(function (nm) {
+        try {
+          var orig = ModAPI.hooks.methods[nm];
+          if (typeof orig !== "function") return;
+          ModAPI.hooks.methods[nm] = function ($this, $comp) {
+            var r = orig.apply(this, arguments);
+            try { hookBuf.push($comp); if (hookBuf.length > 60) hookBuf.shift(); } catch (e) { /* never break the chat */ }
+            return r;
+          };
+        } catch (e) { /* hook not possible */ }
+      });
+    }
+    function chatLinesAll(max) {
+      try {
+        var gui = ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI);
+        var cg = typeof gui.getCorrective === "function" ? gui.getCorrective() : gui;
+        var lines = cg.chatLines, n = lines.size(), out = [];
+        for (var i = 0; i < n && i < max; i++) {
+          var cl = lines.get(i), t = "";
+          try { t = compText(cl.getChatComponent()); } catch (e) { t = ""; }
+          out.push(t);
+        }
+        return out.reverse();
+      } catch (e) { return null; }
+    }
+    function chatLines(max) {
+      var all = chatLinesAll(max || 60);
+      if (all) return { lines: all, how: "chat lines" };
+      if (hookBuf.length) return { lines: hookBuf.slice(-(max || 60)).map(compText), how: "hook" };
+      return { lines: null, how: "no" };
+    }
+    function gameReplies(n) {
+      var c = chatLines(80);
+      if (!c.lines) return null;
+      return c.lines.filter(function (t) { return t && ownLines.indexOf(t) < 0; }).slice(-n);
+    }
+    try { hookChat(); } catch (e) { /* ignore */ }
+
+    // ----- recipes: client side, server side, probe -----
+    var reg = { client: null, clientErr: "", tries: 0, inject: "not tried", rearm: 0, probe: { state: "idle", text: "", worlds: 0 } };
+    function registerClient() {
+      if (reg.client && reg.client.ok) return;
+      reg.tries++;
+      try { reg.client = kit.registerAll(SPEC); reg.clientErr = reg.client.ok ? "" : reg.client.errors.join("; "); }
+      catch (e) { reg.client = null; reg.clientErr = String(e && e.message || e); }
+    }
+    var serverCode = "";
+    function injectServer() {
+      try {
+        serverCode = serverSource(SPEC);
+        var ds = ModAPI.dedicatedServer;
+        if (!ds || typeof ds.appendCode !== "function") { reg.inject = "unavailable: ModAPI.dedicatedServer.appendCode is missing"; return; }
+        if (ds._wasUsed) { reg.inject = "TOO LATE: the singleplayer server already started before this mod loaded (restart the page, load mods first)"; return; }
+        ds.appendCode(serverCode);
+        reg.inject = "queued (" + serverCode.length + " chars) for the server worker";
+      } catch (e) { reg.inject = "FAILED: " + String(e && e.message || e); }
+    }
+    /** The worker may be rebuilt for every world and the Injector clears its list after each launch: queue the code again (UNVERIFIED private field). */
+    function rearmServer() {
+      try {
+        var ds = ModAPI.dedicatedServer;
+        if (ds && ds._wasUsed && Array.isArray(ds._data) && serverCode && ds._data.indexOf(serverCode) < 0) { ds._data.push(serverCode); reg.rearm++; }
+      } catch (e) { /* not possible */ }
+    }
+    function recipesLine() {
+      var c = reg.client, p = reg.probe;
+      var cOk = !!(c && c.ok), sOk = p.state === "answered" && /recipes registered/.test(p.text);
+      var cText = cOk ? "client " + c.total : "client NO (" + (reg.clientErr || "not tried").slice(0, 70) + ")";
+      var sText = sOk ? "server yes" : p.state === "answered" ? "server NO (" + p.text.replace(/^.*check: /, "").slice(0, 70) + ")"
+        : p.state === "noanswer" ? "server no answer" : p.state === "unknown" ? "server unknown (chat unreadable)" : "server not checked yet";
+      return { text: "crafting recipes registered: " + (cOk && sOk ? "yes" : "no") + " (" + cText + ", " + sText + ")", yes: cOk && sOk };
+    }
+    var probeTicks = 0, probeDeadline = 0, probeWasIn = false;
+    function startProbe() {
+      reg.probe = { state: "waiting", text: "", worlds: reg.probe.worlds };
+      probeDeadline = Date.now() + PROBE_WAIT_MS;
+      try { sendCmd("/redsteelprobe"); } catch (e) { reg.probe.state = "noanswer"; }
+    }
+    function probeTick() {
+      var p = reg.probe;
+      if (p.state !== "waiting") return;
+      var c = chatLines(40);
+      if (c.lines) {
+        for (var i = c.lines.length - 1; i >= 0; i--) {
+          var at = c.lines[i].indexOf("Redsteel server check:");
+          if (at >= 0 && ownLines.indexOf(c.lines[i]) < 0) { p.state = "answered"; p.text = c.lines[i].slice(at); break; }
+        }
+      }
+      if (p.state === "waiting" && Date.now() > probeDeadline) p.state = c.lines ? "noanswer" : "unknown";
+      if (p.state !== "waiting") {
+        var l = recipesLine();
+        say(S + (l.yes ? "a" : "c") + "Redsteel: " + l.text);
+        say(S + "7" + (l.yes ? "Craft the ingot in a crafting table: 8 redstone blocks around 1 iron block. Type /forge for the rest."
+          : "Crafting may not work. /forge still builds everything with commands. /forge report shows why."));
+      }
+    }
+
+    // ----- inventory -----
+    function stackCount(st) {
+      var n = st.stackSize;
+      if (typeof n !== "number") { try { n = st.getCorrective().stackSize; } catch (e) { n = 1; } }
+      return typeof n === "number" ? n : 1;
+    }
+    var neededItems = [];
+    RECIPES.forEach(function (r) { Object.keys(costOf(r)).forEach(function (k) { if (neededItems.indexOf(k) < 0) neededItems.push(k); }); });
+    /** { ok, counts, err }: how many of each ingredient item the player carries (slots 0-35). */
+    function readInventory() {
+      var out = { ok: false, counts: {}, err: "" };
+      try {
+        var arr = ModAPI.player.inventory.mainInventory, ids = {};
+        if (!arr) throw new Error("mainInventory is missing");
+        neededItems.forEach(function (k) { out.counts[k] = 0; try { ids[k] = kit.itemRaw(k); } catch (e) { ids[k] = null; } });
+        for (var i = 0; i < 36; i++) {
+          var st = arr[i];
+          if (!st) continue;
+          var it = raw(st.getItem());
+          neededItems.forEach(function (k) { if (ids[k] && it === ids[k]) out.counts[k] += stackCount(st); });
+        }
+        out.ok = true;
+      } catch (e) { out.err = String(e && e.message || e); }
+      return out;
+    }
+    function inv() { return ModAPI.player.inventory; }
+    function selectedSlot() {
+      var i = inv(), n = i.currentItem;
+      if (typeof n !== "number") { try { n = i.getCorrective().currentItem; } catch (e) { n = -1; } }
+      return typeof n === "number" && n >= 0 && n < 9 ? n : -1;
+    }
+
+    // ----- delivery path A: Creative slot packet -----
+    function sendStackPacket(stack, slot) {
+      return mstep("send slot packet", function () {
+        var pc = ModAPI.mc.playerController;
+        if (pc && typeof pc.sendSlotPacket === "function") { pc.sendSlotPacket(raw(stack), slot); return true; }
+        var ctor = kit.classOf("net.minecraft.network.play.client.C10PacketCreativeInventoryAction").constructors.filter(function (f) { return f.length === 2; })[0];
+        if (ctor && ModAPI.network && typeof ModAPI.network.addToSendQueue === "function") { ModAPI.network.addToSendQueue(ctor(slot, raw(stack))); return true; }
+        throw new Error("playerController.sendSlotPacket and network.addToSendQueue are both missing");
+      });
+    }
+    function isCreative() { try { return !!ModAPI.mc.playerController.isInCreativeMode(); } catch (e) { return false; } }
+    /** 0 survival, 1 creative, 2 adventure, 3 spectator, or -1 if unknown. */
+    function readGameMode() {
+      var pc = ModAPI.mc.playerController;
+      try { var id = pc.getCurrentGameType().getID(); if (typeof id === "number" && id >= 0 && id <= 3) return id; } catch (e) { /* next */ }
+      try {
+        if (pc.isInCreativeMode()) return 1;
+        if (pc.isSpectatorMode()) return 3;
+        var cap = ModAPI.player.capabilities, ae = cap.allowEdit;
+        if (ae === undefined) ae = cap.getCorrective().allowEdit;
+        if (ae !== undefined) return ae ? 0 : 2;
+      } catch (e) { /* unknown */ }
+      return -1;
+    }
+    var gameModeInfo = "not read yet";
+    var expectItem = null;                                 // { slotIdx, base } the swap must have produced
+    var jobEnv = {
+      isCreative: isCreative,
+      sendCmd: function (t) { sendCmd(t); },
+      sendStack: function (st, slot) { try { return sendStackPacket(st, slot); } catch (e) { return false; } },
+      verify: function () {
+        if (!expectItem) return null;
+        try {
+          var s = ModAPI.player.inventory.mainInventory[expectItem.slotIdx];
+          if (!s) return false;
+          return raw(s.getItem()) === kit.itemRaw(expectItem.base);
+        } catch (e) { return null; }
+      }
+    };
+    function packetProbe() {
+      var miss = [];
+      try {
+        var pc = ModAPI.mc.playerController;
+        if (!pc || typeof pc.isInCreativeMode !== "function") miss.push("playerController.isInCreativeMode is missing");
+        if (!pc || typeof pc.sendSlotPacket !== "function") {
+          if (!(ModAPI.network && typeof ModAPI.network.addToSendQueue === "function")) miss.push("no way to send a slot packet");
+        }
+      } catch (e) { miss.push(String(e && e.message || e)); }
+      return miss;
+    }
+    function tickJob() {
+      if (!job) return;
+      var j = job;
+      try {
+        stepJob(j, jobEnv);
+        if (j.done) { job = null; j.cb(j.ok, j.msg); }
+      } catch (e) {
+        job = null;
+        say(S + "cSwap failed: " + e + ". If you are stuck in Creative, type /gamemode " + j.prev + ".");
+        try { j.cb(false, "error during the swap: " + e); } catch (e2) { /* ignore */ }
+      }
+    }
+
+    /** Gives count of rec's product. cb(ok, path, detail). Path A first, then path B (/give). */
+    function deliver(rec, count, cb) {
+      function pathB(reason) {
+        var g = giveCommand(rec, count);
+        if (!g || !g.ok) { record({ product: rec.key, path: "B", cmd: g ? g.cmd : "", len: g ? g.len : 0, ok: false, note: "no valid /give command" }); cb(false, "B", "no valid /give command for " + rec.key); return; }
+        try { sendCmd(g.cmd); } catch (e) { record({ product: rec.key, path: "B", cmd: g.cmd, len: g.len, ok: false, note: String(e) }); cb(false, "B", String(e)); return; }
+        record({ product: rec.key, path: "B", cmd: g.cmd, len: g.len, ok: true, note: "A failed: " + reason });
+        var lost = [];
+        if (rec.key === "sword") lost.push("it is NOT red and uses a Sharpness 15 enchantment (iron sword)");
+        else if (rec.out.color) lost.push("its name is not red");
+        if (g.dropped.length) lost.push("left out: " + g.dropped.join(", "));
+        cb(true, "B", "Path A (creative packet) failed at: " + reason + " -> used path B (/give, " + g.len + " characters)" + (lost.length ? ": " + lost.join("; ") : "") + ".");
+      }
+      var miss = packetProbe();
+      if (miss.length) { pathB("step 'creative packet' unavailable: " + miss[0]); return; }
+      var stack, slotIdx;
+      try {
+        var held = [];
+        for (var i = 0; i < 9; i++) held.push(!!inv().mainInventory[i]);
+        slotIdx = pickGiveSlot(held, selectedSlot());
+        if (slotIdx < 0) { pathB("hotbar is full"); return; }
+        var def = {}; Object.keys(rec.out).forEach(function (k) { def[k] = rec.out[k]; });
+        def.count = count;
+        stack = kit.buildProduct(def);
+      } catch (e) { pathB(String(e && e.message || e)); return; }
+      var mode = isCreative() ? 1 : readGameMode();
+      gameModeInfo = mode < 0 ? "unreadable" : String(mode);
+      if (mode === 3) { cb(false, "A", "you are in Spectator mode: switch to Survival or Creative first."); return; }
+      var note = "";
+      if (mode < 0) { mode = 0; note = " (game mode could not be read, Survival restored)"; }
+      expectItem = { slotIdx: slotIdx, base: rec.out.base };
+      job = newJob(mode, 36 + slotIdx, stack);
+      job.cb = function (ok, msg) {
+        if (ok) { record({ product: rec.key, path: "A", cmd: "creative packet slot " + (36 + slotIdx), len: 0, ok: true, note: "hotbar " + (slotIdx + 1) }); cb(true, "A", "creative-packet path: red name, enchantments and attributes built in JavaScript. It is in hotbar slot " + (slotIdx + 1) + "."); }
+        else pathB("creative path failed at: " + msg + note);
+      };
+    }
+
+    // ----- /forge -----
+    function listRecipes() {
+      var have = readInventory();
+      say(S + "6Redsteel recipes (craft them in a crafting table, or type /forge <name>):");
+      RECIPES.forEach(function (r) {
+        var c = costOf(r), parts = Object.keys(c).map(function (k) { return c[k] + " " + (k === INGOT_ITEM ? "ingot" : k); });
+        say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
+      });
+      say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
+        ".  /forge free = skip costs, /forge report = copyable report.");
+      if (free) say(S + "e/forge free is ON: nothing is taken.");
+    }
+    function forge(args) {
+      var sub = String((args && args[0]) || "").toLowerCase();
+      if (!sub) { listRecipes(); return; }
+      if (sub === "report") { showReport(buildReport()); return; }
+      if (sub === "probe") { rearmServer(); startProbe(); say(S + "7Asking the server part..."); return; }
+      if (sub === "free") {
+        free = !free;
+        say(free ? S + "c" + S + "lFREE MODE ON: /forge skips the ingredient check and takes nothing. Type /forge free again to stop."
+          : S + "aFree mode off: /forge takes ingredients again.");
+        return;
+      }
+      var rec = findRecipe(sub);
+      if (!rec) { say(S + "cUnknown product: " + sub + ". Type /forge for the list."); return; }
+      if (!inWorld()) { say(S + "cJoin a world first."); return; }
+      if (job) { say(S + "cBusy: wait a moment."); return; }
+      var n = 1;
+      if (rec.key === "ingot" && args[1] !== undefined) {
+        n = parseInt(args[1], 10);
+        if (!(n >= 1 && n <= 64)) { say(S + "cHow many? 1 to 64, for example /forge ingot 3"); return; }
+      }
+      var need = costTimes(rec, n);
+      if (!free) {
+        var have = readInventory();
+        if (!have.ok) { say(S + "cCannot read your inventory (" + have.err + "), so I cannot check the cost. Use /forge free to skip the check."); return; }
+        var miss = missingFor(need, have.counts);
+        if (miss.length) { say(S + "cNot enough for " + n + " " + rec.out.name + ": " + miss.join("; ")); return; }
+      }
+      say(S + "7Forging " + (n > 1 ? n + " x " : "") + rec.out.name + "...");
+      deliver(rec, n, function (ok, path, detail) {
+        if (!ok) { say(S + "cFailed (" + path + "): " + detail + (free ? "" : " Nothing was taken.")); return; }
+        if (!free) {
+          try { clearCommands(need).forEach(function (c) { sendCmd(c); }); }
+          catch (e) { say(S + "cGave the item but could not take the ingredients: " + e); return; }
+        }
+        say(S + "a" + rec.out.name + " ready (" + path + "). " + detail + (free ? " (free mode: nothing taken)" : ""));
+      });
+    }
+
+    // ----- report panel (same pattern as villagetown.js showReport) -----
+    function buildReport() {
+      var o = [], now = new Date().toISOString().slice(0, 19);
+      o.push("REDSTEEL REPORT v1  " + now);
+      var c = reg.client;
+      o.push("RECIPES: " + recipesLine().text);
+      o.push(" client: " + (c ? "registered " + c.total + "/" + SPEC.length + ", added now " + c.added + ", list " + c.before + " -> " + c.after + ", via " + (c.route || "-") +
+        (c.errors.length ? ", errors: " + c.errors.join("; ") : "") : "NOT registered: " + (reg.clientErr || "not tried")) + " (attempts " + reg.tries + ")");
+      o.push(" server inject: " + reg.inject + "; re-queued after leaving a world: " + reg.rearm);
+      o.push(" server probe: " + reg.probe.state + (reg.probe.text ? " - " + reg.probe.text : "") + " (worlds probed: " + reg.probe.worlds + ")");
+      o.push("GAME MODE reading: " + gameModeInfo + (inWorld() ? "  (now: " + readGameMode() + ")" : ""));
+      var inv0 = readInventory();
+      o.push("INVENTORY reading: " + (inv0.ok ? "yes  " + Object.keys(inv0.counts).map(function (k) { return k + "=" + inv0.counts[k]; }).join(" ") : "NO (" + inv0.err + ")"));
+      var cl = chatLines(10);
+      o.push("CHAT reading: " + (cl.lines ? "yes (" + cl.how + ")" : "no"));
+      o.push("FREE MODE: " + (free ? "ON" : "off"));
+      o.push("API STEPS (OK count / FAILED count + last error):");
+      Object.keys(steps).forEach(function (k) {
+        var e = steps[k];
+        o.push(" " + (e.fail ? "FAILED" : "OK    ") + " " + k + " ok=" + e.ok + " fail=" + e.fail + (e.fail ? "  " + e.err : ""));
+      });
+      o.push("LAST /forge RESULTS (path A = creative packet, B = /give):");
+      if (!forgeLog.length) o.push(" none yet");
+      forgeLog.forEach(function (r) { o.push(" " + r.product + " path " + r.path + " " + (r.ok ? "ok" : "FAILED") + " len " + r.len + " cmd: " + r.cmd + (r.note ? "  (" + r.note + ")" : "")); });
+      o.push("COMMANDS SENT (newest last): " + (cmdSent.slice(-6).join(" || ") || "none"));
+      var rep = gameReplies(10);
+      o.push("GAME REPLY LINES (newest last): " + (rep === null ? "chat not readable" : rep.length ? rep.join(" | ") : "none"));
+      return o.join("\n");
+    }
+    var reportKeyHooked = false;
+    function closeReport() { var e = document.getElementById("rs-report"); if (e && e.parentNode) e.parentNode.removeChild(e); }
+    function showReport(text) {
+      try {
+        closeReport();
+        try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) { /* ignore */ }
+        var ov = document.createElement("div"); ov.id = "rs-report";
+        ov.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;font:12px monospace;color:#eee";
+        var box = document.createElement("div");
+        box.style.cssText = "background:#222;border:3px solid #888;width:min(820px,95vw);max-height:92vh;overflow:auto;padding:12px";
+        var head = document.createElement("div");
+        head.textContent = "Redsteel report. Click the text, press Cmd+A then Cmd+C, and paste it to Claude. Esc closes this.";
+        head.style.cssText = "color:#ffcc44;margin-bottom:6px";
+        var pre = document.createElement("pre");
+        pre.textContent = text; pre.style.cssText = "white-space:pre-wrap;word-break:break-all;user-select:text;-webkit-user-select:text;margin:6px 0;color:#eee";
+        var btn = document.createElement("button"); btn.textContent = "Close"; btn.style.cssText = "font:inherit;padding:4px 12px;cursor:pointer";
+        btn.addEventListener("click", closeReport);
+        box.appendChild(head); box.appendChild(pre); box.appendChild(btn); ov.appendChild(box); document.body.appendChild(ov);
+        if (!reportKeyHooked) {
+          reportKeyHooked = true;
+          window.addEventListener("keydown", function (e) { if (e.code === "Escape" && document.getElementById("rs-report")) { closeReport(); e.preventDefault(); e.stopPropagation(); } }, true);
+        }
+      } catch (err) { say(S + "cRedsteel: could not open the report panel (" + err + ")"); }
+    }
+
+    // ----- wiring -----
+    ModAPI.addEventListener("sendchatmessage", function (ev) {
+      try {
+        var m = ev && ev.message;
+        if (typeof m !== "string" || m.charAt(0) !== "/") return;
+        var parts = m.slice(1).trim().split(/\s+/);
+        if (parts[0].toLowerCase() !== "forge") return;
+        ev.preventDefault = true;
+        forge(parts.slice(1));
+      } catch (e) { say(S + "cRedsteel error: " + e); }
+    });
+
+    var wasIn = false, ticksIn = 0, lastTry = 0;
+    ModAPI.addEventListener("update", function () {
+      try {
+        var now = inWorld();
+        if (!now) {
+          if (wasIn) { rearmServer(); job = null; if (reg.probe.state === "waiting") reg.probe.state = "idle"; }
+          wasIn = false; ticksIn = 0; return;
+        }
+        if (!wasIn) { wasIn = true; ticksIn = 0; reg.probe.worlds++; reg.probe = { state: "idle", text: "", worlds: reg.probe.worlds }; }
+        ticksIn++;
+        if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
+        if (ticksIn === PROBE_DELAY_TICKS) startProbe();
+        probeTick();
+      } catch (e) { /* never break the game loop */ }
+      try { tickJob(); } catch (e) { /* never break the game loop */ }
+    });
+
+    try { registerClient(); } catch (e) { /* retried in the update loop */ }
+    injectServer();
+    banner("Redsteel v1 loaded. Type /forge", true);
+  } catch (err) {
+    if (typeof console !== "undefined") console.log("[Redsteel] failed to start", err);
+    banner("Redsteel failed to start: " + err, false);
+  }
+})();
