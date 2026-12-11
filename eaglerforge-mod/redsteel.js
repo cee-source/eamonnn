@@ -291,16 +291,10 @@
     function setD(tag, k, v) { step("NBT setDouble", function () { need(tag, "setDouble", "NBTTagCompound")(str(k), v); }); }
     function setB(tag, k, v) { step("NBT setByte", function () { need(tag, "setByte", "NBTTagCompound")(str(k), v); }); }
     function setT(tag, k, v) { step("NBT setTag", function () { need(tag, "setTag", "NBTTagCompound")(str(k), raw(v)); }); }
-    /** UUID halves must be non-zero longs. Try setLong and read it back; if the long does not round-trip use an int (the game's getLong accepts any number tag). */
-    function setUuid(tag, k, v) {
-      try {
-        step("NBT setLong (UUID)", function () {
-          need(tag, "setLong", "NBTTagCompound")(str(k), v);
-          var back = Number(need(tag, "getLong", "NBTTagCompound")(str(k)));
-          if (back !== v) throw new Error("long did not round-trip, read back " + back);
-        });
-      } catch (e) { setI(tag, k, v); }
-    }
+    /** UUID halves must be non-zero longs. In this game a Java long is a JavaScript BigInt: handing setLong a plain Number
+     *  stores a Number inside the NBT and later crashes the item tooltip ("Cannot convert 101007647 to a BigInt" in
+     *  UUID.hashCode). So always store an INT tag: the game's own compiled getLong widens it correctly. */
+    function setUuid(tag, k, v) { setI(tag, k, v | 0); }
     function setShortOrInt(tag, k, v) {
       try { step("NBT setShort", function () { need(tag, "setShort", "NBTTagCompound")(str(k), v); }); }
       catch (e) { setI(tag, k, v); }
@@ -899,7 +893,7 @@
 
     try { registerClient(); } catch (e) { /* retried in the update loop */ }
     injectServer();
-    banner("Redsteel v1 loaded. Type /forge", true);
+    banner("Redsteel v2 loaded. Type /forge", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Redsteel] failed to start", err);
     banner("Redsteel failed to start: " + err, false);

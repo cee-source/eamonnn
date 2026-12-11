@@ -143,6 +143,14 @@ function boot(o) {
   return { client, server, mod, banners, panels, startServer, tick, type, plain, serverCtx: () => serverCtx };
 }
 const giveStack = (g, slot, name, n) => { g.client.inv[slot] = { item: g.client.items[name] || g.client.blockItems[name], stackSize: n, getItem() { return this.item; }, getRef() { return this; } }; };
+// What the game does when it draws an item tooltip (the crash in the field): AttributeModifier -> UUID.hashCode() -> Long_xor.
+// In this TeaVM build a Java long is a BigInt. An int tag widens correctly inside getLong; a LONG tag handed a plain Number
+// keeps that Number, and BigInt.asIntN(64, number) then throws "Cannot convert N to a BigInt".
+const tooltipHash = (modTag) => {
+  const half = (k) => { const e = modTag.map[k]; if (!e) return 0n; if (e.type === 'long') return e.v; return BigInt(e.v); };
+  return BigInt.asIntN(64, half('UUIDMost') ^ half('UUIDLeast'));
+};
+const hashAll = (tag) => { const l = tag && tag.map.AttributeModifiers; if (l) l.v.items.forEach(m => tooltipHash(m)); return !!l; };
 const dump = (tag) => { const o = {}; Object.keys(tag.map).forEach(k => { const e = tag.map[k]; o[k] = e.type === 'tag' ? (e.v.items ? e.v.items.map(x => (x.map ? dump(x) : x)) : dump(e.v)) : e.type + ':' + e.v; }); return o; };
 const noBad = (g) => g.client.sent.forEach(c => { assert.ok(c.length <= 100, 'command too long (' + c.length + '): ' + c); assert.ok(c.indexOf(SEC) < 0, 'section sign sent: ' + c); });
 const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name === name ? s.stackSize : 0), 0);
@@ -170,7 +178,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v1 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v2 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -193,7 +201,9 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
     assert.strictEqual(t.ench, undefined, 'sword has NO enchantments'); assert.strictEqual(t.Unbreakable, 'byte:1');
     const mod = t.AttributeModifiers[0];
     assert.strictEqual(mod.AttributeName, 'string:generic.attackDamage'); assert.strictEqual(mod.Amount, 'double:14'); assert.strictEqual(mod.Operation, 'int:0');
-    assert.ok(/^long:[1-9]/.test(mod.UUIDMost) && /^long:[1-9]/.test(mod.UUIDLeast), 'UUID halves are non-zero longs: ' + mod.UUIDMost + ' ' + mod.UUIDLeast);
+    assert.ok(/^int:[1-9]/.test(mod.UUIDMost) && /^int:[1-9]/.test(mod.UUIDLeast), 'UUID halves are non-zero int tags (never a long tag holding a Number): ' + mod.UUIDMost + ' ' + mod.UUIDLeast);
+    assert.ok(hashAll(r.out.tag), 'the sword carries an attribute modifier'); // does not throw = the tooltip cannot crash
+    assert.notStrictEqual(tooltipHash(r.out.tag.map.AttributeModifiers.v.items[0]), 0n, 'the UUID is not all zero');
     assert.ok(mod.Name.length > 'string:'.length, 'modifier name is not empty');
     r = by['Redsteel Pickaxe']; assert.strictEqual(r.w + 'x' + r.h, '3x3'); assert.strictEqual(ing(r), 'netherbrick,netherbrick,netherbrick,.,stick,.,.,stick,.');
     assert.deepStrictEqual(r.out.tag.map.ench.v.items, [{ id: 'efficiency', lvl: 10 }]); assert.strictEqual(r.out.item.name, 'diamond_pickaxe');
@@ -296,13 +306,19 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
   const rep = failCase('hotbar full', {}, /hotbar is full/, g => { for (let i = 0; i < 9; i++) if (!g.client.inv[i]) giveStack(g, i, 'apple', 1); });
   assert.ok(true, rep.length > 0);
 }
-// setLong that does not round-trip falls back to int (still valid: the game's getLong takes any number tag) and the sword is still built
+// REGRESSION (field crash "Cannot convert 101007647 to a BigInt"): no item the mod builds may carry a long tag holding a Number
 {
-  const g = boot({ client: { badLong: true } }); g.startServer(); g.tick(5); giveStack(g, 5, 'netherbrick', 2); giveStack(g, 6, 'stick', 1);
+  // the old behaviour really did crash: prove the harness reproduces it, so the guard below means something
+  const old = { map: { UUIDMost: { type: 'long', v: 1380189267 }, UUIDLeast: { type: 'long', v: 1413563724 } } };
+  assert.throws(() => tooltipHash(old), /Cannot convert 101007647 to a BigInt/, 'harness reproduces the crash');
+  const g = boot({}); g.startServer(); g.tick(5); giveStack(g, 5, 'netherbrick', 2); giveStack(g, 6, 'stick', 1);
   g.type('/forge sword'); g.tick(60);
-  const mod = dump(g.client.packets[0].st.tag).AttributeModifiers[0];
-  assert.ok(/^int:[1-9]/.test(mod.UUIDMost), 'long did not round-trip -> int: ' + mod.UUIDMost);
-  g.type('/forge report'); assert.ok(/FAILED NBT setLong \(UUID\)/.test(g.panels[g.panels.length - 1]));
+  assert.ok(g.client.packets.length > 0, 'the sword was delivered');
+  const tag = g.client.packets[0].st.tag;
+  assert.ok(hashAll(tag), 'delivered sword has an attribute modifier');
+  const mod = dump(tag).AttributeModifiers[0];
+  assert.ok(!/^long:/.test(mod.UUIDMost) && !/^long:/.test(mod.UUIDLeast), 'no long tag: ' + mod.UUIDMost + ' ' + mod.UUIDLeast);
+  g.type('/forge report'); assert.ok(!/setLong/.test(g.panels[g.panels.length - 1]), 'the report no longer mentions setLong');
 }
 // addEnchantment failing falls back to manual NBT
 {

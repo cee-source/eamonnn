@@ -30,7 +30,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v15";
+  var VERSION = "v16";
   var STORE_PREFIX = "villagetown.v1.";
   var BUILD_RADIUS = 48;        // plots/wall pieces whose centre is nearer than this get queued
   var COMMANDS_PER_SECOND = 4;  // default speed: real-time rate, so a laggy game is never flooded
@@ -625,8 +625,12 @@
     if (x === null || y === null || z === null) return null;
     var built = [];
     if (Array.isArray(o.built)) o.built.forEach(function (id) { if (typeof id === "string" && /^[pw]\d+(_\d+)?$/.test(id) && built.length < 5000) built.push(id); });
-    var sp = n(o.speed);
-    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0, chunks: n(o.chunks) >= 2 && n(o.chunks) <= 32 ? n(o.chunks) : 0, crowd: n(o.crowd) !== null && n(o.crowd) >= 0 && n(o.crowd) <= MAX_CROWD ? n(o.crowd) : DEFAULT_CROWD, at: typeof o.at === "number" && isFinite(o.at) ? o.at : 0 };
+    var sp = n(o.speed), summoned = {};
+    if (o.summoned && typeof o.summoned === "object") Object.keys(o.summoned).forEach(function (id) {
+      var c = n(o.summoned[id]);
+      if (/^[pw]\d+(_\d+)?$/.test(id) && c !== null && c > 0 && c <= 200 && Object.keys(summoned).length < 5000) summoned[id] = c;
+    });
+    return { v: 1, origin: { x: x, y: y, z: z }, size: o.size, built: built, summoned: summoned, hallDone: !!o.hallDone, speed: sp >= 1 && sp <= MAX_SPEED ? sp : COMMANDS_PER_SECOND, radius: n(o.radius) >= 8 && n(o.radius) <= 64 ? n(o.radius) : 0, chunks: n(o.chunks) >= 2 && n(o.chunks) <= 32 ? n(o.chunks) : 0, crowd: n(o.crowd) !== null && n(o.crowd) >= 0 && n(o.crowd) <= MAX_CROWD ? n(o.crowd) : DEFAULT_CROWD, at: typeof o.at === "number" && isFinite(o.at) ? o.at : 0 };
   }
   function saveKey(ident, origin) {
     if (ident && ident.kind !== "none" && ident.id) return STORE_PREFIX + "w." + ident.id;
@@ -677,7 +681,7 @@
     function persist() {
       if (!E.plan) return;
       try {
-        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0, chunks: E.rdUser || 0, crowd: E.crowd, at: env.now() };
+        var key = saveKey(safeIdent(), E.plan.origin), data = { v: 1, origin: E.plan.origin, size: E.plan.size, built: Object.keys(E.plan.built), summoned: E.plan.summoned || {}, hallDone: !!E.plan.hallDone, speed: E.speed, radius: E.radiusUser || 0, chunks: E.rdUser || 0, crowd: E.crowd, at: env.now() };
         env.store.set(key, JSON.stringify(data));
         E.key = key;
         if (key.indexOf(STORE_PREFIX + "o.") === 0) {
@@ -706,8 +710,10 @@
     }
     function note(msg) { if (msg !== E.lastErr) { E.lastErr = msg; say("Villagetown: " + msg); } }
 
-    function makePlan(sizeName, origin, built, hallDone) {
-      return { layout: makeLayout(origin, sizeName), origin: origin, size: sizeName, built: built || {}, hallDone: !!hallDone };
+    function makePlan(sizeName, origin, built, hallDone, summoned) {
+      // summoned[unitId] = how many of that unit's villager summons were already sent (they are NOT repeatable: a second
+      // pass, a redo or a retry used to stack up to five villagers on one spot)
+      return { layout: makeLayout(origin, sizeName), origin: origin, size: sizeName, built: built || {}, hallDone: !!hallDone, summoned: summoned || {} };
     }
     function resetRuntime() {
       E.queue.forEach(release);                                    // dropped units come back through the normal scan
@@ -734,7 +740,7 @@
       } catch (e) { data = null; }
       if (!data) return;
       var built = {}; data.built.forEach(function (id) { built[id] = true; });
-      E.plan = makePlan(data.size, data.origin, built, data.hallDone);
+      E.plan = makePlan(data.size, data.origin, built, data.hallDone, data.summoned);
       E.speed = data.speed;
       E.radiusUser = data.radius || 0; E.rdUser = data.chunks || 0; E.crowd = typeof data.crowd === "number" ? data.crowd : DEFAULT_CROWD;
       var age = env.now() - (data.at || 0);
@@ -867,6 +873,39 @@
       }
     }
 
+    /** The job for a unit. Building commands may be sent again as often as needed, villager summons may NOT (a second pass, a redo or
+     *  a retry used to stack up to five villagers on one spot). summoned[id] is the highest summon number that was sent for this unit
+     *  (the list is always in the same order). A summon that was sent before is only sent again when the game shows nobody standing
+     *  there (it was refused, or the villager was killed). If the game cannot be looked at, it is never repeated. */
+    var SUMMON_RE = /^\/summon \S+ (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/;
+    function villagersAround(all) {
+      if (typeof env.villagersIn !== "function") return null;
+      var x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, any = false, i, m;
+      for (i = 0; i < all.length; i++) {
+        m = SUMMON_RE.exec(all[i]);
+        if (!m) continue;
+        any = true;
+        x0 = Math.min(x0, +m[1]); x1 = Math.max(x1, +m[1]); z0 = Math.min(z0, +m[3]); z1 = Math.max(z1, +m[3]);
+      }
+      if (!any) return null;
+      try { var r = env.villagersIn(x0 - 2, z0 - 2, x1 + 2, z1 + 2); return Array.isArray(r) ? r : null; } catch (e) { return null; }
+    }
+    function prepareUnitJob(id) {
+      var all = unitCmds(E.plan.layout.byId[id]), already = (E.plan.summoned && E.plan.summoned[id]) || 0;
+      var cmds = [], sidx = [], seen = 0, snap = null, looked = false, k, c, m;
+      for (k = 0; k < all.length; k++) {
+        c = all[k]; m = SUMMON_RE.exec(c);
+        if (!m) { cmds.push(c); sidx.push(0); continue; }
+        seen++;
+        if (seen <= already) {
+          if (!looked) { looked = true; snap = villagersAround(all); }
+          var sx = +m[1], sy = +m[2], sz = +m[3];
+          if (!snap || snap.some(function (v) { return Math.abs(v.x - sx) <= 0.75 && Math.abs(v.z - sz) <= 0.75 && Math.abs(v.y - sy) <= 2.5; })) continue;
+        }
+        cmds.push(c); sidx.push(seen);
+      }
+      return { kind: "unit", id: id, cmds: cmds, sidx: sidx, i: 0 };
+    }
     function nextJob(p) {
       // nextJob only runs when nothing is current, so a hall job that still exists was dropped: start it again
       // (every hall command can safely be repeated).
@@ -879,7 +918,7 @@
         delete E.queued[id];
         if (E.plan.built[id] || E.failed[id]) { release(id); continue; }
         if (!unitFits(E.plan.layout.byId[id], p)) { release(id); continue; }   // walked away: the game would refuse these commands, do not build blind
-        return { kind: "unit", id: id, cmds: unitCmds(E.plan.layout.byId[id]).slice(), i: 0 };
+        return prepareUnitJob(id);
       }
       return null;
     }
@@ -934,6 +973,10 @@
           return;
         }
         E.credit -= commandCost(cmd);
+        if (E.cur && E.cur.kind === "unit" && E.plan && E.cur.sidx) {
+          var si = E.cur.sidx[E.cur.i - 1];
+          if (si && si > (E.plan.summoned[E.cur.id] || 0)) { E.plan.summoned[E.cur.id] = si; persist(); }   // a reload must not forget what was already summoned
+        }
         if (E.cur && E.cur.kind === "hall") {
           if (E.hallJob) E.hallJob.lastI = E.cur.i;
           if (E.cur.i % 10 === 0) { hud(); saveHall(); }
@@ -1066,6 +1109,7 @@
         o.push("village: " + E.plan.size + "  centre x " + E.plan.origin.x + " y " + E.plan.origin.y + " z " + E.plan.origin.z + "  ground y " + L.gy);
         o.push("built: plots " + builtCount("p") + "/" + L.plots.length + "  wall pieces " + builtCount("w") + "/" + L.walls.length + "  queued " + E.queue.length + "  current job " + (E.cur ? E.cur.kind + " " + (E.cur.id || "") + " " + E.cur.i + "/" + E.cur.cmds.length : "none"));
         o.push("hall: " + (E.plan.hallDone ? "built" : "not built") + (E.hallJob ? "  BUILDING " + hallProg() : ""));
+        o.push("villagers summoned so far: " + Object.keys(E.plan.summoned || {}).reduce(function (a, k) { return a + E.plan.summoned[k]; }, 0) + " (each is sent once)");
       } else o.push("village: none planned yet" + (E.hallJob ? "  hall BUILDING" + hallProg() : ""));
       if (E.tour) {
         var T = E.tour, st = T.stops[Math.min(T.i, T.stops.length - 1)];
@@ -1101,13 +1145,43 @@
       say("/villagetown pause | resume | stop | status | reset | speed <1-20> | hall | tour | villagers <0-6> | chunks <2-32> | radius <8-64> | redo | report");
     }
 
+    // ---- where is the real ground? ----
+    // The village used to be levelled to the player's FEET. In Creative you fly, so starting it 25 blocks up built the whole village
+    // (platform, houses, wall, villagers) hanging in the sky: a crash report showed villagers at y=92 above pigs at y=64.
+    // So read blocks downwards from the player and level to the first real ground block. Trees and plants are skipped.
+    var PASS_NAMES = { air: 1, leaves: 1, leaves2: 1, log: 1, log2: 1 };
+    var PASS_IDS = /^block#(31|32|37|38|39|40|51|78|83|106|111|175)$/;    // tall grass, dead bush, flowers, mushrooms, fire, snow layer, cane, vines, lily pad, double plants
+    function isLiquidName(n) { return n === "water" || n === "flowing_water" || n === "block#10" || n === "block#11"; }
+    function groundOrigin(p) {
+      var x = Math.floor(p.x), y = Math.floor(p.y), z = Math.floor(p.z), res = { x: x, y: y, z: z, how: "feet", drop: 0, name: "" };
+      if (!hasReader()) return res;
+      var yy = Math.min(250, y), got = null, n;
+      for (n = 0; n < 220 && yy >= 1; n++, yy--) {
+        try { got = env.blockAt(x, yy, z); } catch (e) { got = null; }
+        if (typeof got !== "string" || !got) return res;                  // cannot read here: keep the old rule (the feet)
+        if (isLiquidName(got)) { res.how = "liquid"; res.name = got; return res; }
+        if (PASS_NAMES[got] || PASS_IDS.test(got)) continue;
+        res.how = "read"; res.y = yy + 1; res.drop = Math.max(0, y - res.y); res.name = got;
+        return res;
+      }
+      return res;
+    }
+    /** The village centre for the player at p, or null (and a message) when it cannot be built here. */
+    function chooseOrigin(p) {
+      var g = groundOrigin(p);
+      if (g.how === "liquid") { say("There is " + (g.name.indexOf("water") >= 0 ? "water" : "lava") + " under you. Walk onto dry land (grass), then type it again."); return null; }
+      if (g.how === "read" && g.drop > 2) say("You are " + g.drop + " blocks above the ground, so I level the village to the real ground (y=" + (g.y - 1) + ") and not to where you float.");
+      return { x: g.x, y: g.y, z: g.z };
+    }
+
     function cmdStart(args) {
       if (E.plan) { say("A village is already planned. Use /villagetown resume to continue it or /villagetown reset to forget it."); return; }
       var name = String(args[0] || DEFAULT_SIZE).toLowerCase();
       if (!SIZES[name]) { say("Size must be small, town, medium or full."); return; }
       var p = env.pos();
       if (!p) { say("I cannot read your position. Are you in a world?"); return; }
-      var origin = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+      var origin = chooseOrigin(p);
+      if (!origin) return;
       // A hall was already placed nearby: make it the village centre so the centre plot never wipes it.
       if (E.hallAt && Math.hypot(p.x - E.hallAt.x, p.z - E.hallAt.z) <= 40) {
         origin = { x: E.hallAt.x, y: E.hallAt.y, z: E.hallAt.z };
@@ -1161,7 +1235,8 @@
       if (E.hallJob) { say("The hall is already being built."); return; }
       var p = env.pos();
       if (!p) { say("I cannot read your position. Are you in a world?"); return; }
-      var origin = E.plan ? E.plan.origin : { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+      var origin = E.plan ? E.plan.origin : chooseOrigin(p);
+      if (!origin) return;
       var size = E.plan ? E.plan.size : DEFAULT_SIZE, rec = loadHall(), resumeAt = 0;
       // An unfinished hall from before a page reload: continue it from where it stopped.
       if (rec && Math.hypot(rec.origin.x - origin.x, rec.origin.z - origin.z) <= (E.plan ? 2 : 40)) {
@@ -1238,9 +1313,15 @@
         }
         case "villagers": {
           var vn = parseInt(args[1], 10);
+          if (String(args[1] || "").toLowerCase() === "reset") {
+            if (!E.plan) { say("No village yet."); break; }
+            E.plan.summoned = {}; persist();
+            say("Forgot which villagers were summoned. To clean up a world with doubled villagers: /kill @e[type=Villager] (removes EVERY villager in the loaded area), then /villagetown tour redo. Each villager is summoned once.");
+            break;
+          }
           if (!(vn >= 0 && vn <= MAX_CROWD)) { say("Villagers per house: 0 to " + MAX_CROWD + " (now " + E.crowd + "). Shops, streets and big buildings get a crowd too. More villagers = more lag: try 1 if the game struggles. It applies to buildings built from now on; /villagetown tour redo rebuilds everything with the new number."); break; }
           E.crowd = vn; E.cache = {}; persist();
-          say("Villagers per house set to " + vn + ". About " + estimateVillagers(vn) + " villagers in the whole village. Buildings already built keep the old crowd until /villagetown tour redo.");
+          say("Villagers per house set to " + vn + ". About " + estimateVillagers(vn) + " villagers in the whole village. Villagers are summoned once per building and never repeated, so this only adds to buildings that are not built yet (or have fewer than the new number). To start the crowd over: /villagetown villagers reset.");
           break;
         }
         case "chunks": {
@@ -1475,6 +1556,31 @@
       } catch (e) { return null; }
     }
 
+    var villagerCls;
+    /** Villagers standing in the box x0..x1, z0..z1 of the CLIENT world as [{x,y,z}], or null when entities cannot be read here.
+     *  UNVERIFIED: loadedEntityList.size()/get(i) and getEntityId() are used by warrior-diary.js and book1.js; entity.posX/posY/posZ
+     *  read like ModAPI.player.posX; EntityVillager is recognised with reflect instanceOf as in warrior-diary.js. Only used to avoid
+     *  summoning the same villager twice, so "cannot read" just means each villager is summoned once and never repaired. */
+    function villagersIn(x0, z0, x1, z1) {
+      try {
+        if (!inWorld()) return null;
+        if (villagerCls === undefined) { try { villagerCls = ModAPI.reflect.getClassById("net.minecraft.entity.passive.EntityVillager") || null; } catch (e) { villagerCls = null; } }
+        if (!villagerCls) return null;
+        var list = ModAPI.world.loadedEntityList, size = list.size(), out = [], i, e, x, y, z;
+        if (typeof size !== "number") return null;
+        for (i = 0; i < size && i < 4000; i++) {
+          e = list.get(i);
+          x = num(e.posX); z = num(e.posZ);
+          if (x === null || z === null) return null;                     // positions cannot be read: do not guess
+          if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+          y = num(e.posY);
+          if (y === null) return null;
+          if (villagerCls.instanceOf(rawOf(e))) out.push({ x: x, y: y, z: z });
+        }
+        return out;
+      } catch (e2) { return null; }
+    }
+
     // Chat lines. Two ways, both UNVERIFIED (the docs list no client "message received" event; "receivechatmessage" is server only):
     //  1. read the chat GUI list: ModAPI.javaClient.$ingameGUI.$persistantChatGUI (these two field names ARE verified, core/postinit.js
     //     line 889, displayToChat) -> getCorrective().chatLines (vanilla GuiNewChat; index 0 = newest) -> ChatLine.getChatComponent().getUnformattedText().
@@ -1558,7 +1664,7 @@
 
     var engine = createEngine({
       now: function () { return Date.now(); }, chunks: chunks, pos: pos, send: sendCmd, say: say, store: store, ident: ident, hud: hud, report: showReport,
-      blockAt: blockAt, chatTail: chatErrors
+      blockAt: blockAt, villagersIn: villagersIn, chatTail: chatErrors
     });
 
     ModAPI.addEventListener("sendchatmessage", function (ev) {

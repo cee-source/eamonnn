@@ -1,6 +1,6 @@
 const assert=require('assert');
 const V=require('../villagetown.js');
-const {runCmd,expectedWorld,audit}=require('./worldsim.js');
+const {runCmd,expectedWorld,audit,villagersInFrom}=require('./worldsim.js');
 function makeGame2({rdReal,rdEngine}){
   const W=new Map(), ents=new Set(), cbs=new Map(); let t=1000; const P={x:0.5,y:64,z:0.5}; let prev=null,lastTp=-1e9,refused=0,accepted=0,tps=0,cbRun=0,cbRefused=0;
   const said=[],store={};
@@ -10,7 +10,7 @@ function makeGame2({rdReal,rdEngine}){
     const t=text.trim().split(/\s+/); let ci=0; const out=t.map((tok,i)=>{ if(/^~/.test(tok)){ const axis=(t[0]==='fill')?((i-1)%3):((i-1)%3); return String(base[axis]+(tok.length>1?Number(tok.slice(1)):0)); } return tok; });
     return runCmd(W,out.join(' '),ents,loaded());
   }
-  const env={ident:()=>({kind:'none'}),say:s=>said.push(s),pos:()=>({x:P.x,y:P.y,z:P.z}),now:()=>t,hud(){},chunks:rdEngine===undefined?undefined:()=>rdEngine,
+  const env={ident:()=>({kind:'none'}),say:s=>said.push(s),pos:()=>({x:P.x,y:P.y,z:P.z}),now:()=>t,hud(){},villagersIn:(...a)=>villagersInFrom(ents)(...a),chunks:rdEngine===undefined?undefined:()=>rdEngine,
     store:{get:k=>store[k]===undefined?null:store[k],set:(k,v)=>{store[k]=v},remove:k=>{delete store[k]}},
     send:c=>{
       const tp=c.match(/^\/tp @p (-?\d+) (-?\d+) (-?\d+)/); if(tp){ prev={x:P.x,z:P.z}; P.x=+tp[1]+0.5; P.z=+tp[3]+0.5; lastTp=t; tps++; return; }
@@ -32,7 +32,7 @@ for(const rd of [2,3]){
   assert.strictEqual(a.wrong,0); assert.strictEqual(a.built,total); assert.strictEqual(st.cbRefused,0); assert.strictEqual(st.refused,0);
   const ex=expectedWorld(L,L.units); let miss=0; for(const [k,v] of ex.w){ if(v==='air'||v==='standing_sign'&&false)continue; if(g.W.get(k)!==v) miss++; }
   console.log('     blocks missing',miss,'| villagers',g.ents.size,'of',ex.ents.size,'| status',g.E.state.status);
-  assert.strictEqual(miss,0); assert.strictEqual(g.ents.size,ex.ents.size);
+  assert.strictEqual(miss,0); assert.strictEqual(g.ents.size,ex.ents.size); assert.strictEqual(g.ents.total,g.ents.size,'no villager was summoned twice');
 }
 // ===== B) walking mode: /villagetown go while walking a square spiral at 4 blocks/s =====
 {

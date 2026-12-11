@@ -12,15 +12,17 @@ function runCmd(w,text,ents,isLoaded){
   const t=text.replace(/^\//,'').trim().split(/\s+/);
   if(t[0]==='fill'){ if(isLoaded&&!V.cmdLoaded('/'+t.join(' '),isLoaded)) return false; fillApply(w,t.slice(1,7).map(Number),t[7],t[9]||'replace'); return true; }
   if(t[0]==='setblock'){ const x=Number(t[1]),z=Number(t[3]); if(isLoaded&&!isLoaded(Math.floor(x),Math.floor(z))) return false; w.set(t[1]+','+t[2]+','+t[3],t[4]); return true; }
-  if(t[0]==='summon'){ const x=Number(t[2]),z=Number(t[4]); if(isLoaded&&!isLoaded(Math.floor(x),Math.floor(z))) return false; if(ents) ents.add(t[2]+','+t[3]+','+t[4]); return true; }
+  if(t[0]==='summon'){ const x=Number(t[2]),z=Number(t[4]); if(isLoaded&&!isLoaded(Math.floor(x),Math.floor(z))) return false; if(ents){ ents.add(t[2]+','+t[3]+','+t[4]); ents.total=(ents.total||0)+1; } return true; }
   return true;
 }
+/** what the client sees of the entities (positions of villagers) in a box: lets the engine avoid summoning a villager twice */
+function villagersInFrom(ents){ return (x0,z0,x1,z1)=>[...ents].map(s=>s.split(',').map(Number)).filter(a=>a[0]>=x0&&a[0]<=x1&&a[2]>=z0&&a[2]<=z1).map(a=>({x:a[0],y:a[1],z:a[2]})); }
 function expectedWorld(L,sizeUnits){ const w=new Map(), ents=new Set(); sizeUnits.forEach(u=>V.renderAll(V.unitCommands(L,u,{hallBuilt:false}),null).out.forEach(c=>runCmd(w,c,ents,null))); return {w,ents}; }
 function makeGame({rdReal,rdEngine,loadMs=6000}){
   const W=new Map(), ents=new Set(); let t=1000; const P={x:0.5,y:64,z:0.5}; let prev=null, lastTp=-1e9, refused=0, accepted=0, tps=0;
   const said=[]; const store={};
   const loaded=()=> (t-lastTp>=loadMs||!prev) ? V.loadedTest(P,rdReal) : V.loadedTest(prev,rdReal);
-  const env={ident:()=>({kind:'none'}),say:s=>said.push(s),pos:()=>({x:P.x,y:P.y,z:P.z}),now:()=>t,hud(){},chunks:rdEngine===undefined?undefined:()=>rdEngine,
+  const env={ident:()=>({kind:'none'}),say:s=>said.push(s),pos:()=>({x:P.x,y:P.y,z:P.z}),now:()=>t,hud(){},villagersIn:(...a)=>villagersInFrom(ents)(...a),chunks:rdEngine===undefined?undefined:()=>rdEngine,
     store:{get:k=>store[k]===undefined?null:store[k],set:(k,v)=>{store[k]=v},remove:k=>{delete store[k]}},
     send:c=>{ const tp=c.match(/^\/tp @p (-?\d+) (-?\d+) (-?\d+)/); if(tp){ prev={x:P.x,z:P.z}; P.x=+tp[1]+0.5; P.z=+tp[3]+0.5; lastTp=t; tps++; return; }
       if(/^\/(effect|gamerule)/.test(c)) return; (runCmd(W,c,ents,loaded())?accepted++:refused++); } };
@@ -36,7 +38,7 @@ function audit(g,L){
     if(miss){ wrong++; partial.push(id+':'+miss); } }
   return {built,wrong,partial:partial.slice(0,5)};
 }
-module.exports={makeGame,audit,runCmd,expectedWorld};
+module.exports={makeGame,audit,runCmd,expectedWorld,villagersInFrom};
 if(require.main===module){
   for(const sc of [{name:'tour, game says rd 2, real rd 2',rdReal:2,rdEngine:2},{name:'tour, render distance unreadable, real 2',rdReal:2,rdEngine:undefined},{name:'tour, unreadable, real rd 4',rdReal:4,rdEngine:undefined}]){
     const g=makeGame(sc); g.tick(3); g.E.handle(['start','town']); g.E.handle(['yes']); g.E.handle(['tour']);
@@ -47,7 +49,7 @@ if(require.main===module){
     assert.strictEqual(a.built,total,'tour builds every unit');
     const ex=expectedWorld(L,L.units); let miss=0; for(const [k,v] of ex.w){ if(v==='air')continue; if(g.W.get(k)!==v) miss++; }
     console.log('     whole village: blocks missing',miss,'of',[...ex.w.values()].filter(v=>v!=='air').length,'| villagers placed',g.ents.size,'of',ex.ents.size);
-    assert.strictEqual(miss,0); assert.strictEqual(g.ents.size,ex.ents.size);
+    assert.strictEqual(miss,0); assert.strictEqual(g.ents.size,ex.ents.size); assert.strictEqual(g.ents.total,g.ents.size,'no villager was summoned twice');
   }
   console.log('TOUR BUILDS THE WHOLE VILLAGE UNDER 1.8 LOADING RULES: PASSED');
 }
