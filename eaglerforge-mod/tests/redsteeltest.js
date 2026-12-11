@@ -11,7 +11,7 @@ function makeRealm(o) {
   o = o || {};
   const R = { chat: [], sent: [], recipes: [], listeners: {}, mode: 0, clientMode: 0, pending: [], tick: 0, packets: [], ownerOps: [] };
   const mk = (extra) => Object.assign({ getRef() { return this; } }, extra);
-  const itemNames = ['apple', 'netherbrick', 'stick', 'string', 'iron_sword', 'diamond_pickaxe', 'diamond_axe', 'diamond_shovel', 'diamond_hoe', 'bow',
+  const itemNames = ['apple', 'netherbrick', 'stick', 'string', 'iron_sword', 'golden_sword', 'diamond_pickaxe', 'diamond_axe', 'diamond_shovel', 'diamond_hoe', 'bow',
     'leather_helmet', 'leather_chestplate', 'leather_leggings', 'leather_boots'];
   const items = {}, blocks = {}, blockItems = {};
   itemNames.forEach(n => { items[n] = mk({ name: n }); });
@@ -169,7 +169,8 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   assert.deepStrictEqual(m.clearCommands(m.costTimes(m.findRecipe('ingot'), 3)), ['/clear @p redstone_block 0 24', '/clear @p iron_block 0 3']);
   assert.deepStrictEqual(m.missingFor({ a: 8 }, { a: 5 }), ['3 more a (have 5, need 8)']);
   m.RECIPES.forEach(r => { const g = m.giveCommand(r, 64); assert.ok(g.ok && g.len <= 100 && g.cmd.indexOf(SEC) < 0, r.key + ' give command: ' + g.cmd + ' ' + g.len); });
-  assert.ok(/Sharpness|ench:\[\{id:16,lvl:15\}\]/.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'sword fallback = sharpness 15');
+  assert.ok(/Sharpness|ench:\[\{id:16,lvl:19\}\]/.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'sword fallback = sharpness 19 on a golden sword (5 + 10 = 15)');
+  assert.ok(/^\/give @p 283 /.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'the sword is a golden sword (id 283)');
   const src = m.serverSource(m.makeSpec());
   assert.ok(!/[\\`]/.test(src) && src.indexOf('//') < 0 && src.indexOf(SEC) < 0, 'server code has no backslash, backtick, line comment or section sign');
   assert.ok(new vm.Script(src), 'server code parses');
@@ -180,7 +181,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v3 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v4 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -199,7 +200,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
     assert.strictEqual(r.out.item.name, 'netherbrick');
     r = by['Redsteel Sword']; assert.strictEqual(r.w + 'x' + r.h, '1x3'); assert.strictEqual(ing(r), 'netherbrick,netherbrick,stick');
     const t = dump(r.out.tag);
-    assert.strictEqual(t.display.Name, 'string:' + SEC + 'cRedsteel Sword'); assert.strictEqual(r.out.item.name, 'iron_sword');
+    assert.strictEqual(t.display.Name, 'string:' + SEC + 'cRedsteel Sword'); assert.strictEqual(r.out.item.name, 'golden_sword');
     assert.strictEqual(t.ench, undefined, 'sword has NO enchantments'); assert.strictEqual(t.Unbreakable, 'byte:1');
     const mod = t.AttributeModifiers[0];
     assert.strictEqual(mod.AttributeName, 'string:generic.attackDamage'); assert.strictEqual(mod.Amount, 'double:14'); assert.strictEqual(mod.Operation, 'int:0');
@@ -272,7 +273,7 @@ var PROBE;
   g.client.inv[0] = null; // free hotbar slot 0 (the ingot stack is "used")
   g.type('/forge sword'); g.tick(60);
   const swordPkt = g.client.packets[1].st, st = dump(swordPkt.tag);
-  assert.strictEqual(swordPkt.item.name, 'iron_sword'); assert.strictEqual(st.display.Name, 'string:' + SEC + 'cRedsteel Sword'); assert.strictEqual(st.ench, undefined);
+  assert.strictEqual(swordPkt.item.name, 'golden_sword'); assert.strictEqual(st.display.Name, 'string:' + SEC + 'cRedsteel Sword'); assert.strictEqual(st.ench, undefined);
   assert.strictEqual(count(g, 'netherbrick'), 0, 'ingots taken'); assert.strictEqual(count(g, 'stick'), 3);
   noBad(g);
   assert.ok(g.client.sent.indexOf('/clear @p netherbrick 0 2') >= 0 && g.client.sent.indexOf('/clear @p stick 0 1') >= 0);
@@ -289,8 +290,8 @@ function failCase(label, o, rx, extra) {
   const give = g.client.sent.find(c => /^\/give /.test(c));
   assert.ok(give, label + ': path B /give was sent: ' + says);
   assert.ok(give.length <= 100 && give.indexOf(SEC) < 0, label + ': ' + give);
-  assert.ok(/\/give @p 267 1 0 \{display:\{Name:"Redsteel Sword"\},ench:\[\{id:16,lvl:15\}\]/.test(give), label + ': sword fallback is iron sword + Sharpness 15: ' + give);
-  assert.ok(/NOT red/.test(says) && /Sharpness 15/.test(says), label + ': chat says plainly it is not red: ' + says);
+  assert.ok(/\/give @p 283 1 0 \{display:\{Name:"Redsteel Sword"\},ench:\[\{id:16,lvl:19\}\]/.test(give), label + ': sword fallback is golden sword + Sharpness 19: ' + give);
+  assert.ok(/texture pack/.test(says) && /Sharpness 19/.test(says), label + ': chat says plainly it is a golden sword that is red only with the pack: ' + says);
   assert.ok(rx.test(says), label + ': names the failing step. Got: ' + says);
   assert.ok(g.client.sent.indexOf('/clear @p netherbrick 0 2') >= 0, label + ': ingredients still taken after path B');
   noBad(g);
@@ -300,7 +301,7 @@ function failCase(label, o, rx, extra) {
 }
 failCase('no slot packet', { noSlotPacket: true }, /no way to send a slot packet|unavailable/);
 failCase('setTag missing', { missing: ['setTag'] }, /NBT setTag: setTag boom/);
-failCase('ItemStack ctor', { stackCtorFails: true }, /ItemStack\(Item,int,int\): no constructor held iron_sword/);
+failCase('ItemStack ctor', { stackCtorFails: true }, /ItemStack\(Item,int,int\): no constructor held golden_sword/);
 failCase('setString missing', { missing: ['setString'] }, /NBT setString: NBTTagCompound\.setString is missing/);
 failCase('cannot enter Creative', { noCreative: true }, /could not switch to Creative within 3 seconds/);
 failCase('server ignores the packet', { ignorePacket: true }, /never put the item into hotbar slot/);
@@ -350,7 +351,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v3', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v4', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -365,7 +366,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 }
 console.log('REDSTEEL TEST: PASSED');
 
-// ================================================================ v3: an OLDER copy of the mod is still loaded (the field crash happened again)
+// ================================================================ v3+: an OLDER copy of the mod is still loaded (the field crash happened again)
 // v1 stored the attack-modifier UUID as a long tag holding a plain Number, and it registered its recipes first. v2/v3 used to skip
 // "already registered" recipes because the registry was shared. Now: v3 has its own registry, repairs the old recipes' output NBT,
 // guards the UUID hash, and says so.
@@ -404,9 +405,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v3/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v4/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v3 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v4 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -422,15 +423,15 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v3/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
-  console.log('v3: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
+  assert.ok(/REDSTEEL REPORT v4/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  console.log('v4: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v3/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v4/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v3 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
-  console.log('v3: clean game: green banner, guard "unavailable" without the hook: ok');
+  assert.ok(g.banners.some(b => /Redsteel v4 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  console.log('v4: clean game: green banner, guard "unavailable" without the hook: ok');
 }
-console.log('REDSTEEL v3 TESTS: PASSED');
+console.log('REDSTEEL v4 TESTS: PASSED');

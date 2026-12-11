@@ -35,7 +35,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v3";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v4";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -50,7 +50,7 @@
     { key: "ingot", rows: ["RRR", "RIR", "RRR"], ing: { R: "redstone_block", I: "iron_block" },
       out: { base: INGOT_ITEM, name: "Redsteel Ingot", color: "c" } },
     { key: "sword", rows: ["I", "I", "S"], ing: { I: "@ingot", S: "stick" },
-      out: { base: "iron_sword", name: "Redsteel Sword", color: "c", atk: 14, unb: 1 } },
+      out: { base: "golden_sword", name: "Redsteel Sword", color: "c", atk: 14, unb: 1 } },   /* a golden sword: the Redsteel texture pack paints it red */
     { key: "pickaxe", rows: ["III", " S ", " S "], ing: { I: "@ingot", S: "stick" },
       out: { base: "diamond_pickaxe", name: "Redsteel Pickaxe", color: "c", ench: [["efficiency", 10]], unb: 1 } },
     { key: "axe", rows: ["II", "IS", " S"], ing: { I: "@ingot", S: "stick" },
@@ -71,7 +71,7 @@
       out: { base: "leather_boots", name: "Redsteel Boots", color: "c", dye: DYE_RED, ench: [["protection", 10]], unb: 1 } }
   ];
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
-  var ITEM_IDS = { netherbrick: 405, iron_sword: 267, diamond_pickaxe: 278, diamond_axe: 279, diamond_shovel: 277, diamond_hoe: 293,
+  var ITEM_IDS = { netherbrick: 405, golden_sword: 283, diamond_pickaxe: 278, diamond_axe: 279, diamond_shovel: 277, diamond_hoe: 293,
     bow: 261, leather_helmet: 298, leather_chestplate: 299, leather_leggings: 300, leather_boots: 301 };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
   var MAX_CMD = 100;                 // chat and commands are cut at 100 characters
@@ -135,7 +135,7 @@
       if (parts.dye && o.dye != null) disp += ",color:" + o.dye;
       tag.push("display:{" + disp + "}");
       var en = [];
-      if (rec.key === "sword") en.push("{id:16,lvl:15}");           // sword fallback: Sharpness 15 (iron 7 + 8 = 15 damage)
+      if (rec.key === "sword") en.push("{id:16,lvl:19}");           // sword fallback: Sharpness 19 (golden sword 5 + 10 = 15 damage)
       else if (o.ench) o.ench.forEach(function (e) { en.push("{id:" + ENCH_IDS[e[0]] + ",lvl:" + e[1] + "}"); });
       if (en.length && parts.ench) tag.push("ench:[" + en.join(",") + "]");
       if (parts.atk && o.atk && rec.key !== "sword") {
@@ -789,7 +789,7 @@
         try { sendCmd(g.cmd); } catch (e) { record({ product: rec.key, path: "B", cmd: g.cmd, len: g.len, ok: false, note: String(e) }); cb(false, "B", String(e)); return; }
         record({ product: rec.key, path: "B", cmd: g.cmd, len: g.len, ok: true, note: "A failed: " + reason });
         var lost = [];
-        if (rec.key === "sword") lost.push("it is NOT red and uses a Sharpness 15 enchantment (iron sword)");
+        if (rec.key === "sword") lost.push("it uses a Sharpness 19 enchantment instead of the attack bonus (golden sword: red only with the Redsteel texture pack)");
         else if (rec.out.color) lost.push("its name is not red");
         if (g.dropped.length) lost.push("left out: " + g.dropped.join(", "));
         cb(true, "B", "Path A (creative packet) failed at: " + reason + " -> used path B (/give, " + g.len + " characters)" + (lost.length ? ": " + lost.join("; ") : "") + ".");
@@ -954,7 +954,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=3), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=4), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();

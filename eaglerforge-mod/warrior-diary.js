@@ -81,8 +81,8 @@
     shield: { label: "Village Shield", item: "shield", item18: "iron_helmet", label18: "Village Helmet", ench: [] },
     axe: { label: "Zombie Bane", item: "stone_axe", ench: [[17, 4]] },
     boots: { label: "Quick Boots", item: "leather_boots", ench: [[2, 4], [0, 2]] },
-    // Iron sword (7 damage with the player's base 1) + Sharpness 15 (+8) = 15 damage per hit.
-    redsteel: { label: "Redsteel Sword", item: "iron_sword", ench: [[16, 15]] }
+    // Golden sword (5 damage with the player's base 1) + Sharpness 19 (+10) = 15 damage per hit. The Redsteel texture pack paints golden swords red.
+    redsteel: { label: "Redsteel Sword", item: "golden_sword", ench: [[16, 19]] }
   };
 
   // Potion effect ids (same in 1.8 and 1.12).
@@ -384,9 +384,9 @@
   function setB(tag, k, v) { need(tag, "setByte", "NBTTagCompound")(ModAPI.util.str(k), v); }
   function setT(tag, k, v) { need(tag, "setTag", "NBTTagCompound")(ModAPI.util.str(k), raw(v)); }
 
-  /** Red iron sword: display name, one generic.attackDamage modifier, Unbreakable, HideFlags 2. */
+  /** Redsteel golden sword (the texture pack makes it red): display name, one generic.attackDamage modifier, Unbreakable, HideFlags 2. */
   function buildBlade(def) {
-    var stack = newStack("iron_sword");
+    var stack = newStack("golden_sword");
     var tag = newNbt("net.minecraft.nbt.NBTTagCompound");
     var disp = newNbt("net.minecraft.nbt.NBTTagCompound");
     setS(disp, "Name", def.name);
@@ -496,7 +496,7 @@
   // ----- /redsteel -----
   function commandSword(why) {
     say(S + "e" + (why ? "Red sword path unavailable (" + why + "). " : "") +
-      "Used the command sword instead: not red, iron sword + Sharpness 15.");
+      "Used the command sword instead: golden sword + Sharpness 19 (red only with the Redsteel texture pack).");
     giveReward("redsteel");
   }
   function giveRedSword() {
@@ -758,7 +758,7 @@
     redsteel: function (args) {
       var sub = String((args && args[0]) || "").toLowerCase();
       if (sub === "basic") {
-        say(S + "7Command sword (not red): iron sword + Sharpness 15.");
+        say(S + "7Command sword: golden sword + Sharpness 19 (red only with the Redsteel texture pack).");
         giveReward("redsteel");
       } else if (sub === "restore") overRestore(false);
       else giveRedSword();
@@ -933,7 +933,7 @@
     } catch (e) { /* never break the game loop */ }
     try { tickJob(); overTick(); } catch (e) { /* never break the game loop */ }
   });
-  banner("Warrior Diary v4 loaded. K = stats, J = abilities, G then H = Over Blade.", true);
+  banner("Warrior Diary v5 loaded. K = stats, J = abilities, G then H = Over Blade.", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Warrior Diary] failed to start", err);
     banner("Warrior Diary failed to start: " + err, false);
