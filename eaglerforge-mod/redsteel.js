@@ -7,7 +7,7 @@
  * WHAT IT ADDS: a new metal, Redsteel.
  *   CRAFT IT in a real crafting table:  8 redstone blocks around 1 iron block (ring) = 1 Redsteel Ingot.
  *   Then tools / armor with the normal vanilla shapes, ingots instead of planks/iron (see RECIPES below).
- *   The Redsteel Sword is RED, deals 15 damage with NO enchantments (attack modifier +14, base 1), unbreakable.
+ *   The Redsteel Sword is RED (texture pack), deals 50 damage with NO enchantments (attack modifier +49, base 1), unbreakable.
  *   Its name is exactly "Redsteel Sword": warrior-diary.js (Over Blade, keys G then H) looks for that name.
  *
  * COMMANDS (typed in chat, never sent to the server):
@@ -35,13 +35,13 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v4";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v5";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
   // "@ingot" means the Redsteel Ingot (the base item INGOT_ITEM). "out" describes the product stack:
   //   base item, name (shown in red when color is "c"), atk = attack damage added by an attribute modifier
-  //   (player base damage is 1, so the sword hits for 1 + 14 = 15; a custom modifier REPLACES the item's own damage),
+  //   (player base damage is 1, so the sword hits for 1 + 49 = 50; a custom modifier REPLACES the item's own damage),
   //   ench = [[enchantment, level]], unb = Unbreakable, dye = leather colour (11674146 = red).
   // ======================================================================================================
   var INGOT_ITEM = "netherbrick";
@@ -50,7 +50,7 @@
     { key: "ingot", rows: ["RRR", "RIR", "RRR"], ing: { R: "redstone_block", I: "iron_block" },
       out: { base: INGOT_ITEM, name: "Redsteel Ingot", color: "c" } },
     { key: "sword", rows: ["I", "I", "S"], ing: { I: "@ingot", S: "stick" },
-      out: { base: "golden_sword", name: "Redsteel Sword", color: "c", atk: 14, unb: 1 } },   /* a golden sword: the Redsteel texture pack paints it red */
+      out: { base: "golden_sword", name: "Redsteel Sword", color: "c", atk: 49, unb: 1 } },   /* a golden sword: the Redsteel texture pack paints it red */
     { key: "pickaxe", rows: ["III", " S ", " S "], ing: { I: "@ingot", S: "stick" },
       out: { base: "diamond_pickaxe", name: "Redsteel Pickaxe", color: "c", ench: [["efficiency", 10]], unb: 1 } },
     { key: "axe", rows: ["II", "IS", " S"], ing: { I: "@ingot", S: "stick" },
@@ -135,7 +135,7 @@
       if (parts.dye && o.dye != null) disp += ",color:" + o.dye;
       tag.push("display:{" + disp + "}");
       var en = [];
-      if (rec.key === "sword") en.push("{id:16,lvl:19}");           // sword fallback: Sharpness 19 (golden sword 5 + 10 = 15 damage)
+      if (rec.key === "sword") en.push("{id:16,lvl:36}");           // sword fallback: Sharpness 36 (1.8 gives 1.25 per level = +45; golden sword 1 + 4 = 5; total 50)
       else if (o.ench) o.ench.forEach(function (e) { en.push("{id:" + ENCH_IDS[e[0]] + ",lvl:" + e[1] + "}"); });
       if (en.length && parts.ench) tag.push("ench:[" + en.join(",") + "]");
       if (parts.atk && o.atk && rec.key !== "sword") {
@@ -789,7 +789,7 @@
         try { sendCmd(g.cmd); } catch (e) { record({ product: rec.key, path: "B", cmd: g.cmd, len: g.len, ok: false, note: String(e) }); cb(false, "B", String(e)); return; }
         record({ product: rec.key, path: "B", cmd: g.cmd, len: g.len, ok: true, note: "A failed: " + reason });
         var lost = [];
-        if (rec.key === "sword") lost.push("it uses a Sharpness 19 enchantment instead of the attack bonus (golden sword: red only with the Redsteel texture pack)");
+        if (rec.key === "sword") lost.push("it uses a Sharpness 36 enchantment instead of the attack bonus (golden sword: red only with the Redsteel texture pack)");
         else if (rec.out.color) lost.push("its name is not red");
         if (g.dropped.length) lost.push("left out: " + g.dropped.join(", "));
         cb(true, "B", "Path A (creative packet) failed at: " + reason + " -> used path B (/give, " + g.len + " characters)" + (lost.length ? ": " + lost.join("; ") : "") + ".");
@@ -954,7 +954,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=4), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=5), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();

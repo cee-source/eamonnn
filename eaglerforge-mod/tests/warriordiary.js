@@ -43,7 +43,7 @@ assert.strictEqual(e2.preventDefault,true);
 const cmd=sent[sent.length-1];
 console.log('redsteel command ('+cmd.length+' chars):',cmd);
 assert(cmd.length<=100,'must fit the 100 character chat limit');
-assert(/golden_sword/.test(cmd)&&/Redsteel Sword/.test(cmd)&&/id:16,lvl:19/.test(cmd)&&cmd.length<=100);
+assert(/golden_sword/.test(cmd)&&/Redsteel Sword/.test(cmd)&&/id:16,lvl:36/.test(cmd)&&cmd.length<=100);
 console.log('all checks passed; instanceOf calls on first scan:',firstInst,'getCalls total first scan:',getCalls);
 // 5) huge world: 1000 old far mobs, a new zombie near the player at the END is still found, work is capped
 {

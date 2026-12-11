@@ -66,12 +66,12 @@
 
   // Red swords built in JavaScript (not /give: chat is cut at 100 chars and "\u00a7" kicks you from chat).
   // Player base damage is 1 and an attribute modifier with operation 0 just adds its Amount,
-  // so 1 + 14 = 15 and 1 + 27.5 = 28.5 = 15 x 1.9 (+90%). UUID parts must be non-zero and
+  // so 1 + 49 = 50 and 1 + 94 = 95 = 50 x 1.9 (+90%). UUID parts must be non-zero and
   // are stored as int tags (the game reads them with getLong, which accepts any number tag).
   var BLADE_BASE = 1, OVER_SECONDS = 10, CHORD_MS = 1500, JOB_TIMEOUT_TICKS = 60;
   var BLADES = {
-    redsteel: { name: S + "cRedsteel Sword", modName: "Redsteel damage", amount: 14, most: 0x52454453, least: 0x5445454C },
-    over: { name: S + "cOver Blade", modName: "Over Blade damage", amount: 27.5, most: 0x4F564552, least: 0x424C4144 }
+    redsteel: { name: S + "cRedsteel Sword", modName: "Redsteel damage", amount: 49, most: 0x52454453, least: 0x5445454C },
+    over: { name: S + "cOver Blade", modName: "Over Blade damage", amount: 94, most: 0x4F564552, least: 0x424C4144 }
   };
 
   // Reward items are made with the game's /give command (name + enchant tags).
@@ -81,8 +81,8 @@
     shield: { label: "Village Shield", item: "shield", item18: "iron_helmet", label18: "Village Helmet", ench: [] },
     axe: { label: "Zombie Bane", item: "stone_axe", ench: [[17, 4]] },
     boots: { label: "Quick Boots", item: "leather_boots", ench: [[2, 4], [0, 2]] },
-    // Golden sword (5 damage with the player's base 1) + Sharpness 19 (+10) = 15 damage per hit. The Redsteel texture pack paints golden swords red.
-    redsteel: { label: "Redsteel Sword", item: "golden_sword", ench: [[16, 19]] }
+    // Golden sword (1.8: 4 + the player's base 1 = 5) + Sharpness 36 (1.8 gives 1.25 per level = +45) = 50 damage per hit. The Redsteel texture pack paints golden swords red.
+    redsteel: { label: "Redsteel Sword", item: "golden_sword", ench: [[16, 36]] }
   };
 
   // Potion effect ids (same in 1.8 and 1.12).
@@ -496,7 +496,7 @@
   // ----- /redsteel -----
   function commandSword(why) {
     say(S + "e" + (why ? "Red sword path unavailable (" + why + "). " : "") +
-      "Used the command sword instead: golden sword + Sharpness 19 (red only with the Redsteel texture pack).");
+      "Used the command sword instead: golden sword + Sharpness 36 (red only with the Redsteel texture pack).");
     giveReward("redsteel");
   }
   function giveRedSword() {
@@ -758,7 +758,7 @@
     redsteel: function (args) {
       var sub = String((args && args[0]) || "").toLowerCase();
       if (sub === "basic") {
-        say(S + "7Command sword: golden sword + Sharpness 19 (red only with the Redsteel texture pack).");
+        say(S + "7Command sword: golden sword + Sharpness 36 (red only with the Redsteel texture pack).");
         giveReward("redsteel");
       } else if (sub === "restore") overRestore(false);
       else giveRedSword();
@@ -933,7 +933,7 @@
     } catch (e) { /* never break the game loop */ }
     try { tickJob(); overTick(); } catch (e) { /* never break the game loop */ }
   });
-  banner("Warrior Diary v5 loaded. K = stats, J = abilities, G then H = Over Blade.", true);
+  banner("Warrior Diary v6 loaded. K = stats, J = abilities, G then H = Over Blade.", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Warrior Diary] failed to start", err);
     banner("Warrior Diary failed to start: " + err, false);

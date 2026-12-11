@@ -169,7 +169,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   assert.deepStrictEqual(m.clearCommands(m.costTimes(m.findRecipe('ingot'), 3)), ['/clear @p redstone_block 0 24', '/clear @p iron_block 0 3']);
   assert.deepStrictEqual(m.missingFor({ a: 8 }, { a: 5 }), ['3 more a (have 5, need 8)']);
   m.RECIPES.forEach(r => { const g = m.giveCommand(r, 64); assert.ok(g.ok && g.len <= 100 && g.cmd.indexOf(SEC) < 0, r.key + ' give command: ' + g.cmd + ' ' + g.len); });
-  assert.ok(/Sharpness|ench:\[\{id:16,lvl:19\}\]/.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'sword fallback = sharpness 19 on a golden sword (5 + 10 = 15)');
+  assert.ok(/Sharpness|ench:\[\{id:16,lvl:36\}\]/.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'sword fallback = sharpness 36 on a golden sword (1.8: 5 + 36 x 1.25 = 50)');
   assert.ok(/^\/give @p 283 /.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'the sword is a golden sword (id 283)');
   const src = m.serverSource(m.makeSpec());
   assert.ok(!/[\\`]/.test(src) && src.indexOf('//') < 0 && src.indexOf(SEC) < 0, 'server code has no backslash, backtick, line comment or section sign');
@@ -181,7 +181,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v4 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v5 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -203,7 +203,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
     assert.strictEqual(t.display.Name, 'string:' + SEC + 'cRedsteel Sword'); assert.strictEqual(r.out.item.name, 'golden_sword');
     assert.strictEqual(t.ench, undefined, 'sword has NO enchantments'); assert.strictEqual(t.Unbreakable, 'byte:1');
     const mod = t.AttributeModifiers[0];
-    assert.strictEqual(mod.AttributeName, 'string:generic.attackDamage'); assert.strictEqual(mod.Amount, 'double:14'); assert.strictEqual(mod.Operation, 'int:0');
+    assert.strictEqual(mod.AttributeName, 'string:generic.attackDamage'); assert.strictEqual(mod.Amount, 'double:49'); assert.strictEqual(mod.Operation, 'int:0');
     assert.ok(/^int:[1-9]/.test(mod.UUIDMost) && /^int:[1-9]/.test(mod.UUIDLeast), 'UUID halves are non-zero int tags (never a long tag holding a Number): ' + mod.UUIDMost + ' ' + mod.UUIDLeast);
     assert.ok(hashAll(r.out.tag), 'the sword carries an attribute modifier'); // does not throw = the tooltip cannot crash
     assert.notStrictEqual(tooltipHash(r.out.tag.map.AttributeModifiers.v.items[0]), 0n, 'the UUID is not all zero');
@@ -290,8 +290,8 @@ function failCase(label, o, rx, extra) {
   const give = g.client.sent.find(c => /^\/give /.test(c));
   assert.ok(give, label + ': path B /give was sent: ' + says);
   assert.ok(give.length <= 100 && give.indexOf(SEC) < 0, label + ': ' + give);
-  assert.ok(/\/give @p 283 1 0 \{display:\{Name:"Redsteel Sword"\},ench:\[\{id:16,lvl:19\}\]/.test(give), label + ': sword fallback is golden sword + Sharpness 19: ' + give);
-  assert.ok(/texture pack/.test(says) && /Sharpness 19/.test(says), label + ': chat says plainly it is a golden sword that is red only with the pack: ' + says);
+  assert.ok(/\/give @p 283 1 0 \{display:\{Name:"Redsteel Sword"\},ench:\[\{id:16,lvl:36\}\]/.test(give), label + ': sword fallback is golden sword + Sharpness 36: ' + give);
+  assert.ok(/texture pack/.test(says) && /Sharpness 36/.test(says), label + ': chat says plainly it is a golden sword that is red only with the pack: ' + says);
   assert.ok(rx.test(says), label + ': names the failing step. Got: ' + says);
   assert.ok(g.client.sent.indexOf('/clear @p netherbrick 0 2') >= 0, label + ': ingredients still taken after path B');
   noBad(g);
@@ -351,7 +351,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v4', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v5', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -405,9 +405,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v4/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v5/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v4 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v5 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -423,15 +423,15 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v4/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
-  console.log('v4: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
+  assert.ok(/REDSTEEL REPORT v5/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  console.log('v5: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v4/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v5/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v4 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
-  console.log('v4: clean game: green banner, guard "unavailable" without the hook: ok');
+  assert.ok(g.banners.some(b => /Redsteel v5 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  console.log('v5: clean game: green banner, guard "unavailable" without the hook: ok');
 }
-console.log('REDSTEEL v4 TESTS: PASSED');
+console.log('REDSTEEL v5 TESTS: PASSED');
