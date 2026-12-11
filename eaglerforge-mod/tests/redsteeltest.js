@@ -24,14 +24,14 @@ function makeRealm(o) {
     t.setTag = (k, v) => { if (o.missing && o.missing.indexOf('setTag') >= 0) throw new Error('setTag boom'); t.map[k] = tagType(v, 'tag'); };
     t.getLong = (k) => { const e = t.map[k]; return e ? (o.badLong ? e.v + 1 : e.v) : 0; };
     t.hasKey = (k) => !!t.map[k];
-    t.getTagList = (k) => t.map[k].v;
+    t.getTagList = (k) => (t.map[k] ? t.map[k].v : List());
     return t;
   }
-  function List() { const l = { items: [], getRef() { return this; } }; l.appendTag = (x) => { l.items.push(x); }; return l; }
+  function List() { const l = { items: [], getRef() { return this; } }; l.appendTag = (x) => { l.items.push(x); }; l.tagCount = () => l.items.length; l.getCompoundTagAt = (i) => l.items[i]; return l; }
   function Stack(item, n, meta) {
     const s = { item, stackSize: n, meta, tag: null, getRef() { return this; } };
     s.getItem = () => s.item;
-    s.setTagCompound = (t) => { s.tag = t; };
+    s.setTagCompound = (t) => { s.tag = t; }; s.getTagCompound = () => s.tag;
     s.getDisplayName = () => (s.tag && s.tag.map.display ? s.tag.map.display.v.map.Name.v : s.item.name);
     s.addEnchantment = (e, lvl) => {
       if (o.missing && o.missing.indexOf('addEnchantment') >= 0) throw new Error('addEnchantment boom');
@@ -49,8 +49,8 @@ function makeRealm(o) {
   ], getConstructorByArgs() { return undefined; } };
   classes['net.minecraft.nbt.NBTTagCompound'] = { constructors: [() => Tag()] };
   classes['net.minecraft.nbt.NBTTagList'] = { constructors: [() => List()] };
-  classes['net.minecraft.item.crafting.ShapedRecipes'] = { constructors: [(w, h, arr, out) => ({ w, h, ing: arr.data, out, getRef() { return this; } })] };
-  const list = { size: () => R.recipes.length, add: (r) => { if (o.listAddFails) throw new Error('list add boom'); if (!o.listSilentNoop) R.recipes.push(r); return 1; } };
+  classes['net.minecraft.item.crafting.ShapedRecipes'] = { constructors: [(w, h, arr, out) => ({ w, h, ing: arr.data, out, getRecipeOutput() { return this.out; }, getRef() { return this; } })] };
+  const list = { size: () => R.recipes.length, get: (i) => R.recipes[i], add: (r) => { if (o.listAddFails) throw new Error('list add boom'); if (!o.listSilentNoop) R.recipes.push(r); return 1; } };
   const mgr = { getRecipeList: o.noRecipeList ? undefined : () => list, getRef() { return this; } };
   classes['net.minecraft.item.crafting.CraftingManager'] = { staticMethods: { getInstance: { method: () => mgr } }, constructors: [] };
   classes['net.minecraft.util.ChatComponentText'] = { constructors: [(s) => ({ text: s })] };
@@ -70,7 +70,9 @@ function makeRealm(o) {
   };
   if (o.noItems) { delete api.items.apple; }
   R.lines = [];
-  R.api = api; R.items = items; R.blockItems = blockItems; R.classes = classes;
+  R.api = api; R.Stack = Stack; R.Tag = Tag; R.List = List;
+  R.items = items; R.blockItems = blockItems; R.classes = classes;
+  if (o.preload) o.preload(R, api);
   R.fire = (n, d) => (R.listeners[n] || []).forEach(f => f(d));
   if (!o.server) {
     R.inv = new Array(36).fill(null);
@@ -178,7 +180,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v2 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v3 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -348,7 +350,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v1', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v3', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -362,3 +364,73 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
   assert.ok(banners.length === 1 && /no ModAPI/.test(banners[0].textContent) && /b71c1c/.test(banners[0].style.cssText), 'red banner with the reason');
 }
 console.log('REDSTEEL TEST: PASSED');
+
+// ================================================================ v3: an OLDER copy of the mod is still loaded (the field crash happened again)
+// v1 stored the attack-modifier UUID as a long tag holding a plain Number, and it registered its recipes first. v2/v3 used to skip
+// "already registered" recipes because the registry was shared. Now: v3 has its own registry, repairs the old recipes' output NBT,
+// guards the UUID hash, and says so.
+{
+  // what v1 left behind in a game: a sword recipe whose output carries long tags holding Numbers
+  const brokenRecipe = (R) => {
+    const item = R.items.iron_sword, st = R.Stack(item, 1, 0), tag = R.Tag(), list = R.List(), mod = R.Tag();
+    mod.map.AttributeName = { type: 'string', v: 'generic.attackDamage' }; mod.map.Name = { type: 'string', v: 'Redsteel Sword damage' };
+    mod.map.Amount = { type: 'double', v: 14 }; mod.map.Operation = { type: 'int', v: 0 };
+    mod.map.UUIDMost = { type: 'long', v: 1380189267 }; mod.map.UUIDLeast = { type: 'long', v: 1413563724 };   // plain Numbers: the bug
+    mod.setInteger = (k, v) => { mod.map[k] = { type: 'int', v }; };
+    list.items.push(mod); tag.map.AttributeModifiers = { type: 'tag', v: list }; st.tag = tag;
+    R.recipes.push({ w: 1, h: 3, ing: [], out: st, getRecipeOutput() { return this.out; }, getRef() { return this; } });
+    return mod;
+  };
+  // the real hash function: throws like Long_xor on Numbers
+  const realHash = function (uuid) { return Number(BigInt.asIntN(64, uuid.most ^ uuid.least)); };
+  let oldMod, hooks;
+  const g = boot({ client: { preload: (R, api) => {
+    oldMod = brokenRecipe(R);
+    api.__redsteelDone = { ingot: true, sword: true, pickaxe: true };          // the older copy's registry: v3 must not trust it
+    api.hooks.methods.nlev_EaglercraftUUID_hashCode = realHash; hooks = api.hooks.methods;
+  } }, server: { preload: (R, api) => { brokenRecipe(R); api.hooks.methods.nlev_EaglercraftUUID_hashCode = realHash; } } });
+  const before = g.client.recipes.length;
+  g.tick(5);
+  // 1. v3 registered ALL its own recipes even though the older registry said "done"
+  assert.strictEqual(g.client.recipes.length - before, 0, 'registered at load already (before counted after boot)');
+  const ours = g.client.recipes.filter(r => r.out && r.out.tag && r.out.tag.map.display);
+  assert.ok(ours.length >= 11, 'all v3 recipes are in the list although __redsteelDone existed: ' + ours.length);
+  // 2. the older copy's broken recipe was repaired: int tags now, and the hash cannot throw
+  assert.strictEqual(oldMod.map.UUIDMost.type, 'int'); assert.strictEqual(oldMod.map.UUIDLeast.type, 'int');
+  assert.doesNotThrow(() => tooltipHash(oldMod), 'the repaired old recipe no longer crashes the tooltip');
+  // 3. the guard is in: the crash-prone hash function returns instead of throwing, and still computes normal hashes
+  assert.ok(hooks.nlev_EaglercraftUUID_hashCode.__redsteelSafe, 'guard installed');
+  assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 1380189267, least: 1413563724 }), 0, 'bad UUID: no crash');
+  assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
+  // 4. the older copy is detected and reported
+  g.type('/forge version');
+  const v = g.plain().filter(t => /Redsteel v3/.test(t)).pop();
+  assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
+  assert.ok(g.banners.some(b => /Redsteel v3 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
+  g.tick(70);
+  assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
+  // 5. the server worker: its own flag (the older copy's flag does not stop it) and its old recipe is repaired too
+  const srvOld = g.server.recipes[0].out.tag.map.AttributeModifiers.v.items[0];
+  g.startServer();
+  assert.strictEqual(srvOld.map.UUIDMost.type, 'int', 'server-side old recipe repaired');
+  assert.ok(g.server.recipes.filter(r => r.out && r.out.tag && r.out.tag.map.display).length >= 11, 'server registered its own recipes');
+  assert.ok(g.server.api.hooks.methods.nlev_EaglercraftUUID_hashCode.__redsteelSafe, 'guard installed in the worker too');
+  // 6. a recipe that an older copy registers AFTER v3 loaded is repaired by the periodic look
+  const late = brokenRecipe(g.client);
+  g.tick(110);
+  assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
+  // 7. the report says it all
+  g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
+  assert.ok(/REDSTEEL REPORT v3/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  console.log('v3: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
+}
+// the guard is optional: a game without that hook still loads, and the report says so
+{
+  const g = boot({}); g.tick(3); g.type('/forge version');
+  const v = g.plain().filter(t => /Redsteel v3/.test(t)).pop();
+  assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
+  assert.ok(g.banners.some(b => /Redsteel v3 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  console.log('v3: clean game: green banner, guard "unavailable" without the hook: ok');
+}
+console.log('REDSTEEL v3 TESTS: PASSED');

@@ -35,6 +35,7 @@
   "use strict";
 
   var S = "§";
+  var VERSION = "v3";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -224,6 +225,9 @@
   // ======================================================================================================
   function redsteelKit(ModAPI) {
     var log = {};
+    /* The two halves of the attack modifier's UUID. ALWAYS stored as INT tags: a long tag that holds a plain JavaScript Number
+       (what v1 did) crashes the item tooltip, because in this game a Java long is a BigInt. */
+    var UUID_MOST = 1380189267, UUID_LEAST = 1413563724;
     var SEC = String.fromCharCode(167);
     function step(name, fn) {
       var e = log[name] || (log[name] = { ok: 0, fail: 0, err: "" });
@@ -334,8 +338,8 @@
         setS(mod, "Name", def.name + " damage");
         setD(mod, "Amount", def.atk);
         setI(mod, "Operation", 0);
-        setUuid(mod, "UUIDMost", 1380189267);
-        setUuid(mod, "UUIDLeast", 1413563724);
+        setUuid(mod, "UUIDMost", UUID_MOST);
+        setUuid(mod, "UUIDLeast", UUID_LEAST);
         var alist = newNbt("net.minecraft.nbt.NBTTagList");
         step("NBTTagList.appendTag", function () { need(alist, "appendTag", "NBTTagList")(raw(mod)); });
         setT(tag, "AttributeModifiers", alist);
@@ -383,14 +387,64 @@
       return { w: w, h: h, flat: flat };
     }
     function registry() {
-      if (!ModAPI.__redsteelDone) ModAPI.__redsteelDone = {};
-      return ModAPI.__redsteelDone;
+      /* v3 keeps its OWN registry. v1/v2 used ModAPI.__redsteelDone: if one of them is still loaded, sharing it made this copy
+         believe its recipes were already registered, so the old (broken) recipes stayed the only ones. */
+      if (!ModAPI.__redsteelDone3) ModAPI.__redsteelDone3 = {};
+      return ModAPI.__redsteelDone3;
+    }
+    /** Recipes that an OLDER copy of this mod registered still hold the broken attack modifier (UUID halves as long tags holding a Number):
+     *  the crafting-table result slot crashed the tooltip, and the item cannot be sent to the server. Rewrite both halves as int tags in
+     *  every recipe output that has an attack modifier. Idempotent; vanilla recipes have no NBT, so they are untouched.
+     *  Returns how many modifiers were rewritten. UNVERIFIED: getRecipeOutput/getTagCompound/getTagList/tagCount/getCompoundTagAt/setInteger. */
+    function scrubRecipes(list, from) {
+      var n = 0, size = list.size(), i, rcp, out, tag, lst, cnt, j, m;
+      for (i = from || 0; i < size; i++) {
+        try {
+          rcp = wrap(raw(list.get(i)));
+          if (!rcp || typeof rcp.getRecipeOutput !== "function") continue;
+          out = rcp.getRecipeOutput(); if (!out) continue;
+          out = wrap(raw(out));
+          if (typeof out.getTagCompound !== "function") continue;
+          tag = out.getTagCompound(); if (!tag) continue;
+          tag = wrap(raw(tag));
+          lst = wrap(raw(tag.getTagList(str("AttributeModifiers"), 10)));
+          cnt = lst.tagCount();
+          for (j = 0; j < cnt; j++) {
+            m = wrap(raw(lst.getCompoundTagAt(j)));
+            m.setInteger(str("UUIDMost"), UUID_MOST); m.setInteger(str("UUIDLeast"), UUID_LEAST); n++;
+          }
+        } catch (e) { /* this recipe cannot be read: leave it alone */ }
+      }
+      return n;
+    }
+    /** Looks at recipes added since the last look (another mod, or an older copy of this one, may register later). Cheap when nothing changed. */
+    function scrubNew() {
+      var list = recipeList(manager()), from = ModAPI.__redsteelScan3 || 0, size = list.size();
+      if (size <= from) return 0;
+      var n = scrubRecipes(list, from);
+      ModAPI.__redsteelScan3 = size;
+      return n;
+    }
+    /** Last line of defence: if an item with a broken attack modifier ever reaches a tooltip again, draw it instead of crashing the game.
+     *  The crash report names the function: ModAPI.hooks.methods.nlev_EaglercraftUUID_hashCode (called from AttributeModifier.hashCode). */
+    function guardUuidHash() {
+      try {
+        var H = ModAPI.hooks && ModAPI.hooks.methods, nm = "nlev_EaglercraftUUID_hashCode";
+        if (!H || typeof H[nm] !== "function") return "unavailable";
+        if (H[nm].__redsteelSafe) return "already installed";
+        var orig = H[nm];
+        var safe = function () { try { return orig.apply(this, arguments); } catch (e) { return 0; } };
+        safe.__redsteelSafe = true;
+        H[nm] = safe;
+        return "installed";
+      } catch (e) { return "failed: " + String(e && e.message || e).slice(0, 60); }
     }
     /** Adds every recipe that is not in the registry yet. Never registers a recipe twice. Returns { ok, total, added, before, after, route, errors }. */
     function registerAll(spec) {
-      var done = registry(), res = { ok: false, total: 0, added: 0, before: -1, after: -1, route: "", errors: [] };
+      var done = registry(), res = { ok: false, total: 0, added: 0, before: -1, after: -1, route: "", errors: [], scrubbed: 0 };
       var inst = manager(), list = recipeList(inst);
       res.before = list.size();
+      try { res.scrubbed = scrubRecipes(list, 0); } catch (e) { /* not fatal */ }
       spec.forEach(function (rec) {
         if (done[rec.key]) { res.total++; return; }
         try {
@@ -411,24 +465,27 @@
         } catch (e) { res.errors.push(rec.key + " " + String(e && e.message || e).slice(0, 120)); }
       });
       res.after = list.size();
+      try { ModAPI.__redsteelScan3 = res.after; } catch (e) { /* ignore */ }
       res.ok = res.total === spec.length && res.errors.length === 0;
       return res;
     }
     return { log: log, step: step, raw: raw, wrap: wrap, jstr: jstr, itemRaw: itemRaw, makeStack: makeStack, buildProduct: buildProduct,
-      registerAll: registerAll, newObj: newObj, classOf: classOf };
+      registerAll: registerAll, scrubNew: scrubNew, guardUuidHash: guardUuidHash, newObj: newObj, classOf: classOf };
   }
 
   /** Runs inside the singleplayer server worker (after postinit): registers the recipes and answers /redsteelprobe. */
   function redsteelServerMain(makeKit, spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__redsteelSrv) return;
-      var st = G.__redsteelSrv = { state: "waiting", msg: "", info: null };
+      if (G.__redsteelSrv3) return;                      /* v3's own flag: an older copy's __redsteelSrv must not stop us */
+      var st = G.__redsteelSrv3 = { state: "waiting", msg: "", info: null, guard: "not tried", scrubbed: 0 };
       var kit = makeKit(ModAPI);
+      try { st.guard = kit.guardUuidHash(); } catch (e) { st.guard = "failed"; }
       var attempt = function () {
         if (st.state === "done") return;
         try {
           st.info = kit.registerAll(spec);
+          st.scrubbed += st.info.scrubbed || 0;
           st.state = st.info.ok ? "done" : "failed";
           st.msg = st.info.ok ? "" : st.info.errors.join("; ").slice(0, 100);
         } catch (e) { st.state = "failed"; st.msg = String(e && e.message || e).slice(0, 100); }
@@ -439,10 +496,11 @@
         try {
           var cmd = String(ev && ev.command || "").toLowerCase().trim();
           if (cmd.charAt(0) === "/") cmd = cmd.slice(1);
+          try { if (st.state === "done") st.scrubbed += kit.scrubNew(); } catch (e2) { /* ignore */ }
           if (cmd !== "redsteelprobe") return;
           if (st.state !== "done") attempt();
           var text = "Redsteel server check: " + (st.state === "done"
-            ? st.info.total + " recipes registered (" + st.info.route + ", list " + st.info.before + " -> " + st.info.after + ")"
+            ? st.info.total + " recipes registered (" + st.info.route + ", list " + st.info.before + " -> " + st.info.after + ", old recipes repaired " + st.scrubbed + ", crash guard " + st.guard + ")"
             : "NOT registered: " + (st.msg || st.state));
           var mk = ModAPI.util.string || ModAPI.util.str;
           var comp = ModAPI.reflect.getClassById("net.minecraft.util.ChatComponentText").constructors[0](mk(text));
@@ -567,11 +625,14 @@
     try { hookChat(); } catch (e) { /* ignore */ }
 
     // ----- recipes: client side, server side, probe -----
-    var reg = { client: null, clientErr: "", tries: 0, inject: "not tried", rearm: 0, probe: { state: "idle", text: "", worlds: 0 } };
+    var reg = { client: null, clientErr: "", tries: 0, inject: "not tried", rearm: 0, probe: { state: "idle", text: "", worlds: 0 },
+      guard: "not tried", scrubbed: 0, older: false, olderTold: false };
+    try { reg.guard = kit.guardUuidHash(); } catch (e) { reg.guard = "failed"; }
+    try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { reg.older = false; }       // v1/v2 registry: an older copy is loaded too
     function registerClient() {
       if (reg.client && reg.client.ok) return;
       reg.tries++;
-      try { reg.client = kit.registerAll(SPEC); reg.clientErr = reg.client.ok ? "" : reg.client.errors.join("; "); }
+      try { reg.client = kit.registerAll(SPEC); reg.scrubbed += reg.client.scrubbed || 0; reg.clientErr = reg.client.ok ? "" : reg.client.errors.join("; "); }
       catch (e) { reg.client = null; reg.clientErr = String(e && e.message || e); }
     }
     var serverCode = "";
@@ -774,6 +835,10 @@
       var sub = String((args && args[0]) || "").toLowerCase();
       if (!sub) { listRecipes(); return; }
       if (sub === "report") { showReport(buildReport()); return; }
+      if (sub === "version") {
+        say(S + "aRedsteel " + VERSION + S + "7: crash guard " + reg.guard + "; old recipes repaired " + reg.scrubbed + "; older copy loaded: " + (reg.older ? S + "cYES (delete it in Mods)" : "no"));
+        return;
+      }
       if (sub === "probe") { rearmServer(); startProbe(); say(S + "7Asking the server part..."); return; }
       if (sub === "free") {
         free = !free;
@@ -811,7 +876,8 @@
     // ----- report panel (same pattern as villagetown.js showReport) -----
     function buildReport() {
       var o = [], now = new Date().toISOString().slice(0, 19);
-      o.push("REDSTEEL REPORT v1  " + now);
+      o.push("REDSTEEL REPORT " + VERSION + "  " + now);
+      o.push("CRASH GUARD (UUID hash): " + reg.guard + "   OLD RECIPES REPAIRED: " + reg.scrubbed + "   OLDER COPY LOADED: " + (reg.older ? "YES" : "no"));
       var c = reg.client;
       o.push("RECIPES: " + recipesLine().text);
       o.push(" client: " + (c ? "registered " + c.total + "/" + SPEC.length + ", added now " + c.added + ", list " + c.before + " -> " + c.after + ", via " + (c.route || "-") +
@@ -884,6 +950,12 @@
         }
         if (!wasIn) { wasIn = true; ticksIn = 0; reg.probe.worlds++; reg.probe = { state: "idle", text: "", worlds: reg.probe.worlds }; }
         ticksIn++;
+        if (ticksIn % 100 === 0 && reg.client && reg.client.ok) { try { reg.scrubbed += kit.scrubNew(); } catch (e) { /* ignore */ } }
+        if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
+        if (reg.older && !reg.olderTold && ticksIn === 60) {
+          reg.olderTold = true;
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=3), and reload the page.");
+        }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();
         probeTick();
@@ -893,7 +965,8 @@
 
     try { registerClient(); } catch (e) { /* retried in the update loop */ }
     injectServer();
-    banner("Redsteel v2 loaded. Type /forge", true);
+    banner("Redsteel " + VERSION + " loaded. Type /forge", !reg.older);
+    if (reg.older) banner("An OLDER Redsteel is loaded too: open Mods and Delete the older redsteel entry, then reload.", false);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Redsteel] failed to start", err);
     banner("Redsteel failed to start: " + err, false);
