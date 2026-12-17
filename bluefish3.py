@@ -565,8 +565,8 @@ def ask_ollama(user_text):
 # ── Whisper STT ───────────────────────────────────────────────────────────────
 print("[Whisper] Loading...")
 if _USE_FASTER_WHISPER:
-    whisper_model = _WhisperModel("tiny.en", device="cpu", compute_type="int8")
-    print("[Whisper] Ready (faster-whisper tiny.en)")
+    whisper_model = _WhisperModel("small.en", device="cpu", compute_type="int8", cpu_threads=4)
+    print("[Whisper] Ready (faster-whisper small.en, 4 threads)")
 else:
     whisper_model = whisper.load_model("tiny.en")
     print("[Whisper] Ready (openai-whisper tiny.en)")
@@ -575,7 +575,7 @@ _groq_ok = GROQ_STT_KEY and GROQ_STT_KEY != "YOUR_GROQ_STT_KEY"
 if _groq_ok:
     print("[STT] Groq whisper-large-v3-turbo active (cloud, ~200 ms, high accuracy)")
 else:
-    print("[STT] Using local tiny.en with word hints for accuracy")
+    print("[STT] Using local small.en (4 threads) — accurate English model")
 
 def _transcribe_groq(audio_np):
     """Send audio to Groq whisper-large-v3-turbo. Returns text or None on failure."""
