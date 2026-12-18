@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 HOME         = os.path.expanduser("~")
 PIPER        = f"{HOME}/.local/bin/piper"
 VOICE_MODEL  = f"{HOME}/piper_voices/en_US-ryan-high.onnx"
-OLLAMA_MODEL = "bluefish"
+OLLAMA_MODEL = "llama3.2:3b"
 OWNER_EMAIL  = "ehmcdermott77@gmail.com"
 OWNER_PASS   = "7807809"
 WEB_PORT     = 8080
@@ -319,6 +319,18 @@ def _disable_usb_autosuspend():
 
 _disable_usb_autosuspend()
 
+_net_cache = {"ok": True, "ts": 0}
+def _net_available():
+    if time.time() - _net_cache["ts"] < 30:
+        return _net_cache["ok"]
+    try:
+        urllib.request.urlopen("https://text.pollinations.ai/", timeout=2)
+        _net_cache.update({"ok": True, "ts": time.time()})
+        return True
+    except Exception:
+        _net_cache.update({"ok": False, "ts": time.time()})
+        return False
+
 def speak(text):
     global speaking
     speaking = True
@@ -463,10 +475,16 @@ def route_query(text):
             reply = ask_gemini(text, augmented_prompt=augmented)
             if reply:
                 return reply
+            reply = ask_pollinations(augmented)
+            if reply:
+                return reply
             return ask_ollama_raw(augmented, user_text=text)
 
-    # 3. Everything else → Gemini first, Ollama as fallback
+    # 3. Gemini (if key set) → Pollinations (free, no key) → Ollama (local)
     reply = ask_gemini(text)
+    if reply:
+        return reply
+    reply = ask_pollinations(text)
     if reply:
         return reply
     return ask_ollama(text)
@@ -512,6 +530,36 @@ def ask_gemini(user_text, augmented_prompt=None):
     except Exception as e:
         print(f"[Gemini] {e} — falling back to Ollama")
         return None
+
+# ── Pollinations.ai — free, no key needed ────────────────────────────────────
+def ask_pollinations(user_text):
+    """Ask Pollinations.ai (free, no API key). Returns reply or None."""
+    try:
+        msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+        for m in conversation[-8:]:
+            msgs.append({"role": m["role"], "content": m["content"]})
+        msgs.append({"role": "user", "content": user_text})
+        payload = json.dumps({
+            "messages": msgs,
+            "model": "openai",
+            "private": True,
+            "seed": -1
+        }).encode()
+        req = urllib.request.Request(
+            "https://text.pollinations.ai/",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
+            reply = r.read().decode("utf-8").strip()
+        if reply:
+            conversation.append({"role": "user", "content": user_text})
+            conversation.append({"role": "assistant", "content": reply})
+            return reply
+    except Exception as e:
+        print(f"[Pollinations] {e} — falling back to Ollama")
+    return None
 
 # ── Ollama ────────────────────────────────────────────────────────────────────
 def ask_ollama_raw(prompt, user_text=None):
@@ -739,9 +787,9 @@ def listen_loop():
                                 speak(intel)
                                 return
 
-                            # Play instant ack when only slow local Ollama is available
+                            # Play instant ack only when Gemini unavailable and Pi is offline
                             _gemini_live = GEMINI_API_KEY not in ("", "YOUR_GEMINI_KEY_HERE")
-                            if not _gemini_live:
+                            if not _gemini_live and not _net_available():
                                 import random as _rnd
                                 speak(_rnd.choice(["Hmm.", "Sure.", "Let me think.", "Okay."]))
                             reply = route_query(text)
