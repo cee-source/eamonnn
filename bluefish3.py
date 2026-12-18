@@ -450,7 +450,15 @@ FACTUAL_WORDS = [
     "what happened", "invented", "discovered", "capital of",
 ]
 
+_MATH_WORDS = re.compile(
+    r"\b(plus|minus|times|divided|multiplied|squared|cubed|sqrt|percent|"
+    r"added|subtracted|calculate|compute|\d+[\+\-\*\/\^]\d+)\b",
+    re.IGNORECASE,
+)
+
 def is_factual(text):
+    if _MATH_WORDS.search(text):
+        return False
     t = text.lower()
     return any(w in t for w in FACTUAL_WORDS)
 
@@ -475,16 +483,10 @@ def route_query(text):
             reply = ask_gemini(text, augmented_prompt=augmented)
             if reply:
                 return reply
-            reply = ask_pollinations(augmented)
-            if reply:
-                return reply
             return ask_ollama_raw(augmented, user_text=text)
 
-    # 3. Gemini (if key set) → Pollinations (free, no key) → Ollama (local)
+    # 3. Gemini (if key set) → Ollama (local)
     reply = ask_gemini(text)
-    if reply:
-        return reply
-    reply = ask_pollinations(text)
     if reply:
         return reply
     return ask_ollama(text)
