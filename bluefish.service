@@ -1,0 +1,18 @@
+[Unit]
+Description=Blue Fish AI Robot
+After=network.target sound.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=fussykitten12
+WorkingDirectory=/home/fussykitten12/eamonnn
+ExecStart=/usr/bin/python3 /home/fussykitten12/eamonnn/bluefish3.py
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+EnvironmentFile=-/home/fussykitten12/.bluefish_env
+
+[Install]
+WantedBy=multi-user.target
