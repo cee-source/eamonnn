@@ -504,11 +504,10 @@ def ask_duckduckgo(user_text):
     if _ddg_cache["ok"] is False and time.time() - _ddg_cache["ts"] < 120:
         return None
     try:
-        from duckduckgo_search import DDGS
-        history = []
-        for m in conversation[-6:]:
-            history.append({"role": m["role"], "content": m["content"]})
-        history.append({"role": "user", "content": user_text})
+        try:
+            from ddgs import DDGS
+        except ImportError:
+            from duckduckgo_search import DDGS
         with DDGS() as ddgs:
             reply = ddgs.chat(user_text, model="gpt-4o-mini",
                               system=SYSTEM_PROMPT, timeout=8)
