@@ -485,11 +485,43 @@ def route_query(text):
                 return reply
             return ask_ollama_raw(augmented, user_text=text)
 
-    # 3. Gemini (if key set) → Ollama (local)
+    # 3. Gemini (if key set) → DuckDuckGo (free, no key) → Ollama (local)
     reply = ask_gemini(text)
     if reply:
         return reply
+    reply = ask_duckduckgo(text)
+    if reply:
+        return reply
     return ask_ollama(text)
+
+# ── DuckDuckGo AI (free, no key, GPT-4o-mini) ────────────────────────────────
+_ddg_cache = {"ts": 0, "ok": None}
+
+def ask_duckduckgo(user_text):
+    """Ask DuckDuckGo AI Chat (GPT-4o-mini, free, no key). Returns reply or None."""
+    global _ddg_cache
+    # skip if recently failed
+    if _ddg_cache["ok"] is False and time.time() - _ddg_cache["ts"] < 120:
+        return None
+    try:
+        from duckduckgo_search import DDGS
+        history = []
+        for m in conversation[-6:]:
+            history.append({"role": m["role"], "content": m["content"]})
+        history.append({"role": "user", "content": user_text})
+        with DDGS() as ddgs:
+            reply = ddgs.chat(user_text, model="gpt-4o-mini",
+                              system=SYSTEM_PROMPT, timeout=8)
+        if reply and len(reply) > 2:
+            conversation.append({"role": "user", "content": user_text})
+            conversation.append({"role": "assistant", "content": reply})
+            _ddg_cache.update({"ok": True, "ts": time.time()})
+            print("[DDG] OK")
+            return reply
+    except Exception as e:
+        print(f"[DDG] {e}")
+        _ddg_cache.update({"ok": False, "ts": time.time()})
+    return None
 
 # ── Groq ─────────────────────────────────────────────────────────────────────
 _gemini_model = None
