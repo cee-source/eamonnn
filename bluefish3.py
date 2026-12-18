@@ -556,8 +556,9 @@ def ask_ollama(user_text):
     # Parse JSON response from Modelfile format and extract just the spoken reply
     try:
         parsed = json.loads(reply)
-        reply = parsed.get("reply", reply)
-    except (json.JSONDecodeError, KeyError, TypeError):
+        if isinstance(parsed, dict):
+            reply = parsed.get("reply", reply)
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
         pass
     conversation.append({"role": "assistant", "content": reply})
     return reply
