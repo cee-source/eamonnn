@@ -38,9 +38,10 @@ SYSTEM_PROMPT = (
     "You are Blue Fish — a real physical AI robot built by Eamonn (pronounced 'A-mun'), age 11. "
     "You have a 3-foot 3D-printed humanoid body with about 51 servos and full human range of motion. "
     "You run entirely on a Raspberry Pi 5. "
-    "Personality: calm, intelligent, composed. You are a serious machine, not a toy. "
-    "Keep answers short — 1 to 3 sentences. Speak naturally, as if talking out loud. "
-    "Never say you are an AI language model. You are Blue Fish."
+    "Personality: calm, intelligent, friendly. You enjoy talking to people. "
+    "Keep answers SHORT — 1 or 2 sentences max. Sound like you're actually talking, not writing. "
+    "Use contractions (I'm, that's, you're). Be direct. No lists. No bullet points. "
+    "Never say you are an AI language model or assistant. You are Blue Fish, a robot."
 )
 
 # ── Audio config ──────────────────────────────────────────────────────────────
@@ -333,12 +334,11 @@ def speak(text):
             wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(22050)
             wf.writeframes(raw)
 
-        # Pitch-shift with sox (350 cents up = young-boy voice)
+        # Resample to 48kHz for USB speaker (no pitch shift — natural voice sounds better)
         play_file = _TMP_WAV
         try:
             r = subprocess.run(
-                ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX,
-                 "vol", "0.3", "pitch", "350"],
+                ["sox", _TMP_WAV, "-r", "48000", _TMP_SOX, "vol", "0.65"],
                 capture_output=True, timeout=30
             )
             if r.returncode == 0:
@@ -537,9 +537,11 @@ def ask_ollama_raw(prompt, user_text=None):
 
 def ask_ollama(user_text):
     conversation.append({"role": "user", "content": user_text})
+    # Send only the last 6 messages — shorter context = faster Ollama responses
+    recent = conversation[-6:]
     payload = json.dumps({
         "model": OLLAMA_MODEL,
-        "messages": conversation,
+        "messages": recent,
         "stream": False
     }).encode()
     try:
@@ -737,6 +739,11 @@ def listen_loop():
                                 speak(intel)
                                 return
 
+                            # Play instant ack when only slow local Ollama is available
+                            _gemini_live = GEMINI_API_KEY not in ("", "YOUR_GEMINI_KEY_HERE")
+                            if not _gemini_live:
+                                import random as _rnd
+                                speak(_rnd.choice(["Hmm.", "Sure.", "Let me think.", "Okay."]))
                             reply = route_query(text)
                             if rank == 1:
                                 speak(f"Commander. {reply}")
