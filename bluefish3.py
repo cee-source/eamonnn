@@ -534,17 +534,14 @@ def ask_gemini(user_text, augmented_prompt=None):
 # ── Pollinations.ai — free, no key needed ────────────────────────────────────
 def ask_pollinations(user_text):
     """Ask Pollinations.ai (free, no API key). Returns reply or None."""
+    import urllib.parse
+    # Try POST first (supports conversation history)
     try:
         msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
-        for m in conversation[-8:]:
+        for m in conversation[-6:]:
             msgs.append({"role": m["role"], "content": m["content"]})
         msgs.append({"role": "user", "content": user_text})
-        payload = json.dumps({
-            "messages": msgs,
-            "model": "openai",
-            "private": True,
-            "seed": -1
-        }).encode()
+        payload = json.dumps({"messages": msgs, "model": "openai"}).encode()
         req = urllib.request.Request(
             "https://text.pollinations.ai/",
             data=payload,
@@ -556,9 +553,25 @@ def ask_pollinations(user_text):
         if reply:
             conversation.append({"role": "user", "content": user_text})
             conversation.append({"role": "assistant", "content": reply})
+            print("[Pollinations] OK (POST)")
             return reply
     except Exception as e:
-        print(f"[Pollinations] {e} — falling back to Ollama")
+        print(f"[Pollinations] POST failed: {e} — trying GET")
+    # Fallback: GET endpoint (simpler, just question + system prompt)
+    try:
+        prompt_enc = urllib.parse.quote(user_text)
+        sys_enc   = urllib.parse.quote(SYSTEM_PROMPT[:200])
+        url = f"https://text.pollinations.ai/{prompt_enc}?model=openai&system={sys_enc}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Bluefish/3.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            reply = r.read().decode("utf-8").strip()
+        if reply:
+            conversation.append({"role": "user", "content": user_text})
+            conversation.append({"role": "assistant", "content": reply})
+            print("[Pollinations] OK (GET)")
+            return reply
+    except Exception as e:
+        print(f"[Pollinations] GET failed: {e} — falling back to Ollama")
     return None
 
 # ── Ollama ────────────────────────────────────────────────────────────────────
