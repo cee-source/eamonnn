@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 HOME         = os.path.expanduser("~")
 PIPER        = f"{HOME}/.local/bin/piper"
 VOICE_MODEL  = f"{HOME}/piper_voices/en_US-ryan-high.onnx"
-OLLAMA_MODEL = "llama3.2:3b"
+OLLAMA_MODEL = "llama3.2:3b"   # pulled with: ollama pull llama3.2:3b
 OWNER_EMAIL  = "ehmcdermott77@gmail.com"
 OWNER_PASS   = "7807809"
 WEB_PORT     = 8080
@@ -533,54 +533,60 @@ def ask_gemini(user_text, augmented_prompt=None):
 
 # ── Pollinations.ai — free, no key needed ────────────────────────────────────
 def ask_pollinations(user_text):
-    """Ask Pollinations.ai (free, no API key). Returns reply or None."""
+    """Ask Pollinations.ai free models. Returns reply or None."""
     import urllib.parse
-    # Try POST first (supports conversation history)
-    try:
-        msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
-        for m in conversation[-6:]:
-            msgs.append({"role": m["role"], "content": m["content"]})
-        msgs.append({"role": "user", "content": user_text})
-        payload = json.dumps({"messages": msgs, "model": "openai"}).encode()
-        req = urllib.request.Request(
-            "https://text.pollinations.ai/",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST"
-        )
-        with urllib.request.urlopen(req, timeout=10) as r:
-            reply = r.read().decode("utf-8").strip()
-        if reply:
-            conversation.append({"role": "user", "content": user_text})
-            conversation.append({"role": "assistant", "content": reply})
-            print("[Pollinations] OK (POST)")
-            return reply
-    except Exception as e:
-        print(f"[Pollinations] POST failed: {e} — trying GET")
-    # Fallback: GET endpoint (simpler, just question + system prompt)
-    try:
-        prompt_enc = urllib.parse.quote(user_text)
-        sys_enc   = urllib.parse.quote(SYSTEM_PROMPT[:200])
-        url = f"https://text.pollinations.ai/{prompt_enc}?model=openai&system={sys_enc}"
-        req = urllib.request.Request(url, headers={"User-Agent": "Bluefish/3.0"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            reply = r.read().decode("utf-8").strip()
-        if reply:
-            conversation.append({"role": "user", "content": user_text})
-            conversation.append({"role": "assistant", "content": reply})
-            print("[Pollinations] OK (GET)")
-            return reply
-    except Exception as e:
-        print(f"[Pollinations] GET failed: {e} — falling back to Ollama")
+    # Try free models in order
+    for model in ("mistral", "llama"):
+        try:
+            msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+            for m in conversation[-6:]:
+                msgs.append({"role": m["role"], "content": m["content"]})
+            msgs.append({"role": "user", "content": user_text})
+            payload = json.dumps({"messages": msgs, "model": model}).encode()
+            req = urllib.request.Request(
+                "https://text.pollinations.ai/",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                reply = r.read().decode("utf-8").strip()
+            if reply:
+                conversation.append({"role": "user", "content": user_text})
+                conversation.append({"role": "assistant", "content": reply})
+                print(f"[Pollinations] OK ({model})")
+                return reply
+        except Exception as e:
+            print(f"[Pollinations] {model} failed: {e}")
     return None
 
 # ── Ollama ────────────────────────────────────────────────────────────────────
+def _resolve_ollama_model():
+    """Return first installed Ollama model, preferring OLLAMA_MODEL."""
+    try:
+        req = urllib.request.Request("http://localhost:11434/api/tags")
+        with urllib.request.urlopen(req, timeout=3) as r:
+            models = [m["name"] for m in json.loads(r.read()).get("models", [])]
+        if not models:
+            return OLLAMA_MODEL
+        # Prefer configured model, else best available
+        for preferred in (OLLAMA_MODEL, "llama3.2:3b", "llama3.2:1b", "gemma2:2b"):
+            for m in models:
+                if m.startswith(preferred.split(":")[0]):
+                    return m
+        return models[0]
+    except Exception:
+        return OLLAMA_MODEL
+
+_active_ollama = _resolve_ollama_model()
+print(f"[Ollama] Using model: {_active_ollama}")
+
 def ask_ollama_raw(prompt, user_text=None):
     """Send a custom prompt to Ollama but log user_text in conversation."""
     if user_text:
         conversation.append({"role": "user", "content": user_text})
     msgs = conversation[:-1] + [{"role": "user", "content": prompt}] if user_text else conversation + [{"role": "user", "content": prompt}]
-    payload = json.dumps({"model": OLLAMA_MODEL, "messages": msgs, "stream": False}).encode()
+    payload = json.dumps({"model": _active_ollama, "messages": msgs, "stream": False}).encode()
     try:
         req = urllib.request.Request(
             "http://localhost:11434/api/chat", data=payload,
@@ -601,7 +607,7 @@ def ask_ollama(user_text):
     # Send only the last 6 messages — shorter context = faster Ollama responses
     recent = conversation[-6:]
     payload = json.dumps({
-        "model": OLLAMA_MODEL,
+        "model": _active_ollama,
         "messages": recent,
         "stream": False
     }).encode()
