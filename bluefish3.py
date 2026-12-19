@@ -406,6 +406,47 @@ def try_math(text):
     except Exception:
         return None
 
+# ── Dictionary (offline — NLTK WordNet) ──────────────────────────────────────
+def dict_lookup(text):
+    """Look up a word definition using NLTK WordNet. Returns string or None."""
+    # extract the word being defined
+    word = text.lower()
+    for pat in (r"define\s+(\w+)", r"definition of\s+(\w+)", r"what does (\w+) mean",
+                r"what is the meaning of\s+(\w+)", r"meaning of\s+(\w+)",
+                r"spell\s+(\w+)", r"how do you spell\s+(\w+)"):
+        m = re.search(pat, word)
+        if m:
+            word = m.group(1)
+            break
+    else:
+        word = word.split()[-1].strip("?.,!")
+    try:
+        from nltk.corpus import wordnet
+        synsets = wordnet.synsets(word)
+        if not synsets:
+            return None
+        s = synsets[0]
+        pos_map = {"n": "noun", "v": "verb", "a": "adjective", "r": "adverb", "s": "adjective"}
+        pos = pos_map.get(s.pos(), s.pos())
+        defn = f"{word} ({pos}): {s.definition()}"
+        if s.examples():
+            defn += f'. For example: "{s.examples()[0]}"'
+        print(f"[Dict] {word}")
+        return defn
+    except LookupError:
+        print("[Dict] WordNet not downloaded — run: python3 -c \"import nltk; nltk.download('wordnet')\"")
+        return None
+    except Exception as e:
+        print(f"[Dict] {e}")
+        return None
+
+DEFINE_PATTERNS = ["define ", "definition of", "what does ", " mean?", "meaning of",
+                   "how do you spell", "spell "]
+
+def is_definition(text):
+    t = text.lower()
+    return any(p in t for p in DEFINE_PATTERNS)
+
 # ── Wikipedia ─────────────────────────────────────────────────────────────────
 WIKI_CACHE_FILE = f"{os.path.expanduser('~')}/wiki_cache.json"
 _wiki_cache = {}
@@ -463,8 +504,8 @@ def is_factual(text):
     return any(w in t for w in FACTUAL_WORDS)
 
 def route_query(text):
-    """Route to calculator, Wikipedia, Groq, or Ollama. Returns reply string."""
-    # 1. Try math first
+    """Route to calculator, dictionary, Wikipedia/encyclopedia, or Ollama."""
+    # 1. Math
     math_result = try_math(text)
     if math_result:
         reply = f"The answer is {math_result}."
@@ -472,12 +513,22 @@ def route_query(text):
         conversation.append({"role": "assistant", "content": reply})
         return reply
 
-    # 2. Try Wikipedia for factual questions, then answer with AI
+    # 2. Dictionary — word definitions
+    if is_definition(text):
+        defn = dict_lookup(text)
+        if defn:
+            augmented = f"Dictionary says: {defn}\n\nAnswer naturally in 1-2 sentences: {text}"
+            reply = ask_gemini(text, augmented_prompt=augmented)
+            if reply:
+                return reply
+            return ask_ollama_raw(augmented, user_text=text)
+
+    # 3. Wikipedia / Encyclopedia — factual questions
     if is_factual(text):
         summary = wiki_lookup(text)
         if summary:
             augmented = (
-                f"Wikipedia says: {summary}\n\n"
+                f"Encyclopedia says: {summary}\n\n"
                 f"Answer this question directly in 1-2 sentences: {text}"
             )
             reply = ask_gemini(text, augmented_prompt=augmented)
@@ -485,11 +536,8 @@ def route_query(text):
                 return reply
             return ask_ollama_raw(augmented, user_text=text)
 
-    # 3. Gemini (if key set) → DuckDuckGo (free, no key) → Ollama (local)
+    # 4. Gemini (if key set) → Ollama (local)
     reply = ask_gemini(text)
-    if reply:
-        return reply
-    reply = ask_duckduckgo(text)
     if reply:
         return reply
     return ask_ollama(text)
