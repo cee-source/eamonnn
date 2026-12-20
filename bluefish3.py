@@ -47,7 +47,7 @@ SYSTEM_PROMPT = (
 # ── Audio config ──────────────────────────────────────────────────────────────
 CHUNK             = 1024
 SILENCE_THRESHOLD = 100
-MAX_SILENCE       = 0.5   # seconds of quiet before processing starts
+MAX_SILENCE       = 0.3   # seconds of quiet before processing starts
 
 def _detect_audio_devices():
     mic_card = spk_card = None
@@ -716,17 +716,28 @@ def ask_ollama(user_text):
 # ── Whisper STT ───────────────────────────────────────────────────────────────
 print("[Whisper] Loading...")
 if _USE_FASTER_WHISPER:
-    whisper_model = _WhisperModel("small.en", device="cpu", compute_type="int8", cpu_threads=4)
-    print("[Whisper] Ready (faster-whisper small.en, 4 threads)")
+    # Try distil-small.en first (6x faster than small.en, same accuracy)
+    # Falls back to tiny.en if distil model not available
+    _stt_model_name = "tiny.en"
+    try:
+        whisper_model = _WhisperModel(
+            "distil-whisper/distil-small.en", device="cpu",
+            compute_type="int8", cpu_threads=4)
+        _stt_model_name = "distil-small.en"
+    except Exception:
+        whisper_model = _WhisperModel(
+            "tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
+    print(f"[Whisper] Ready (faster-whisper {_stt_model_name}, 4 threads)")
 else:
     whisper_model = whisper.load_model("tiny.en")
+    _stt_model_name = "tiny.en"
     print("[Whisper] Ready (openai-whisper tiny.en)")
 
 _groq_ok = GROQ_STT_KEY and GROQ_STT_KEY != "YOUR_GROQ_STT_KEY"
 if _groq_ok:
     print("[STT] Groq whisper-large-v3-turbo active (cloud, ~200 ms, high accuracy)")
 else:
-    print("[STT] Using local small.en (4 threads) — accurate English model")
+    print(f"[STT] Using local {_stt_model_name} — fast English model")
 
 def _transcribe_groq(audio_np):
     """Send audio to Groq whisper-large-v3-turbo. Returns text or None on failure."""
