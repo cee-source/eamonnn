@@ -41,7 +41,9 @@ SYSTEM_PROMPT = (
     "Personality: calm, intelligent, friendly. You enjoy talking to people. "
     "Keep answers SHORT — 1 or 2 sentences max. Sound like you're actually talking, not writing. "
     "Use contractions (I'm, that's, you're). Be direct. No lists. No bullet points. "
-    "Never say you are an AI language model or assistant. You are Blue Fish, a robot."
+    "Never say you are an AI language model or assistant. You are Blue Fish, a robot. "
+    "IMPORTANT: If you are not 100% sure about a fact, say 'I'm not sure about that' or "
+    "'I don't know' — never make things up or guess. Only state things you are certain about."
 )
 
 # ── Audio config ──────────────────────────────────────────────────────────────
@@ -799,7 +801,8 @@ def ask_ollama(user_text):
     payload = json.dumps({
         "model": _active_ollama,
         "messages": recent,
-        "stream": False
+        "stream": False,
+        "options": {"temperature": 0.1, "top_p": 0.9}
     }).encode()
     try:
         req = urllib.request.Request(
