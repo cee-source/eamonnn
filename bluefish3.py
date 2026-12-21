@@ -421,6 +421,61 @@ def _net_available():
         _net_cache.update({"ok": False, "ts": time.time()})
         return False
 
+# ── Speaker keepalive — prevents USB speaker from sleeping between words ──────
+_spk_lock   = threading.Lock()
+_spk_proc   = None   # persistent aplay process
+_spk_rate   = 48000
+_spk_ch     = 1
+_spk_width  = 2
+
+def _spk_keepalive():
+    """Background thread: feeds silent chunks to aplay so speaker stays awake."""
+    global _spk_proc
+    spk = _find_speaker()
+    silence_chunk = b'\x00' * (_spk_rate * _spk_width * _spk_ch // 4)  # 0.25s
+    while True:
+        try:
+            if _spk_proc is None or _spk_proc.poll() is not None:
+                _spk_proc = subprocess.Popen(
+                    ['aplay', '-D', spk, '-f', 'S16_LE',
+                     '-r', str(_spk_rate), '-c', str(_spk_ch)],
+                    stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
+                )
+            if not speaking:
+                _spk_proc.stdin.write(silence_chunk)
+                _spk_proc.stdin.flush()
+        except Exception:
+            _spk_proc = None
+        time.sleep(0.25)
+
+def _speaker_write(pcm_data, rate, channels, width):
+    """Write speech audio to the persistent aplay process, restarting if needed."""
+    global _spk_proc, _spk_rate, _spk_ch, _spk_width
+    spk = _find_speaker()
+    # If rate/channels changed, restart aplay
+    if _spk_proc is None or _spk_proc.poll() is not None or \
+       rate != _spk_rate or channels != _spk_ch:
+        if _spk_proc and _spk_proc.poll() is None:
+            try: _spk_proc.kill()
+            except Exception: pass
+        _spk_rate  = rate
+        _spk_ch    = channels
+        _spk_width = width
+        _spk_proc  = subprocess.Popen(
+            ['aplay', '-D', spk, '-f', 'S16_LE',
+             '-r', str(rate), '-c', str(channels)],
+            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
+    with _spk_lock:
+        try:
+            _spk_proc.stdin.write(pcm_data)
+            _spk_proc.stdin.flush()
+            # Wait for audio to finish playing
+            duration = len(pcm_data) / (rate * channels * width)
+            time.sleep(max(0, duration - 0.05))
+        except BrokenPipeError:
+            _spk_proc = None
+
 def speak(text):
     global speaking
     speaking = True
@@ -458,21 +513,7 @@ def speak(text):
             framerate = wf.getframerate()
             pcm_data  = wf.readframes(wf.getnframes())
 
-        # Prepend 1.5s of silence so the USB speaker wakes up before words start
-        lead_silence = b'\x00' * int(framerate * sampwidth * channels * 1.5)
-        pcm_data = lead_silence + pcm_data
-
-        spk = _find_speaker()
-        aplay_proc = subprocess.Popen(
-            ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(framerate), '-c', str(channels)],
-            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-        )
-        try:
-            aplay_proc.stdin.write(pcm_data)
-            aplay_proc.stdin.close()
-            aplay_proc.wait(timeout=30)
-        except BrokenPipeError:
-            aplay_proc.kill()
+        _speaker_write(pcm_data, framerate, channels, sampwidth)
         time.sleep(0.5)  # keep speaking=True so mic ignores end of audio
     except Exception as e:
         print(f"[TTS error] {e}")
@@ -1800,31 +1841,13 @@ def start_web():
     server.serve_forever()
 
 # ── Main ──────────────────────────────────────────────────────────────────────
-def _prime_speaker():
-    """Play silence to wake up the USB speaker — retries until it responds."""
-    spk = _find_speaker()
-    silence = b'\x00' * (48000 * 2 * 4)  # 4s of silence at 48kHz 16-bit mono
-    for attempt in range(4):
-        try:
-            p = subprocess.Popen(
-                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
-                stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-            )
-            p.stdin.write(silence)
-            p.stdin.close()
-            rc = p.wait(timeout=6)
-            if rc == 0:
-                return  # speaker responded OK
-        except Exception:
-            pass
-        time.sleep(1)  # wait before retry
-
 def main():
     _load_wiki_cache()
     threading.Thread(target=start_web, daemon=True).start()
-    time.sleep(5)        # give USB devices extra time on power-bank boot
-    _prime_speaker()
-    time.sleep(0.5)
+    time.sleep(5)  # give USB devices extra time on power-bank boot
+    # Start keepalive — feeds silence so speaker never goes to sleep
+    threading.Thread(target=_spk_keepalive, daemon=True).start()
+    time.sleep(2)  # let keepalive warm the speaker before first word
     speak("Blue Fish version 3 online. I am ready!")
     if MIC_DEVICE is None or MIC_DEVICE == -1:
         print("[Listen] No microphone found — voice disabled. Use the web chat.")
