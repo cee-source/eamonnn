@@ -810,14 +810,18 @@ def ask_ollama(user_text):
     except Exception as e:
         print(f"[Ollama] {e}")
         reply = "I'm thinking..."
-    # Parse JSON response from Modelfile format and extract just the spoken reply
+    # If Ollama returned JSON (old Modelfile format), extract "reply" or discard
     try:
         parsed = json.loads(reply)
         if isinstance(parsed, dict):
-            reply = parsed.get("reply", reply)
+            reply = parsed.get("reply", "")
+            if not reply:
+                reply = "I'm not sure what to say."
     except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
         pass
-    conversation.append({"role": "assistant", "content": reply})
+    # Don't store JSON garbage in conversation history
+    if not reply.strip().startswith("{"):
+        conversation.append({"role": "assistant", "content": reply})
     return reply
 
 # ── Whisper STT ───────────────────────────────────────────────────────────────
@@ -1009,13 +1013,14 @@ def listen_loop():
                                 return
 
                             # ── Music commands ──────────────────────────────
-                            if _STOP_RE.search(text) and _music_playing():
-                                _kill_music()
-                                speak("Music stopped.")
-                                return
-                            if _SKIP_RE.search(text) and _music_playing():
-                                _kill_music()
-                                speak("Skipping.")
+                            if _music_playing():
+                                if _STOP_RE.search(text):
+                                    _kill_music()
+                                    speak("Music stopped.")
+                                elif _SKIP_RE.search(text):
+                                    _kill_music()
+                                    speak("Skipping.")
+                                # ignore everything else while music plays
                                 return
                             m = _PLAY_RE.search(text)
                             if m:
