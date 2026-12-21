@@ -1086,6 +1086,47 @@ def listen_loop():
         proc.terminate()
 
 # ── Web chat server ───────────────────────────────────────────────────────────
+def _get_stats():
+    s = {}
+    try:
+        with open('/sys/class/thermal/thermal_zone0/temp') as f:
+            s['cpu_temp'] = round(int(f.read().strip()) / 1000, 1)
+    except Exception:
+        s['cpu_temp'] = None
+    try:
+        with open('/proc/meminfo') as f:
+            mem = {}
+            for line in f:
+                k, _, v = line.partition(':')
+                mem[k.strip()] = int(v.split()[0])
+        total = mem.get('MemTotal', 0)
+        avail = mem.get('MemAvailable', 0)
+        s['mem_used_mb']  = round((total - avail) / 1024)
+        s['mem_total_mb'] = round(total / 1024)
+        s['mem_pct']      = round((total - avail) / total * 100) if total else 0
+    except Exception:
+        s['mem_used_mb'] = s['mem_total_mb'] = s['mem_pct'] = None
+    try:
+        with open('/proc/uptime') as f:
+            secs = int(float(f.read().split()[0]))
+        h, rem = divmod(secs, 3600); m = rem // 60
+        s['uptime'] = f"{h}h {m}m"
+    except Exception:
+        s['uptime'] = None
+    # Battery — try common Pi UPS / power supply paths
+    batt = None
+    for pspath in glob.glob('/sys/class/power_supply/*/'):
+        try:
+            ptype = open(pspath + 'type').read().strip()
+            if ptype == 'Battery':
+                cap = open(pspath + 'capacity').read().strip()
+                batt = int(cap)
+                break
+        except Exception:
+            pass
+    s['battery'] = batt
+    return s
+
 class ChatHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
@@ -1147,6 +1188,8 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             self._login_page(); return
         if path == "/history":
             self._send_json(conversation); return
+        if path == "/stats":
+            self._send_json(_get_stats()); return
         if path == "/profiles":
             safe = {sid: {k: v for k, v in p.items() if k != 'fingerprint'}
                     for sid, p in _profiles.items()}
@@ -1412,7 +1455,9 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
 <body>
 <div class="app">
   <div class="chat">
-    <div class="phdr"><div class="dot"></div>🐟 BLUE FISH v3.0</div>
+    <div class="phdr"><div class="dot"></div>🐟 BLUE FISH v3.0
+      <span id="stats-bar" style="margin-left:auto;display:flex;gap:12px;font-size:11px;color:#484f58;font-weight:normal;letter-spacing:0;"></span>
+    </div>
     <div id="log"></div>
     <form class="cf" id="cf">
       <input id="ci" placeholder="Type a message..." autocomplete="off">
@@ -1632,7 +1677,7 @@ document.getElementById('new-btn').onclick = function() {
 };
 document.getElementById('mcx').onclick = closeModal;
 document.getElementById('mok').onclick = createProfile;
-document.getElementById('modal').onclick = function(e) { if (e.target === this) closeModal(); };
+document.getElementById('modal').addEventListener('click', function(e) { if (e.target === this) closeModal(); });
 document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeModal(); });
 document.getElementById('mn').onkeydown = function(e) { if (e.key === 'Enter') document.getElementById('mi').focus(); };
 document.getElementById('mi').onkeydown = function(e) { if (e.key === 'Enter') createProfile(); };
@@ -1710,6 +1755,24 @@ document.getElementById('cf').addEventListener('submit', function(e) {
     });
   })();
 });
+
+// ── Stats bar ──
+function loadStats() {
+  fetch('/stats').then(function(r){ return r.json(); }).then(function(s) {
+    var parts = [];
+    if (s.battery !== null && s.battery !== undefined)
+      parts.push('🔋 ' + s.battery + '%');
+    if (s.cpu_temp !== null && s.cpu_temp !== undefined)
+      parts.push('🌡 ' + s.cpu_temp + '°C');
+    if (s.mem_pct !== null && s.mem_pct !== undefined)
+      parts.push('💾 ' + s.mem_pct + '%');
+    if (s.uptime)
+      parts.push('⏱ ' + s.uptime);
+    document.getElementById('stats-bar').textContent = parts.join('  ');
+  }).catch(function(){});
+}
+loadStats();
+setInterval(loadStats, 10000);
 
 loadProfiles();
 setInterval(loadProfiles, 20000);
