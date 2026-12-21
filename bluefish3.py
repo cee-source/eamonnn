@@ -1714,26 +1714,26 @@ def start_web():
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 def _prime_speaker():
-    """Play 0.5s of silence to wake up the USB speaker before the first announcement."""
+    """Play 2s of silence to wake up the USB speaker before the first announcement."""
     try:
         spk = _find_speaker()
-        silence = b'\x00' * (48000 * 2)  # 0.5s of silence at 48kHz 16-bit mono
+        silence = b'\x00' * (48000 * 2 * 2)  # 2s of silence at 48kHz 16-bit mono
         p = subprocess.Popen(
             ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
             stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
         p.stdin.write(silence)
         p.stdin.close()
-        p.wait(timeout=3)
+        p.wait(timeout=5)
     except Exception:
         pass
 
 def main():
     _load_wiki_cache()
     threading.Thread(target=start_web, daemon=True).start()
-    time.sleep(2)
+    time.sleep(3)
     _prime_speaker()
-    time.sleep(0.3)
+    time.sleep(0.5)
     speak("Blue Fish version 3 online. I am ready!")
     if MIC_DEVICE is None or MIC_DEVICE == -1:
         print("[Listen] No microphone found — voice disabled. Use the web chat.")
