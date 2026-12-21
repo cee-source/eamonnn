@@ -897,12 +897,17 @@ def transcribe(audio_np):
             audio_f32, language="en", beam_size=1,
             vad_filter=True, temperature=0,
             condition_on_previous_text=False,
-            initial_prompt="Blue Fish, omega seven, Commander, Officer, Civilian.")
+            initial_prompt="Blue Fish, play, stop, skip, define, what is, omega seven.")
         raw = " ".join(s.text for s in segs).strip()
-        _fixes = {"glufish":"Blue Fish","blu fish":"Blue Fish","bluefish":"Blue Fish",
-                  "omega 7":"omega seven","amega":"omega","omegaseven":"omega seven"}
+        _fixes = {
+            "glufish": "Blue Fish", "blu fish": "Blue Fish", "bluefish": "Blue Fish",
+            "omega 7": "omega seven", "amega": "omega", "omegaseven": "omega seven",
+            # common tiny.en mishearings of "play"
+            r"\bslade\b": "play", r"\bplague\b": "play", r"\bplait\b": "play",
+            r"\bplate\b": "play", r"\bplane\b": "play",
+        }
         for bad, good in _fixes.items():
-            raw = re.sub(re.escape(bad), good, raw, flags=re.IGNORECASE)
+            raw = re.sub(bad, good, raw, flags=re.IGNORECASE)
         return raw
     return whisper_model.transcribe(audio_f32, fp16=False, language="en")["text"].strip()
 
