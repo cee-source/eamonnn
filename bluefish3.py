@@ -514,27 +514,6 @@ def try_math(text):
     except Exception:
         return None
 
-_GREETINGS = re.compile(
-    r'^(hey|hi|hello|howdy|yo|sup|what\'?s up|how are you|how\'?s it going|'
-    r'good morning|good afternoon|good evening)[,.\s!]*$', re.IGNORECASE)
-_GREETING_REPLIES = [
-    "Hey! What's up?",
-    "Hi there! What can I do for you?",
-    "Hello! Ask me anything.",
-    "Hey, good to see you! What do you need?",
-    "Hi! Ready to help.",
-]
-
-def try_greeting(text):
-    # Strip wake word (anywhere) then check if NOTHING is left except a greeting
-    t = re.sub(r'\b(blue\s*fish|bluefish)\b[,.\s!]*', '', text.lower().strip()).strip()
-    t = t.strip(',. !').strip()
-    # also strip a leading attention word ("hey how are you" → "how are you")
-    t = re.sub(r'^(hey|hi|hello)[,\s]+', '', t).strip()
-    if _GREETINGS.match(t) or t == '':
-        import random
-        return random.choice(_GREETING_REPLIES)
-    return None
 
 # ── Dictionary (offline — NLTK WordNet) ──────────────────────────────────────
 def dict_lookup(text):
@@ -635,13 +614,6 @@ def is_factual(text):
 
 def route_query(text):
     """Route to calculator, dictionary, Wikipedia/encyclopedia, or Ollama."""
-    # 0. Greetings — instant, no Ollama needed
-    greeting = try_greeting(text)
-    if greeting:
-        conversation.append({"role": "user", "content": text})
-        conversation.append({"role": "assistant", "content": greeting})
-        return greeting
-
     # 1. Math
     math_result = try_math(text)
     if math_result:
