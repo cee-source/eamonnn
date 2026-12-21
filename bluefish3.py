@@ -421,60 +421,27 @@ def _net_available():
         _net_cache.update({"ok": False, "ts": time.time()})
         return False
 
-# ── Speaker keepalive — prevents USB speaker from sleeping between words ──────
-_spk_lock   = threading.Lock()
-_spk_proc   = None   # persistent aplay process
-_spk_rate   = 48000
-_spk_ch     = 1
-_spk_width  = 2
+def _speaker_write(pcm_data, rate, channels):
+    """Play PCM audio, prepending a quiet tone to wake any sleeping USB speaker."""
+    # 2s of 220Hz tone at 0.5% volume — inaudible but prevents AGC ramp-up
+    warmup_frames = int(rate * 2.0)
+    t = np.linspace(0, 2.0, warmup_frames, endpoint=False)
+    warmup = (np.sin(2 * np.pi * 220 * t) * 164).astype(np.int16)
+    if channels > 1:
+        warmup = np.repeat(warmup, channels)
+    pcm_data = warmup.tobytes() + pcm_data
 
-def _spk_keepalive():
-    """Background thread: feeds silent chunks to aplay so speaker stays awake."""
-    global _spk_proc
     spk = _find_speaker()
-    silence_chunk = b'\x00' * (_spk_rate * _spk_width * _spk_ch // 4)  # 0.25s
-    while True:
-        try:
-            if _spk_proc is None or _spk_proc.poll() is not None:
-                _spk_proc = subprocess.Popen(
-                    ['aplay', '-D', spk, '-f', 'S16_LE',
-                     '-r', str(_spk_rate), '-c', str(_spk_ch)],
-                    stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-                )
-            if not speaking:
-                _spk_proc.stdin.write(silence_chunk)
-                _spk_proc.stdin.flush()
-        except Exception:
-            _spk_proc = None
-        time.sleep(0.25)
-
-def _speaker_write(pcm_data, rate, channels, width):
-    """Write speech audio to the persistent aplay process, restarting if needed."""
-    global _spk_proc, _spk_rate, _spk_ch, _spk_width
-    spk = _find_speaker()
-    # If rate/channels changed, restart aplay
-    if _spk_proc is None or _spk_proc.poll() is not None or \
-       rate != _spk_rate or channels != _spk_ch:
-        if _spk_proc and _spk_proc.poll() is None:
-            try: _spk_proc.kill()
-            except Exception: pass
-        _spk_rate  = rate
-        _spk_ch    = channels
-        _spk_width = width
-        _spk_proc  = subprocess.Popen(
-            ['aplay', '-D', spk, '-f', 'S16_LE',
-             '-r', str(rate), '-c', str(channels)],
-            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-        )
-    with _spk_lock:
-        try:
-            _spk_proc.stdin.write(pcm_data)
-            _spk_proc.stdin.flush()
-            # Wait for audio to finish playing
-            duration = len(pcm_data) / (rate * channels * width)
-            time.sleep(max(0, duration - 0.05))
-        except BrokenPipeError:
-            _spk_proc = None
+    p = subprocess.Popen(
+        ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(rate), '-c', str(channels)],
+        stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+    try:
+        p.stdin.write(pcm_data)
+        p.stdin.close()
+        p.wait(timeout=60)
+    except BrokenPipeError:
+        p.kill()
 
 def speak(text):
     global speaking
@@ -513,7 +480,7 @@ def speak(text):
             framerate = wf.getframerate()
             pcm_data  = wf.readframes(wf.getnframes())
 
-        _speaker_write(pcm_data, framerate, channels, sampwidth)
+        _speaker_write(pcm_data, framerate, channels)
         time.sleep(0.5)  # keep speaking=True so mic ignores end of audio
     except Exception as e:
         print(f"[TTS error] {e}")
@@ -1845,9 +1812,6 @@ def main():
     _load_wiki_cache()
     threading.Thread(target=start_web, daemon=True).start()
     time.sleep(5)  # give USB devices extra time on power-bank boot
-    # Start keepalive — feeds silence so speaker never goes to sleep
-    threading.Thread(target=_spk_keepalive, daemon=True).start()
-    time.sleep(2)  # let keepalive warm the speaker before first word
     speak("Blue Fish version 3 online. I am ready!")
     if MIC_DEVICE is None or MIC_DEVICE == -1:
         print("[Listen] No microphone found — voice disabled. Use the web chat.")
