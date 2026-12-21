@@ -296,7 +296,7 @@ def _update_profile(speaker_id, text):
         f'negative for very simple speech, 0 for average.'
     )
     try:
-        raw = ask_gemini(prompt) if GEMINI_API_KEY != "YOUR_GEMINI_KEY_HERE" else ask_ollama(prompt)
+        raw = ask_gemini(prompt) if GEMINI_API_KEY != "YOUR_GEMINI_KEY_HERE" else _ask_ollama_silent(prompt)
         m = re.search(r'\{[^{}]*\}', raw, re.DOTALL)
         if m:
             data = json.loads(m.group())
@@ -750,6 +750,22 @@ def _resolve_ollama_model():
 
 _active_ollama = _resolve_ollama_model()
 print(f"[Ollama] Using model: {_active_ollama}")
+
+def _ask_ollama_silent(prompt):
+    """Call Ollama without touching conversation history — for background tasks."""
+    payload = json.dumps({
+        "model": _active_ollama,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False
+    }).encode()
+    try:
+        req = urllib.request.Request(
+            "http://localhost:11434/api/chat", data=payload,
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())["message"]["content"].strip()
+    except Exception:
+        return ""
 
 def ask_ollama_raw(prompt, user_text=None):
     """Send a custom prompt to Ollama but log user_text in conversation."""
