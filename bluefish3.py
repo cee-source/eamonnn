@@ -516,8 +516,7 @@ def try_math(text):
 
 _GREETINGS = re.compile(
     r'^(hey|hi|hello|howdy|yo|sup|what\'?s up|how are you|how\'?s it going|'
-    r'good morning|good afternoon|good evening)[,.\s!]*'
-    r'(blue\s*fish|bluefish)?[,.\s!]*$', re.IGNORECASE)
+    r'good morning|good afternoon|good evening)[,.\s!]*$', re.IGNORECASE)
 _GREETING_REPLIES = [
     "Hey! What's up?",
     "Hi there! What can I do for you?",
@@ -527,8 +526,9 @@ _GREETING_REPLIES = [
 ]
 
 def try_greeting(text):
-    t = re.sub(r'^(hey\s+)?(blue\s*fish|bluefish)[,\s]+', '', text.lower().strip())
-    if _GREETINGS.match(t.strip()):
+    # Strip wake word then check if NOTHING is left except a greeting
+    t = re.sub(r'^(hey\s+)?(blue\s*fish|bluefish)[,.\s!]*', '', text.lower().strip()).strip()
+    if _GREETINGS.match(t) or t == '':
         import random
         return random.choice(_GREETING_REPLIES)
     return None
