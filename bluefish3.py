@@ -113,6 +113,8 @@ def play_music(song):
     global _music_procs, _music_title
     _kill_music()
 
+    _music_title = song  # set immediately so guard activates before download
+
     def _stream():
         global _music_procs, _music_title
         import glob as _glob
@@ -986,6 +988,18 @@ def listen_loop():
                                             speak(f"{n} sample{'s' if n != 1 else ''} recorded. Say it again, or say done to finish.")
                                 return
                             # ───────────────────────────────────────────────────
+                            # ── Music guard — check FIRST before anything else ──
+                            if _music_playing():
+                                text = transcribe(a)
+                                if text and _STOP_RE.search(text):
+                                    _kill_music()
+                                    speak("Music stopped.")
+                                elif text and _SKIP_RE.search(text):
+                                    _kill_music()
+                                    speak("Skipping.")
+                                return
+                            # ────────────────────────────────────────────────────
+
                             t0 = time.time()
                             speaker_id, is_new = identify_speaker(a)
                             t_fp = time.time() - t0
@@ -1015,17 +1029,6 @@ def listen_loop():
                             intel = _check_intel_command(text) if rank <= 2 else None
                             if intel:
                                 speak(intel)
-                                return
-
-                            # ── Music commands ──────────────────────────────
-                            if _music_playing():
-                                if _STOP_RE.search(text):
-                                    _kill_music()
-                                    speak("Music stopped.")
-                                elif _SKIP_RE.search(text):
-                                    _kill_music()
-                                    speak("Skipping.")
-                                # ignore everything else while music plays
                                 return
                             m = _PLAY_RE.search(text)
                             if m:
