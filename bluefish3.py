@@ -458,8 +458,10 @@ def speak(text):
             framerate = wf.getframerate()
             pcm_data  = wf.readframes(wf.getnframes())
 
-        # Stream all audio in one continuous block — vol 0.3 prevents USB overload,
-        # so no chunking needed. If the device drops anyway, BrokenPipeError catches it.
+        # Prepend 0.7s of silence so the USB speaker wakes up before words start
+        lead_silence = b'\x00' * int(framerate * sampwidth * channels * 0.7)
+        pcm_data = lead_silence + pcm_data
+
         spk = _find_speaker()
         aplay_proc = subprocess.Popen(
             ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(framerate), '-c', str(channels)],
