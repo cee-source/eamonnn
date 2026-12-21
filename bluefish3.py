@@ -802,7 +802,7 @@ def ask_ollama(user_text):
         "model": _active_ollama,
         "messages": recent,
         "stream": False,
-        "options": {"temperature": 0.1, "top_p": 0.9}
+        "options": {"temperature": 0.5, "top_p": 0.9}
     }).encode()
     try:
         req = urllib.request.Request(
