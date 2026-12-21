@@ -870,8 +870,10 @@ def listen_loop():
                                             speak(f"{n} sample{'s' if n != 1 else ''} recorded. Say it again, or say done to finish.")
                                 return
                             # ───────────────────────────────────────────────────
+                            t0 = time.time()
                             speaker_id, is_new = identify_speaker(a)
                             text = transcribe(a)
+                            t_stt = time.time() - t0
                             if not text or len(text) <= 2:
                                 return
 
@@ -890,7 +892,7 @@ def listen_loop():
                             name      = prof.get('name', 'You')
                             rank      = prof.get('rank', 3)
                             rank_tag  = RANK_NAMES.get(rank, 'Civilian')
-                            print(f"[{rank_tag}] {name}: {text}")
+                            print(f"[{rank_tag}] {name}: {text}  [STT {t_stt:.2f}s]")
 
                             # Bypass code — Officers and Commanders only
                             intel = _check_intel_command(text) if rank <= 2 else None
@@ -903,7 +905,10 @@ def listen_loop():
                             if not _gemini_live and not _net_available():
                                 import random as _rnd
                                 speak(_rnd.choice(["Hmm.", "Sure.", "Let me think.", "Okay."]))
+                            t1 = time.time()
                             reply = route_query(text)
+                            t_ai = time.time() - t1
+                            print(f"[Timing] STT={t_stt:.2f}s  AI={t_ai:.2f}s  total={t_stt+t_ai:.2f}s")
                             if rank == 1:
                                 speak(f"Commander. {reply}")
                             else:
