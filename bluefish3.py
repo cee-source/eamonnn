@@ -477,13 +477,28 @@ def speak(text):
         speaking = False
 
 # ── Calculator ───────────────────────────────────────────────────────────────
+_WORD_NUMS = {
+    "zero":0,"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,
+    "eight":8,"nine":9,"ten":10,"eleven":11,"twelve":12,"thirteen":13,
+    "fourteen":14,"fifteen":15,"sixteen":16,"seventeen":17,"eighteen":18,
+    "nineteen":19,"twenty":20,"thirty":30,"forty":40,"fifty":50,
+    "sixty":60,"seventy":70,"eighty":80,"ninety":90,"hundred":100,
+    "thousand":1000,"million":1000000,"billion":1000000000,
+}
+
+def _words_to_nums(t):
+    """Replace number words with digits: 'ten plus three' -> '10 plus 3'."""
+    for word, num in sorted(_WORD_NUMS.items(), key=lambda x: -len(x[0])):
+        t = re.sub(r'\b' + word + r'\b', str(num), t)
+    return t
+
 def try_math(text):
     """Detect and solve math expressions. Returns answer string or None."""
     t = text.lower().strip().rstrip("?").strip()
-    # strip wake word / greeting before math
     t = re.sub(r'^(hey\s+)?(blue\s*fish|bluefish)[,\s]+', '', t)
     for phrase in ["what is", "what's", "whats", "calculate", "compute", "solve", "equals"]:
         t = t.replace(phrase, "")
+    t = _words_to_nums(t)
     t = (t.replace("times", "*").replace("multiplied by", "*")
           .replace("divided by", "/").replace("plus", "+")
           .replace("minus", "-").replace("squared", "**2")
@@ -498,6 +513,25 @@ def try_math(text):
         return str(int(result)) if result == int(result) else f"{result:.8g}"
     except Exception:
         return None
+
+_GREETINGS = re.compile(
+    r'^(hey|hi|hello|howdy|yo|sup|what\'?s up|how are you|how\'?s it going|'
+    r'good morning|good afternoon|good evening)[,.\s!]*'
+    r'(blue\s*fish|bluefish)?[,.\s!]*$', re.IGNORECASE)
+_GREETING_REPLIES = [
+    "Hey! What's up?",
+    "Hi there! What can I do for you?",
+    "Hello! Ask me anything.",
+    "Hey, good to see you! What do you need?",
+    "Hi! Ready to help.",
+]
+
+def try_greeting(text):
+    t = re.sub(r'^(hey\s+)?(blue\s*fish|bluefish)[,\s]+', '', text.lower().strip())
+    if _GREETINGS.match(t.strip()):
+        import random
+        return random.choice(_GREETING_REPLIES)
+    return None
 
 # ── Dictionary (offline — NLTK WordNet) ──────────────────────────────────────
 def dict_lookup(text):
@@ -598,6 +632,13 @@ def is_factual(text):
 
 def route_query(text):
     """Route to calculator, dictionary, Wikipedia/encyclopedia, or Ollama."""
+    # 0. Greetings — instant, no Ollama needed
+    greeting = try_greeting(text)
+    if greeting:
+        conversation.append({"role": "user", "content": text})
+        conversation.append({"role": "assistant", "content": greeting})
+        return greeting
+
     # 1. Math
     math_result = try_math(text)
     if math_result:
