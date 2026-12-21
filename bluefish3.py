@@ -829,73 +829,68 @@ def ask_ollama(user_text):
         conversation.append({"role": "assistant", "content": reply})
     return reply
 
-# ── Whisper STT ───────────────────────────────────────────────────────────────
-print("[Whisper] Loading...")
-if _USE_FASTER_WHISPER:
-    # Try distil-small.en first (6x faster than small.en, same accuracy)
-    # Falls back to tiny.en if distil model not available
-    _stt_model_name = "tiny.en"
-    try:
-        whisper_model = _WhisperModel(
-            "distil-whisper/distil-small.en", device="cpu",
-            compute_type="int8", cpu_threads=4)
-        _stt_model_name = "distil-small.en"
-    except Exception:
-        whisper_model = _WhisperModel(
-            "tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
-    print(f"[Whisper] Ready (faster-whisper {_stt_model_name}, 4 threads)")
-else:
-    whisper_model = whisper.load_model("tiny.en")
-    _stt_model_name = "tiny.en"
-    print("[Whisper] Ready (openai-whisper tiny.en)")
+# ── STT — Vosk (streaming, fast) with Whisper fallback ───────────────────────
+_vosk_model = None
+_vosk_model_path = os.path.expanduser("~/vosk-model-small-en-us-0.15")
 
-_groq_ok = GROQ_STT_KEY and GROQ_STT_KEY != "YOUR_GROQ_STT_KEY"
-if _groq_ok:
-    print("[STT] Groq whisper-large-v3-turbo active (cloud, ~200 ms, high accuracy)")
-else:
-    print(f"[STT] Using local {_stt_model_name} — fast English model")
-
-def _transcribe_groq(audio_np):
-    """Send audio to Groq whisper-large-v3-turbo. Returns text or None on failure."""
-    import http.client, io
+def _load_vosk():
+    global _vosk_model
     try:
-        buf = io.BytesIO()
-        with wave.open(buf, 'wb') as wf:
-            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(SAMPLERATE)
-            wf.writeframes(audio_np.tobytes())
-        wav_bytes = buf.getvalue()
-        bnd = b'BFbnd'
-        body = (
-            b'--' + bnd + b'\r\n'
-            b'Content-Disposition: form-data; name="file"; filename="a.wav"\r\n'
-            b'Content-Type: audio/wav\r\n\r\n'
-            + wav_bytes +
-            b'\r\n--' + bnd + b'\r\n'
-            b'Content-Disposition: form-data; name="model"\r\n\r\nwhisper-large-v3-turbo\r\n'
-            b'--' + bnd + b'\r\n'
-            b'Content-Disposition: form-data; name="language"\r\n\r\nen\r\n'
-            b'--' + bnd + b'--\r\n'
-        )
-        conn = http.client.HTTPSConnection('api.groq.com', timeout=8)
-        conn.request('POST', '/openai/v1/audio/transcriptions', body=body, headers={
-            'Authorization': f'Bearer {GROQ_STT_KEY}',
-            'Content-Type':  f'multipart/form-data; boundary=BFbnd',
-        })
-        resp = conn.getresponse()
-        data = resp.read()
-        if resp.status == 200:
-            return json.loads(data).get('text', '').strip()
-        print(f"[Groq STT] HTTP {resp.status}: {data[:120]}")
-        return None
-    except Exception as e:
-        print(f"[Groq STT] {e}")
-        return None
+        from vosk import Model, KaldiRecognizer  # noqa
+        if os.path.isdir(_vosk_model_path):
+            import vosk as _vosk_lib
+            _vosk_lib.SetLogLevel(-1)
+            _vosk_model = _vosk_lib.Model(_vosk_model_path)
+            print("[STT] Vosk small-en ready — streaming mode (~0.1s latency)")
+            return True
+        else:
+            print("[STT] Vosk model not found — falling back to Whisper")
+    except ImportError:
+        print("[STT] vosk not installed — falling back to Whisper")
+    return False
+
+_use_vosk = _load_vosk()
+
+if not _use_vosk:
+    print("[Whisper] Loading fallback...")
+    if _USE_FASTER_WHISPER:
+        _stt_model_name = "tiny.en"
+        try:
+            whisper_model = _WhisperModel(
+                "distil-whisper/distil-small.en", device="cpu",
+                compute_type="int8", cpu_threads=4)
+            _stt_model_name = "distil-small.en"
+        except Exception:
+            whisper_model = _WhisperModel(
+                "tiny.en", device="cpu", compute_type="int8", cpu_threads=4)
+        print(f"[Whisper] Ready ({_stt_model_name})")
+    else:
+        whisper_model = whisper.load_model("tiny.en")
+        print("[Whisper] Ready (tiny.en)")
+
+def _apply_fixes(raw):
+    _fixes = {
+        "glufish": "Blue Fish", "blu fish": "Blue Fish", "bluefish": "Blue Fish",
+        "omega 7": "omega seven", "amega": "omega", "omegaseven": "omega seven",
+        r"\bslade\b": "play", r"\bplague\b": "play", r"\bplait\b": "play",
+        r"\bplate\b": "play", r"\bplane\b": "play",
+    }
+    for bad, good in _fixes.items():
+        raw = re.sub(bad, good, raw, flags=re.IGNORECASE)
+    return raw
 
 def transcribe(audio_np):
-    if _groq_ok:
-        result = _transcribe_groq(audio_np)
-        if result is not None:
-            return result
+    """Transcribe audio_np (int16) using Vosk or Whisper fallback."""
+    if _use_vosk:
+        try:
+            import vosk as _vosk_lib
+            rec = _vosk_lib.KaldiRecognizer(_vosk_model, SAMPLERATE)
+            rec.AcceptWaveform(audio_np.tobytes())
+            result = json.loads(rec.FinalResult()).get("text", "").strip()
+            return _apply_fixes(result)
+        except Exception as e:
+            print(f"[Vosk] {e}")
+    # Whisper fallback
     audio_f32 = audio_np.astype(np.float32) / 32768.0
     if _USE_FASTER_WHISPER:
         segs, _ = whisper_model.transcribe(
@@ -904,16 +899,7 @@ def transcribe(audio_np):
             condition_on_previous_text=False,
             initial_prompt="Blue Fish, play, stop, skip, define, what is, omega seven.")
         raw = " ".join(s.text for s in segs).strip()
-        _fixes = {
-            "glufish": "Blue Fish", "blu fish": "Blue Fish", "bluefish": "Blue Fish",
-            "omega 7": "omega seven", "amega": "omega", "omegaseven": "omega seven",
-            # common tiny.en mishearings of "play"
-            r"\bslade\b": "play", r"\bplague\b": "play", r"\bplait\b": "play",
-            r"\bplate\b": "play", r"\bplane\b": "play",
-        }
-        for bad, good in _fixes.items():
-            raw = re.sub(bad, good, raw, flags=re.IGNORECASE)
-        return raw
+        return _apply_fixes(raw)
     return whisper_model.transcribe(audio_f32, fp16=False, language="en")["text"].strip()
 
 # ── Microphone loop ───────────────────────────────────────────────────────────
