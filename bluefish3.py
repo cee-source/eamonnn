@@ -87,6 +87,68 @@ valid_sessions = set()
 sessions_lock  = threading.Lock()
 audio_queue    = queue.Queue()
 
+# ── Music ─────────────────────────────────────────────────────────────────────
+_music_procs  = []   # [yt-dlp, ffmpeg, aplay]
+_music_title  = None
+
+_PLAY_RE = re.compile(
+    r'\b(?:play|put on|play me|start playing|listen to)\s+(.+)',
+    re.IGNORECASE
+)
+_STOP_RE  = re.compile(r'\b(stop|pause|stop the music|stop playing|be quiet)\b', re.IGNORECASE)
+_SKIP_RE  = re.compile(r'\b(skip|next song|next track)\b', re.IGNORECASE)
+
+def _music_playing():
+    return bool(_music_procs) and _music_procs[-1].poll() is None
+
+def _kill_music():
+    global _music_procs, _music_title
+    for p in _music_procs:
+        try: p.kill()
+        except Exception: pass
+    _music_procs = []
+    _music_title = None
+
+def play_music(song):
+    global _music_procs, _music_title
+    _kill_music()
+
+    def _stream():
+        global _music_procs, _music_title
+        try:
+            spk = _find_speaker()
+            ytdlp_p = subprocess.Popen(
+                ['yt-dlp', f'ytsearch1:{song}', '-f', 'bestaudio/best',
+                 '-o', '-', '--quiet', '--no-warnings'],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+            ffmpeg_p = subprocess.Popen(
+                ['ffmpeg', '-i', 'pipe:0', '-f', 's16le',
+                 '-ar', '48000', '-ac', '1', '-loglevel', 'quiet', 'pipe:1'],
+                stdin=ytdlp_p.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+            ytdlp_p.stdout.close()
+            aplay_p = subprocess.Popen(
+                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
+                stdin=ffmpeg_p.stdout, stderr=subprocess.DEVNULL
+            )
+            ffmpeg_p.stdout.close()
+            _music_procs = [ytdlp_p, ffmpeg_p, aplay_p]
+            _music_title = song
+            print(f"[Music] Streaming: {song}")
+            aplay_p.wait()
+        except FileNotFoundError as e:
+            missing = 'yt-dlp' if 'yt-dlp' in str(e) else 'ffmpeg'
+            print(f"[Music] Missing: {missing}")
+            speak(f"I need {missing} to play music. Ask an adult to install it.")
+        except Exception as e:
+            print(f"[Music] {e}")
+        finally:
+            _music_procs.clear()
+            _music_title = None
+
+    threading.Thread(target=_stream, daemon=True).start()
+
 # ── Voice Profiles ─────────────────────────────────────────────────────────────
 PROFILES_FILE = os.path.expanduser("~/bf_profiles.json")
 CONVO_FILE    = os.path.expanduser("~/bf_memory.json")
@@ -904,6 +966,23 @@ def listen_loop():
                             if intel:
                                 speak(intel)
                                 return
+
+                            # ── Music commands ──────────────────────────────
+                            if _STOP_RE.search(text) and _music_playing():
+                                _kill_music()
+                                speak("Music stopped.")
+                                return
+                            if _SKIP_RE.search(text) and _music_playing():
+                                _kill_music()
+                                speak("Skipping.")
+                                return
+                            m = _PLAY_RE.search(text)
+                            if m:
+                                song = m.group(1).strip().rstrip('.?!')
+                                speak(f"Playing {song}.")
+                                play_music(song)
+                                return
+                            # ────────────────────────────────────────────────
 
                             # Play instant ack only when Gemini unavailable and Pi is offline
                             _gemini_live = GEMINI_API_KEY not in ("", "YOUR_GEMINI_KEY_HERE")
