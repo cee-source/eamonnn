@@ -526,8 +526,9 @@ _GREETING_REPLIES = [
 ]
 
 def try_greeting(text):
-    # Strip wake word then check if NOTHING is left except a greeting
-    t = re.sub(r'^(hey\s+)?(blue\s*fish|bluefish)[,.\s!]*', '', text.lower().strip()).strip()
+    # Strip wake word (anywhere) then check if NOTHING is left except a greeting
+    t = re.sub(r'\b(blue\s*fish|bluefish)\b[,.\s!]*', '', text.lower().strip()).strip()
+    t = t.strip(',. !').strip()
     if _GREETINGS.match(t) or t == '':
         import random
         return random.choice(_GREETING_REPLIES)
