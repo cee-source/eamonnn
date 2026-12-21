@@ -389,6 +389,8 @@ def speak(text):
 def try_math(text):
     """Detect and solve math expressions. Returns answer string or None."""
     t = text.lower().strip().rstrip("?").strip()
+    # strip wake word / greeting before math
+    t = re.sub(r'^(hey\s+)?(blue\s*fish|bluefish)[,\s]+', '', t)
     for phrase in ["what is", "what's", "whats", "calculate", "compute", "solve", "equals"]:
         t = t.replace(phrase, "")
     t = (t.replace("times", "*").replace("multiplied by", "*")
