@@ -117,29 +117,42 @@ def play_music(song):
         global _music_procs, _music_title
         try:
             spk = _find_speaker()
-            ytdlp_p = subprocess.Popen(
+            # Step 1: get direct audio URL (fast, ~3s)
+            r = subprocess.run(
                 [sys.executable, '-m', 'yt_dlp', f'ytsearch1:{song}',
-                 '-f', 'bestaudio/best', '-o', '-', '--quiet', '--no-warnings'],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+                 '--get-url', '-f', 'bestaudio/best', '--quiet', '--no-warnings'],
+                capture_output=True, text=True, timeout=20
             )
+            url = r.stdout.strip().split('\n')[0]
+            if not url:
+                err = r.stderr.strip()[:200]
+                print(f"[Music] No URL found — {err}")
+                speak("I couldn't find that song.")
+                return
+            print(f"[Music] Got URL for: {song}")
+            # Step 2: ffmpeg streams directly from URL to aplay
             ffmpeg_p = subprocess.Popen(
-                ['ffmpeg', '-i', 'pipe:0', '-f', 's16le',
-                 '-ar', '48000', '-ac', '1', '-loglevel', 'quiet', 'pipe:1'],
-                stdin=ytdlp_p.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+                ['ffmpeg', '-i', url, '-f', 's16le',
+                 '-ar', '48000', '-ac', '1', '-loglevel', 'error', 'pipe:1'],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE
             )
-            ytdlp_p.stdout.close()
             aplay_p = subprocess.Popen(
                 ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
                 stdin=ffmpeg_p.stdout, stderr=subprocess.DEVNULL
             )
             ffmpeg_p.stdout.close()
-            _music_procs = [ytdlp_p, ffmpeg_p, aplay_p]
+            _music_procs = [ffmpeg_p, aplay_p]
             _music_title = song
             print(f"[Music] Streaming: {song}")
-            aplay_p.wait()
+            _, ffmpeg_err = ffmpeg_p.communicate()
+            if ffmpeg_err:
+                print(f"[Music] ffmpeg: {ffmpeg_err.decode()[:200]}")
+        except subprocess.TimeoutExpired:
+            print(f"[Music] Timeout searching for: {song}")
+            speak("That song took too long to find.")
         except FileNotFoundError:
             print("[Music] Missing: ffmpeg")
-            speak("I need ffmpeg to play music. Ask an adult to install it.")
+            speak("I need ffmpeg to play music.")
         except Exception as e:
             print(f"[Music] {e}")
         finally:
