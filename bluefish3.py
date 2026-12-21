@@ -1725,24 +1725,28 @@ def start_web():
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 def _prime_speaker():
-    """Play 2s of silence to wake up the USB speaker before the first announcement."""
-    try:
-        spk = _find_speaker()
-        silence = b'\x00' * (48000 * 2 * 2)  # 2s of silence at 48kHz 16-bit mono
-        p = subprocess.Popen(
-            ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
-            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-        )
-        p.stdin.write(silence)
-        p.stdin.close()
-        p.wait(timeout=5)
-    except Exception:
-        pass
+    """Play silence to wake up the USB speaker — retries until it responds."""
+    spk = _find_speaker()
+    silence = b'\x00' * (48000 * 2 * 4)  # 4s of silence at 48kHz 16-bit mono
+    for attempt in range(4):
+        try:
+            p = subprocess.Popen(
+                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
+                stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+            p.stdin.write(silence)
+            p.stdin.close()
+            rc = p.wait(timeout=6)
+            if rc == 0:
+                return  # speaker responded OK
+        except Exception:
+            pass
+        time.sleep(1)  # wait before retry
 
 def main():
     _load_wiki_cache()
     threading.Thread(target=start_web, daemon=True).start()
-    time.sleep(3)
+    time.sleep(5)        # give USB devices extra time on power-bank boot
     _prime_speaker()
     time.sleep(0.5)
     speak("Blue Fish version 3 online. I am ready!")
