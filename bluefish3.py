@@ -92,7 +92,7 @@ _music_procs  = []   # [yt-dlp, ffmpeg, aplay]
 _music_title  = None
 
 _PLAY_RE = re.compile(
-    r'\b(?:play|put on|play me|start playing|listen to)\s+(.+)',
+    r'\b(?:play|put on|play me|start playing|listen to)[,\s?!]*(.+)',
     re.IGNORECASE
 )
 _STOP_RE  = re.compile(r'\b(stop|pause|stop the music|stop playing|be quiet)\b', re.IGNORECASE)
@@ -336,7 +336,11 @@ def _load_convo():
     try:
         with open(CONVO_FILE) as f:
             data = json.load(f)
-        conversation = data.get("messages", [])[-MAX_CONVO:]
+        raw = data.get("messages", [])[-MAX_CONVO:]
+        # strip old Modelfile JSON responses so they don't teach bad format
+        conversation = [m for m in raw
+                        if not (m.get("role") == "assistant"
+                                and m.get("content", "").strip().startswith("{"))]
         if conversation:
             print(f"[Memory] {len(conversation) // 2} past exchanges remembered")
     except FileNotFoundError:
