@@ -378,7 +378,7 @@ def speak(text):
             aplay_proc.wait(timeout=30)
         except BrokenPipeError:
             aplay_proc.kill()
-            time.sleep(0.8)
+        time.sleep(0.4)  # let mic buffer drain so Blue Fish doesn't hear itself
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
@@ -687,8 +687,10 @@ def ask_ollama_raw(prompt, user_text=None):
 
 def ask_ollama(user_text):
     conversation.append({"role": "user", "content": user_text})
-    # Send only the last 6 messages — shorter context = faster Ollama responses
-    recent = conversation[-6:]
+    # Send only last 6 messages, skip any that look like raw JSON (old Modelfile leftovers)
+    recent = [m for m in conversation[-8:]
+              if not (m["role"] == "assistant" and m["content"].startswith("{"))][-6:]
+    recent = [{"role": "system", "content": SYSTEM_PROMPT}] + recent
     payload = json.dumps({
         "model": _active_ollama,
         "messages": recent,
@@ -874,8 +876,9 @@ def listen_loop():
                             # ───────────────────────────────────────────────────
                             t0 = time.time()
                             speaker_id, is_new = identify_speaker(a)
+                            t_fp = time.time() - t0
                             text = transcribe(a)
-                            t_stt = time.time() - t0
+                            t_stt = time.time() - t0 - t_fp
                             if not text or len(text) <= 2:
                                 return
 
@@ -894,7 +897,7 @@ def listen_loop():
                             name      = prof.get('name', 'You')
                             rank      = prof.get('rank', 3)
                             rank_tag  = RANK_NAMES.get(rank, 'Civilian')
-                            print(f"[{rank_tag}] {name}: {text}  [STT {t_stt:.2f}s]")
+                            print(f"[{rank_tag}] {name}: {text}  [fp={t_fp:.2f}s stt={t_stt:.2f}s]")
 
                             # Bypass code — Officers and Commanders only
                             intel = _check_intel_command(text) if rank <= 2 else None
@@ -910,7 +913,7 @@ def listen_loop():
                             t1 = time.time()
                             reply = route_query(text)
                             t_ai = time.time() - t1
-                            print(f"[Timing] STT={t_stt:.2f}s  AI={t_ai:.2f}s  total={t_stt+t_ai:.2f}s")
+                            print(f"[Timing] fp={t_fp:.2f}s  stt={t_stt:.2f}s  ai={t_ai:.2f}s  total={t_fp+t_stt+t_ai:.2f}s")
                             if rank == 1:
                                 speak(f"Commander. {reply}")
                             else:
