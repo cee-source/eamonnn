@@ -458,8 +458,8 @@ def speak(text):
             framerate = wf.getframerate()
             pcm_data  = wf.readframes(wf.getnframes())
 
-        # Prepend 0.7s of silence so the USB speaker wakes up before words start
-        lead_silence = b'\x00' * int(framerate * sampwidth * channels * 0.7)
+        # Prepend 1.5s of silence so the USB speaker wakes up before words start
+        lead_silence = b'\x00' * int(framerate * sampwidth * channels * 1.5)
         pcm_data = lead_silence + pcm_data
 
         spk = _find_speaker()
@@ -1720,9 +1720,20 @@ setInterval(loadProfiles, 20000);
 class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
+def _get_local_ip():
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "localhost"
+
 def start_web():
     server = ThreadedHTTPServer(("0.0.0.0", WEB_PORT), ChatHandler)
-    print(f"[Web] Open http://<your-pi-ip>:{WEB_PORT} in a browser")
+    print(f"[Web] Open http://{_get_local_ip()}:{WEB_PORT} in a browser")
     server.serve_forever()
 
 # ── Main ──────────────────────────────────────────────────────────────────────
