@@ -440,11 +440,15 @@ def speak(text):
             aplay_proc.wait(timeout=30)
         except BrokenPipeError:
             aplay_proc.kill()
-        time.sleep(0.4)  # let mic buffer drain so Blue Fish doesn't hear itself
+        time.sleep(0.5)  # keep speaking=True so mic ignores end of audio
     except Exception as e:
         print(f"[TTS error] {e}")
     finally:
         _save_convo()
+        # drain queued audio that accumulated while speaking
+        while not audio_queue.empty():
+            try: audio_queue.get_nowait()
+            except Exception: break
         speaking = False
 
 # ── Calculator ───────────────────────────────────────────────────────────────
