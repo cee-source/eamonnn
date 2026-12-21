@@ -92,7 +92,7 @@ _music_procs  = []   # [yt-dlp, ffmpeg, aplay]
 _music_title  = None
 
 _PLAY_RE = re.compile(
-    r'\b(?:play|put on|play me|start playing|listen to)[,\s?!]*(.+)',
+    r'\b(?:play|put on|play me|start playing|listen to)[,\s?.!]*(.+)',
     re.IGNORECASE
 )
 _STOP_RE  = re.compile(r'\b(stop|pause|stop the music|stop playing|be quiet)\b', re.IGNORECASE)
@@ -118,8 +118,8 @@ def play_music(song):
         try:
             spk = _find_speaker()
             ytdlp_p = subprocess.Popen(
-                ['yt-dlp', f'ytsearch1:{song}', '-f', 'bestaudio/best',
-                 '-o', '-', '--quiet', '--no-warnings'],
+                [sys.executable, '-m', 'yt_dlp', f'ytsearch1:{song}',
+                 '-f', 'bestaudio/best', '-o', '-', '--quiet', '--no-warnings'],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
             )
             ffmpeg_p = subprocess.Popen(
@@ -137,10 +137,9 @@ def play_music(song):
             _music_title = song
             print(f"[Music] Streaming: {song}")
             aplay_p.wait()
-        except FileNotFoundError as e:
-            missing = 'yt-dlp' if 'yt-dlp' in str(e) else 'ffmpeg'
-            print(f"[Music] Missing: {missing}")
-            speak(f"I need {missing} to play music. Ask an adult to install it.")
+        except FileNotFoundError:
+            print("[Music] Missing: ffmpeg")
+            speak("I need ffmpeg to play music. Ask an adult to install it.")
         except Exception as e:
             print(f"[Music] {e}")
         finally:
@@ -986,7 +985,10 @@ def listen_loop():
                                 return
                             m = _PLAY_RE.search(text)
                             if m:
-                                song = m.group(1).strip().rstrip('.?!')
+                                song = m.group(1).strip().strip('.?!, ')
+                                if not song:
+                                    speak("What would you like me to play?")
+                                    return
                                 speak(f"Playing {song}.")
                                 play_music(song)
                                 return
