@@ -115,26 +115,32 @@ def play_music(song):
 
     def _stream():
         global _music_procs, _music_title
+        import glob as _glob
+        tmp = f"/tmp/bf_music_{os.getpid()}"
+        filepath = None
         try:
             spk = _find_speaker()
-            # Step 1: get direct audio URL (fast, ~3s)
+            print(f"[Music] Downloading: {song} ...")
+            # Download audio to temp file (yt-dlp handles the full session)
             r = subprocess.run(
                 [sys.executable, '-m', 'yt_dlp', f'ytsearch1:{song}',
-                 '--get-url', '-f', 'bestaudio/best', '--quiet', '--no-warnings'],
-                capture_output=True, text=True, timeout=20
+                 '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3',
+                 '--audio-quality', '5', '-o', tmp + '.%(ext)s',
+                 '--quiet', '--no-warnings'],
+                capture_output=True, text=True, timeout=90
             )
-            url = r.stdout.strip().split('\n')[0]
-            if not url:
+            files = _glob.glob(tmp + '.*')
+            if not files:
                 err = r.stderr.strip()[:200]
-                print(f"[Music] No URL found — {err}")
+                print(f"[Music] Download failed: {err}")
                 speak("I couldn't find that song.")
                 return
-            print(f"[Music] Got URL for: {song}")
-            # Step 2: ffmpeg streams directly from URL to aplay
+            filepath = files[0]
+            print(f"[Music] Playing: {song}")
             ffmpeg_p = subprocess.Popen(
-                ['ffmpeg', '-i', url, '-f', 's16le',
-                 '-ar', '48000', '-ac', '1', '-loglevel', 'error', 'pipe:1'],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                ['ffmpeg', '-i', filepath, '-f', 's16le',
+                 '-ar', '48000', '-ac', '1', '-loglevel', 'quiet', 'pipe:1'],
+                stdout=subprocess.PIPE
             )
             aplay_p = subprocess.Popen(
                 ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
@@ -143,19 +149,18 @@ def play_music(song):
             ffmpeg_p.stdout.close()
             _music_procs = [ffmpeg_p, aplay_p]
             _music_title = song
-            print(f"[Music] Streaming: {song}")
-            _, ffmpeg_err = ffmpeg_p.communicate()
-            if ffmpeg_err:
-                print(f"[Music] ffmpeg: {ffmpeg_err.decode()[:200]}")
+            aplay_p.wait()
         except subprocess.TimeoutExpired:
-            print(f"[Music] Timeout searching for: {song}")
-            speak("That song took too long to find.")
+            print(f"[Music] Timeout: {song}")
+            speak("That song took too long to download.")
         except FileNotFoundError:
-            print("[Music] Missing: ffmpeg")
+            print("[Music] Missing: ffmpeg or yt-dlp")
             speak("I need ffmpeg to play music.")
         except Exception as e:
             print(f"[Music] {e}")
         finally:
+            if filepath and os.path.exists(filepath):
+                os.unlink(filepath)
             _music_procs.clear()
             _music_title = None
 
