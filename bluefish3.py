@@ -453,7 +453,21 @@ def _play_wav(wav_file, timeout=60):
     print(f"[Speaker] aplay rc={r.returncode}" + (f" | {err}" if err else ""))
     return r.returncode == 0
 
-_keepalive_proc = None
+_keepalive_proc    = None
+_keepalive_enabled = True
+
+def _pause_keepalive():
+    global _keepalive_enabled
+    _keepalive_enabled = False
+    if _keepalive_proc and _keepalive_proc.poll() is None:
+        _keepalive_proc.kill()
+        try: _keepalive_proc.wait(timeout=1)
+        except Exception: pass
+    time.sleep(0.5)  # give ALSA time to release the device
+
+def _resume_keepalive():
+    global _keepalive_enabled
+    _keepalive_enabled = True
 
 def _start_keepalive():
     """Stream silence via paplay to keep USB speaker alive in PipeWire."""
@@ -480,8 +494,10 @@ def _start_keepalive():
     def _loop():
         global _keepalive_proc
         while True:
+            if not _keepalive_enabled:
+                time.sleep(0.1)
+                continue
             try:
-                # Use aplay directly for keepalive — consistent with speech path
                 spk = _find_speaker()
                 _keepalive_proc = subprocess.Popen(
                     ['aplay', '-D', spk, '--buffer-time=1000000', _TMP_SIL],
@@ -494,16 +510,10 @@ def _start_keepalive():
     threading.Thread(target=_loop, daemon=True).start()
     print(f"[Speaker] USB keepalive enabled (quiet 200Hz tone)")
 
-def _pause_keepalive():
-    """Kill the keepalive process so speech can use plughw:2,0 exclusively."""
-    if _keepalive_proc and _keepalive_proc.poll() is None:
-        _keepalive_proc.kill()
-
 def _prime_and_speak_file(speech_wav):
-    """Kill keepalive, then play tone+speech via aplay."""
-    _pause_keepalive()
-    time.sleep(0.3)  # let aplay release the device
-    # Generate full-volume tone so the speaker amp stays awake
+    """Pause keepalive, play full-volume tone+speech, then resume keepalive."""
+    _pause_keepalive()  # stop keepalive and wait for device to be free
+    # Full-volume tone so the speaker amp is definitely awake
     subprocess.run(
         ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_TONE,
          'synth', '2', 'sine', '220', 'vol', '0.65'],
@@ -514,13 +524,14 @@ def _prime_and_speak_file(speech_wav):
     combined = _TMP_COMBINED if os.path.exists(_TMP_COMBINED) else speech_wav
     for attempt in range(3):
         if _play_wav(combined, timeout=30):
-            return
+            break
         time.sleep(2)
+    _resume_keepalive()
 
 def _speaker_write(wav_file):
     _pause_keepalive()
-    time.sleep(0.2)
     _play_wav(wav_file)
+    _resume_keepalive()
 
 def speak(text):
     global speaking
