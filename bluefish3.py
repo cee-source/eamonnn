@@ -443,95 +443,71 @@ def _find_pulse_sink():
     return None
 
 def _play_wav(wav_file, timeout=60):
-    """Play a WAV file via aplay (direct ALSA) — more robust than PipeWire for USB."""
+    """Play via PipeWire with 3-second buffer so USB resets don't cut audio."""
+    if _HAS_PAPLAY and _PULSE_SINK:
+        cmd = ['paplay',
+               '--device', _PULSE_SINK,
+               '--latency-msec=3000',   # 3s buffer — rides through USB resets
+               '--volume=65536',
+               wav_file]
+        r = subprocess.run(cmd, timeout=timeout, capture_output=True)
+        err = r.stderr.decode('utf-8', errors='replace').strip()
+        print(f"[Speaker] paplay rc={r.returncode}" + (f" | {err}" if err else ""))
+        return r.returncode == 0
+    # Fallback: direct aplay
     spk = _find_speaker()
-    r = subprocess.run(
-        ['aplay', '-D', spk, '--buffer-time=1000000', wav_file],
-        timeout=timeout, capture_output=True
-    )
+    r = subprocess.run(['aplay', '-D', spk, wav_file],
+                       timeout=timeout, capture_output=True)
     err = r.stderr.decode('utf-8', errors='replace').strip()
     print(f"[Speaker] aplay rc={r.returncode}" + (f" | {err}" if err else ""))
     return r.returncode == 0
 
-_keepalive_proc    = None
-_keepalive_enabled = True
-
-def _pause_keepalive():
-    global _keepalive_enabled
-    _keepalive_enabled = False
-    if _keepalive_proc and _keepalive_proc.poll() is None:
-        _keepalive_proc.kill()
-        try: _keepalive_proc.wait(timeout=1)
-        except Exception: pass
-    time.sleep(0.5)  # give ALSA time to release the device
-
-def _resume_keepalive():
-    global _keepalive_enabled
-    _keepalive_enabled = True
+_keepalive_proc = None
 
 def _start_keepalive():
-    """Stream silence via paplay to keep USB speaker alive in PipeWire."""
+    """Loop a 15kHz inaudible tone via PipeWire — keeps USB amp active."""
     global _keepalive_proc, _PULSE_SINK
     if not _HAS_PAPLAY:
         return
     _PULSE_SINK = _find_pulse_sink()
     print(f"[Speaker] PipeWire sink: {_PULSE_SINK or 'default (may be HDMI!)'}")
     if _PULSE_SINK:
-        # Unmute and set volume to 100% on the PipeWire sink
         subprocess.run(['pactl', 'set-sink-mute',   _PULSE_SINK, '0'],   capture_output=True, timeout=5)
         subprocess.run(['pactl', 'set-sink-volume', _PULSE_SINK, '100%'], capture_output=True, timeout=5)
-    # Also set ALSA hardware volume on the USB card (card 2 = plughw:2,0)
     for ctl in ['Speaker', 'PCM', 'Master', 'Headphone']:
         subprocess.run(['amixer', '-c', str(SPK_CARD), 'sset', ctl, '100%'],
                        capture_output=True, timeout=3)
-    # Generate 60s very-quiet-tone WAV (inaudible but keeps speaker amp active)
     _TMP_SIL = '/tmp/bf_silence.wav'
+    # 15kHz tone — inaudible to humans, keeps DAC/amp awake
     subprocess.run(
         ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_SIL,
-         'synth', '60', 'sine', '200', 'vol', '0.03'],
+         'synth', '60', 'sine', '15000', 'vol', '0.05'],
         capture_output=True, timeout=10
     )
     def _loop():
         global _keepalive_proc
         while True:
-            if not _keepalive_enabled:
-                time.sleep(0.1)
-                continue
             try:
-                spk = _find_speaker()
+                cmd = ['paplay', '--volume=3277']  # 5% — inaudible
+                if _PULSE_SINK:
+                    cmd += ['--device', _PULSE_SINK]
+                cmd.append(_TMP_SIL)
                 _keepalive_proc = subprocess.Popen(
-                    ['aplay', '-D', spk, '--buffer-time=1000000', _TMP_SIL],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                    cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
                 _keepalive_proc.wait()
             except Exception:
                 pass
             time.sleep(0.1)
     threading.Thread(target=_loop, daemon=True).start()
-    print(f"[Speaker] USB keepalive enabled (quiet 200Hz tone)")
+    print(f"[Speaker] PipeWire keepalive enabled (15kHz inaudible tone)")
 
 def _prime_and_speak_file(speech_wav):
-    """Pause keepalive, play full-volume tone+speech, then resume keepalive."""
-    _pause_keepalive()  # stop keepalive and wait for device to be free
-    # Full-volume tone so the speaker amp is definitely awake
-    subprocess.run(
-        ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_TONE,
-         'synth', '2', 'sine', '220', 'vol', '0.65'],
-        capture_output=True, timeout=10
-    )
-    subprocess.run(['sox', _TMP_TONE, speech_wav, _TMP_COMBINED],
-                   capture_output=True, timeout=15)
-    combined = _TMP_COMBINED if os.path.exists(_TMP_COMBINED) else speech_wav
-    for attempt in range(3):
-        if _play_wav(combined, timeout=30):
-            break
-        time.sleep(2)
-    _resume_keepalive()
+    """Play via PipeWire — keepalive runs simultaneously, no conflict."""
+    _play_wav(speech_wav)
 
 def _speaker_write(wav_file):
-    _pause_keepalive()
     _play_wav(wav_file)
-    _resume_keepalive()
 
 def speak(text):
     global speaking
