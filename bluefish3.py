@@ -438,12 +438,12 @@ def _prime_and_speak_file(speech_wav):
                    capture_output=True, timeout=15)
     combined = _TMP_COMBINED if os.path.exists(_TMP_COMBINED) else speech_wav
     for attempt in range(5):
-        rc = subprocess.run(
-            ['aplay', '-D', spk, combined],
-            timeout=30, capture_output=True
-        ).returncode
-        print(f"[Speaker] aplay rc={rc} (attempt {attempt+1})")
-        if rc == 0:
+        r = subprocess.run(['aplay', '-D', spk, combined],
+                           timeout=30, capture_output=True)
+        err = r.stderr.decode('utf-8', errors='replace').strip()
+        print(f"[Speaker] aplay rc={r.returncode} (attempt {attempt+1})" +
+              (f" | {err}" if err else ""))
+        if r.returncode == 0:
             return
         time.sleep(1)
 
