@@ -1811,7 +1811,14 @@ def start_web():
 def main():
     _load_wiki_cache()
     threading.Thread(target=start_web, daemon=True).start()
-    time.sleep(5)  # give USB devices extra time on power-bank boot
+    # Keep CPU busy so power bank doesn't cut off due to low current draw
+    def _cpu_hold():
+        end = time.time() + 10
+        while time.time() < end:
+            _ = sum(range(50000))
+    for _ in range(4):
+        threading.Thread(target=_cpu_hold, daemon=True).start()
+    time.sleep(8)  # let USB settle while CPU keeps current draw high
     speak("Blue Fish version 3 online. I am ready!")
     if MIC_DEVICE is None or MIC_DEVICE == -1:
         print("[Listen] No microphone found — voice disabled. Use the web chat.")
