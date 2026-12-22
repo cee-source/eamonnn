@@ -425,17 +425,35 @@ _TMP_TONE     = '/tmp/bf_tone.wav'
 _TMP_COMBINED = '/tmp/bf_combined.wav'
 import shutil as _shutil
 _HAS_PAPLAY = bool(_shutil.which('paplay'))
+_PULSE_SINK  = None  # set by _start_keepalive() after detecting USB sink
+
+def _find_pulse_sink():
+    """Find the USB speaker's PipeWire sink name (e.g. alsa_output.usb-H002...)."""
+    try:
+        r = subprocess.run(['pactl', 'list', 'sinks', 'short'],
+                           capture_output=True, text=True, timeout=5)
+        for line in r.stdout.splitlines():
+            ll = line.lower()
+            if 'usb' in ll or 'h002' in ll or 'audio' in ll:
+                parts = line.split()
+                if len(parts) >= 2:
+                    return parts[1]
+    except Exception:
+        pass
+    return None
 
 def _play_wav(wav_file, timeout=60):
-    """Play a WAV file. Uses paplay (PipeWire) if available, else aplay."""
+    """Play a WAV file via PipeWire (paplay) on the USB sink, else aplay."""
     if _HAS_PAPLAY:
-        r = subprocess.run(['paplay', '--latency-msec=200', wav_file],
-                           timeout=timeout, capture_output=True)
+        cmd = ['paplay', '--latency-msec=200']
+        if _PULSE_SINK:
+            cmd += ['--device', _PULSE_SINK]
+        cmd.append(wav_file)
+        r = subprocess.run(cmd, timeout=timeout, capture_output=True)
         err = r.stderr.decode('utf-8', errors='replace').strip()
         print(f"[Speaker] paplay rc={r.returncode}" + (f" | {err}" if err else ""))
         if r.returncode == 0:
             return True
-        # paplay failed — fall through to aplay
     spk = _find_speaker()
     r = subprocess.run(['aplay', '-D', spk, wav_file],
                        timeout=timeout, capture_output=True)
@@ -447,9 +465,11 @@ _keepalive_proc = None
 
 def _start_keepalive():
     """Stream silence via paplay to keep USB speaker alive in PipeWire."""
-    global _keepalive_proc
+    global _keepalive_proc, _PULSE_SINK
     if not _HAS_PAPLAY:
         return
+    _PULSE_SINK = _find_pulse_sink()
+    print(f"[Speaker] PipeWire sink: {_PULSE_SINK or 'default (may be HDMI!)'}")
     # Generate 60s silent WAV to loop
     _TMP_SIL = '/tmp/bf_silence.wav'
     subprocess.run(
@@ -461,16 +481,19 @@ def _start_keepalive():
         global _keepalive_proc
         while True:
             try:
+                cmd = ['paplay', '--volume=100']
+                if _PULSE_SINK:
+                    cmd += ['--device', _PULSE_SINK]
+                cmd.append(_TMP_SIL)
                 _keepalive_proc = subprocess.Popen(
-                    ['paplay', '--volume=100', _TMP_SIL],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                    cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
                 _keepalive_proc.wait()
             except Exception:
                 pass
             time.sleep(0.1)
     threading.Thread(target=_loop, daemon=True).start()
-    print(f"[Speaker] PipeWire keepalive {'enabled' if _HAS_PAPLAY else 'skipped (no paplay)'}")
+    print(f"[Speaker] PipeWire keepalive enabled")
 
 def _prime_and_speak_file(speech_wav):
     """Concatenate a warmup tone + speech WAV into one file and play it."""
