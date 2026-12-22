@@ -421,16 +421,31 @@ def _net_available():
         _net_cache.update({"ok": False, "ts": time.time()})
         return False
 
-def _speaker_write(pcm_data, rate, channels):
-    """Play PCM audio, prepending a quiet tone to wake any sleeping USB speaker."""
-    # 2s of 220Hz tone at 0.5% volume — inaudible but prevents AGC ramp-up
-    warmup_frames = int(rate * 2.0)
-    t = np.linspace(0, 2.0, warmup_frames, endpoint=False)
-    warmup = (np.sin(2 * np.pi * 220 * t) * 164).astype(np.int16)
-    if channels > 1:
-        warmup = np.repeat(warmup, channels)
-    pcm_data = warmup.tobytes() + pcm_data
+def _prime_speaker():
+    """Open and close the USB audio device to force hardware initialization."""
+    spk = _find_speaker()
+    # Play 4 seconds of a quiet tone — enough for USB device to fully init
+    frames = 48000 * 4
+    t = np.linspace(0, 4.0, frames, endpoint=False)
+    tone = (np.sin(2 * np.pi * 220 * t) * 164).astype(np.int16)
+    for attempt in range(5):
+        try:
+            p = subprocess.Popen(
+                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
+                stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+            p.stdin.write(tone.tobytes())
+            p.stdin.close()
+            rc = p.wait(timeout=8)
+            if rc == 0:
+                print(f"[Speaker] Primed OK (attempt {attempt+1})")
+                return
+        except Exception as e:
+            print(f"[Speaker] Prime attempt {attempt+1} failed: {e}")
+        time.sleep(1)
 
+def _speaker_write(pcm_data, rate, channels):
+    """Play PCM audio on the USB speaker."""
     spk = _find_speaker()
     p = subprocess.Popen(
         ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(rate), '-c', str(channels)],
@@ -1813,12 +1828,14 @@ def main():
     threading.Thread(target=start_web, daemon=True).start()
     # Keep CPU busy so power bank doesn't cut off due to low current draw
     def _cpu_hold():
-        end = time.time() + 10
+        end = time.time() + 20
         while time.time() < end:
             _ = sum(range(50000))
     for _ in range(4):
         threading.Thread(target=_cpu_hold, daemon=True).start()
-    time.sleep(8)  # let USB settle while CPU keeps current draw high
+    time.sleep(5)  # wait for USB devices
+    _prime_speaker()   # open USB audio device, let it fully initialize
+    time.sleep(1)      # brief pause after prime before speech
     speak("Blue Fish version 3 online. I am ready!")
     if MIC_DEVICE is None or MIC_DEVICE == -1:
         print("[Listen] No microphone found — voice disabled. Use the web chat.")
