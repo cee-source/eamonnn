@@ -12,8 +12,12 @@ ExecStartPre=+-/bin/bash -c "for f in /sys/bus/usb/devices/*/power/autosuspend_d
 ExecStart=/usr/bin/python3 /home/fussykitten12/eamonnn/bluefish3.py
 Restart=on-failure
 RestartSec=5
+Nice=-10
 StandardOutput=journal
 StandardError=journal
+# Give access to PipeWire/PulseAudio running in fussykitten12's user session
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=PULSE_SERVER=unix:/run/user/1000/pulse/native
 EnvironmentFile=-/home/fussykitten12/.bluefish_env
 
 [Install]
