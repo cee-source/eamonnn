@@ -423,39 +423,74 @@ def _net_available():
 
 _TMP_TONE     = '/tmp/bf_tone.wav'
 _TMP_COMBINED = '/tmp/bf_combined.wav'
+import shutil as _shutil
+_HAS_PAPLAY = bool(_shutil.which('paplay'))
+
+def _play_wav(wav_file, timeout=60):
+    """Play a WAV file. Uses paplay (PipeWire) if available, else aplay."""
+    if _HAS_PAPLAY:
+        r = subprocess.run(['paplay', '--latency-msec=200', wav_file],
+                           timeout=timeout, capture_output=True)
+        err = r.stderr.decode('utf-8', errors='replace').strip()
+        print(f"[Speaker] paplay rc={r.returncode}" + (f" | {err}" if err else ""))
+        if r.returncode == 0:
+            return True
+        # paplay failed — fall through to aplay
+    spk = _find_speaker()
+    r = subprocess.run(['aplay', '-D', spk, wav_file],
+                       timeout=timeout, capture_output=True)
+    err = r.stderr.decode('utf-8', errors='replace').strip()
+    print(f"[Speaker] aplay rc={r.returncode}" + (f" | {err}" if err else ""))
+    return r.returncode == 0
+
+_keepalive_proc = None
+
+def _start_keepalive():
+    """Stream silence via paplay to keep USB speaker alive in PipeWire."""
+    global _keepalive_proc
+    if not _HAS_PAPLAY:
+        return
+    # Generate 60s silent WAV to loop
+    _TMP_SIL = '/tmp/bf_silence.wav'
+    subprocess.run(
+        ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_SIL,
+         'trim', '0', '60'],
+        capture_output=True, timeout=10
+    )
+    def _loop():
+        global _keepalive_proc
+        while True:
+            try:
+                _keepalive_proc = subprocess.Popen(
+                    ['paplay', '--volume=100', _TMP_SIL],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
+                _keepalive_proc.wait()
+            except Exception:
+                pass
+            time.sleep(0.1)
+    threading.Thread(target=_loop, daemon=True).start()
+    print(f"[Speaker] PipeWire keepalive {'enabled' if _HAS_PAPLAY else 'skipped (no paplay)'}")
 
 def _prime_and_speak_file(speech_wav):
-    """Concatenate a warmup tone + speech WAV into one file and play it — no pipe."""
-    spk = _find_speaker()
-    # Generate 4s warmup tone as a WAV file
+    """Concatenate a warmup tone + speech WAV into one file and play it."""
+    # Generate 2s warmup tone as a WAV file
     subprocess.run(
         ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_TONE,
-         'synth', '4', 'sine', '220', 'vol', '0.005'],
+         'synth', '2', 'sine', '220', 'vol', '0.005'],
         capture_output=True, timeout=10
     )
     # Concatenate tone + speech into one WAV
     subprocess.run(['sox', _TMP_TONE, speech_wav, _TMP_COMBINED],
                    capture_output=True, timeout=15)
     combined = _TMP_COMBINED if os.path.exists(_TMP_COMBINED) else speech_wav
-    for attempt in range(5):
-        r = subprocess.run(['aplay', '-D', spk, combined],
-                           timeout=30, capture_output=True)
-        err = r.stderr.decode('utf-8', errors='replace').strip()
-        print(f"[Speaker] aplay rc={r.returncode} (attempt {attempt+1})" +
-              (f" | {err}" if err else ""))
-        if r.returncode == 0:
+    for attempt in range(3):
+        if _play_wav(combined, timeout=30):
             return
         time.sleep(1)
 
 def _speaker_write(wav_file):
-    """Play a WAV file directly — no pipe, no broken pipe errors."""
-    spk = _find_speaker()
-    r = subprocess.run(['aplay', '-D', spk, wav_file],
-                       timeout=60, capture_output=True)
-    if r.returncode != 0:
-        err = r.stderr.decode('utf-8', errors='replace').strip()
-        if err:
-            print(f"[Speaker] aplay: {err}")
+    _play_wav(wav_file)
 
 def speak(text):
     global speaking
@@ -1826,6 +1861,8 @@ def main():
     for _ in range(4):
         threading.Thread(target=_cpu_hold, daemon=True).start()
     time.sleep(5)  # wait for USB devices
+    _start_keepalive()  # keep USB speaker alive via PipeWire silence loop
+    time.sleep(2)  # let keepalive establish the PipeWire stream
     # Generate startup speech first, then play warmup+speech with zero gap
     startup_text = "Blue Fish version 3 online. I am ready!"
     print(f"Blue Fish: {startup_text}")
