@@ -443,13 +443,10 @@ def _find_pulse_sink():
     return None
 
 def _play_wav(wav_file, timeout=60):
-    """Play via PipeWire with 3-second buffer so USB resets don't cut audio."""
+    """Play via PipeWire. No latency flag — let PipeWire use its default buffer."""
     if _HAS_PAPLAY and _PULSE_SINK:
-        cmd = ['paplay',
-               '--device', _PULSE_SINK,
-               '--latency-msec=3000',   # 3s buffer — rides through USB resets
-               '--volume=65536',
-               wav_file]
+        cmd = ['paplay', '--device', _PULSE_SINK, '--volume=65536', wav_file]
+        print(f"[Speaker] playing via paplay → {_PULSE_SINK}")
         r = subprocess.run(cmd, timeout=timeout, capture_output=True)
         err = r.stderr.decode('utf-8', errors='replace').strip()
         print(f"[Speaker] paplay rc={r.returncode}" + (f" | {err}" if err else ""))
@@ -474,8 +471,24 @@ def _start_keepalive():
     if _PULSE_SINK:
         subprocess.run(['pactl', 'set-sink-mute',   _PULSE_SINK, '0'],   capture_output=True, timeout=5)
         subprocess.run(['pactl', 'set-sink-volume', _PULSE_SINK, '100%'], capture_output=True, timeout=5)
+        # Verify volume was set
+        r = subprocess.run(['pactl', 'get-sink-volume', _PULSE_SINK], capture_output=True, text=True, timeout=5)
+        print(f"[Speaker] sink volume: {r.stdout.strip()[:80]}")
+    # Find actual current card number (may differ from SPK_CARD after USB re-enum)
+    usb_card = SPK_CARD
+    try:
+        r2 = subprocess.run(['aplay', '-l'], capture_output=True, text=True)
+        for line in r2.stdout.splitlines():
+            if 'usb' in line.lower() and 'card' in line.lower():
+                m = re.search(r'card (\d+)', line)
+                if m:
+                    usb_card = int(m.group(1))
+                    break
+    except Exception:
+        pass
+    print(f"[Speaker] USB ALSA card: {usb_card}")
     for ctl in ['Speaker', 'PCM', 'Master', 'Headphone']:
-        subprocess.run(['amixer', '-c', str(SPK_CARD), 'sset', ctl, '100%'],
+        subprocess.run(['amixer', '-c', str(usb_card), 'sset', ctl, '100%'],
                        capture_output=True, timeout=3)
     _TMP_SIL = '/tmp/bf_silence.wav'
     # 15kHz tone — inaudible to humans, keeps DAC/amp awake
