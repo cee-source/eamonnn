@@ -445,7 +445,7 @@ def _find_pulse_sink():
 def _play_wav(wav_file, timeout=60):
     """Play a WAV file via PipeWire (paplay) on the USB sink, else aplay."""
     if _HAS_PAPLAY:
-        cmd = ['paplay', '--latency-msec=200']
+        cmd = ['paplay', '--latency-msec=200', '--volume=65536']
         if _PULSE_SINK:
             cmd += ['--device', _PULSE_SINK]
         cmd.append(wav_file)
@@ -470,6 +470,14 @@ def _start_keepalive():
         return
     _PULSE_SINK = _find_pulse_sink()
     print(f"[Speaker] PipeWire sink: {_PULSE_SINK or 'default (may be HDMI!)'}")
+    if _PULSE_SINK:
+        # Unmute and set volume to 100% on the PipeWire sink
+        subprocess.run(['pactl', 'set-sink-mute',   _PULSE_SINK, '0'],   capture_output=True, timeout=5)
+        subprocess.run(['pactl', 'set-sink-volume', _PULSE_SINK, '100%'], capture_output=True, timeout=5)
+    # Also set ALSA hardware volume on the USB card (card 2 = plughw:2,0)
+    for ctl in ['Speaker', 'PCM', 'Master', 'Headphone']:
+        subprocess.run(['amixer', '-c', str(SPK_CARD), 'sset', ctl, '100%'],
+                       capture_output=True, timeout=3)
     # Generate 60s silent WAV to loop
     _TMP_SIL = '/tmp/bf_silence.wav'
     subprocess.run(
