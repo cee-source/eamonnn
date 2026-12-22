@@ -421,45 +421,41 @@ def _net_available():
         _net_cache.update({"ok": False, "ts": time.time()})
         return False
 
-def _prime_and_speak(pcm_data, rate, channels):
-    """Play a warmup tone then immediately the speech in one aplay process — no gap."""
+_TMP_TONE     = '/tmp/bf_tone.wav'
+_TMP_COMBINED = '/tmp/bf_combined.wav'
+
+def _prime_and_speak_file(speech_wav):
+    """Concatenate a warmup tone + speech WAV into one file and play it — no pipe."""
     spk = _find_speaker()
-    # 4s of quiet tone at the same rate/channels as the speech
-    frames = rate * 4
-    t = np.linspace(0, 4.0, frames, endpoint=False)
-    tone = (np.sin(2 * np.pi * 220 * t) * 164).astype(np.int16)
-    if channels > 1:
-        tone = np.repeat(tone, channels)
-    full_audio = tone.tobytes() + pcm_data
+    # Generate 4s warmup tone as a WAV file
+    subprocess.run(
+        ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_TONE,
+         'synth', '4', 'sine', '220', 'vol', '0.005'],
+        capture_output=True, timeout=10
+    )
+    # Concatenate tone + speech into one WAV
+    subprocess.run(['sox', _TMP_TONE, speech_wav, _TMP_COMBINED],
+                   capture_output=True, timeout=15)
+    combined = _TMP_COMBINED if os.path.exists(_TMP_COMBINED) else speech_wav
     for attempt in range(5):
-        try:
-            p = subprocess.Popen(
-                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(rate), '-c', str(channels)],
-                stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-            )
-            p.stdin.write(full_audio)
-            p.stdin.close()
-            rc = p.wait(timeout=30)
-            if rc == 0:
-                print(f"[Speaker] Primed+spoke OK (attempt {attempt+1})")
-                return
-        except Exception as e:
-            print(f"[Speaker] Attempt {attempt+1} failed: {e}")
+        rc = subprocess.run(
+            ['aplay', '-D', spk, combined],
+            timeout=30, capture_output=True
+        ).returncode
+        print(f"[Speaker] aplay rc={rc} (attempt {attempt+1})")
+        if rc == 0:
+            return
         time.sleep(1)
 
-def _speaker_write(pcm_data, rate, channels):
-    """Play PCM audio on the USB speaker."""
+def _speaker_write(wav_file):
+    """Play a WAV file directly — no pipe, no broken pipe errors."""
     spk = _find_speaker()
-    p = subprocess.Popen(
-        ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(rate), '-c', str(channels)],
-        stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
-    )
-    try:
-        p.stdin.write(pcm_data)
-        p.stdin.close()
-        p.wait(timeout=60)
-    except BrokenPipeError:
-        p.kill()
+    r = subprocess.run(['aplay', '-D', spk, wav_file],
+                       timeout=60, capture_output=True)
+    if r.returncode != 0:
+        err = r.stderr.decode('utf-8', errors='replace').strip()
+        if err:
+            print(f"[Speaker] aplay: {err}")
 
 def speak(text):
     global speaking
@@ -479,7 +475,7 @@ def speak(text):
             wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(22050)
             wf.writeframes(raw)
 
-        # Resample to 48kHz for USB speaker (no pitch shift — natural voice sounds better)
+        # Resample to 48kHz for USB speaker
         play_file = _TMP_WAV
         try:
             r = subprocess.run(
@@ -491,14 +487,7 @@ def speak(text):
         except FileNotFoundError:
             pass
 
-        # Read all PCM frames
-        with wave.open(play_file, 'rb') as wf:
-            channels  = wf.getnchannels()
-            sampwidth = wf.getsampwidth()
-            framerate = wf.getframerate()
-            pcm_data  = wf.readframes(wf.getnframes())
-
-        _speaker_write(pcm_data, framerate, channels)
+        _speaker_write(play_file)  # play WAV file directly — no pipe
         time.sleep(0.5)  # keep speaking=True so mic ignores end of audio
     except Exception as e:
         print(f"[TTS error] {e}")
@@ -1852,10 +1841,7 @@ def main():
             wf.writeframes(raw)
         subprocess.run(["sox", _TMP_WAV, "-r", "48000", _TMP_SOX, "vol", "0.65"],
                        capture_output=True, timeout=30)
-        with wave.open(_TMP_SOX, 'rb') as wf:
-            rate = wf.getframerate(); ch = wf.getnchannels()
-            pcm = wf.readframes(wf.getnframes())
-        _prime_and_speak(pcm, rate, ch)  # warmup tone + speech, single aplay, no gap
+        _prime_and_speak_file(_TMP_SOX)  # tone+speech as one WAV file, no pipe
     except Exception as e:
         print(f"[Startup TTS error] {e}")
     if MIC_DEVICE is None or MIC_DEVICE == -1:
