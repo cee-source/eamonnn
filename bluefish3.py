@@ -443,20 +443,12 @@ def _find_pulse_sink():
     return None
 
 def _play_wav(wav_file, timeout=60):
-    """Play a WAV file via PipeWire (paplay) on the USB sink, else aplay."""
-    if _HAS_PAPLAY:
-        cmd = ['paplay', '--latency-msec=200', '--volume=65536']
-        if _PULSE_SINK:
-            cmd += ['--device', _PULSE_SINK]
-        cmd.append(wav_file)
-        r = subprocess.run(cmd, timeout=timeout, capture_output=True)
-        err = r.stderr.decode('utf-8', errors='replace').strip()
-        print(f"[Speaker] paplay rc={r.returncode}" + (f" | {err}" if err else ""))
-        if r.returncode == 0:
-            return True
+    """Play a WAV file via aplay (direct ALSA) — more robust than PipeWire for USB."""
     spk = _find_speaker()
-    r = subprocess.run(['aplay', '-D', spk, wav_file],
-                       timeout=timeout, capture_output=True)
+    r = subprocess.run(
+        ['aplay', '-D', spk, '--buffer-time=1000000', wav_file],
+        timeout=timeout, capture_output=True
+    )
     err = r.stderr.decode('utf-8', errors='replace').strip()
     print(f"[Speaker] aplay rc={r.returncode}" + (f" | {err}" if err else ""))
     return r.returncode == 0
@@ -478,49 +470,56 @@ def _start_keepalive():
     for ctl in ['Speaker', 'PCM', 'Master', 'Headphone']:
         subprocess.run(['amixer', '-c', str(SPK_CARD), 'sset', ctl, '100%'],
                        capture_output=True, timeout=3)
-    # Generate 60s silent WAV to loop
+    # Generate 60s very-quiet-tone WAV (inaudible but keeps speaker amp active)
     _TMP_SIL = '/tmp/bf_silence.wav'
     subprocess.run(
         ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_SIL,
-         'trim', '0', '60'],
+         'synth', '60', 'sine', '200', 'vol', '0.03'],
         capture_output=True, timeout=10
     )
     def _loop():
         global _keepalive_proc
         while True:
             try:
-                cmd = ['paplay', '--volume=100']
-                if _PULSE_SINK:
-                    cmd += ['--device', _PULSE_SINK]
-                cmd.append(_TMP_SIL)
+                # Use aplay directly for keepalive — consistent with speech path
+                spk = _find_speaker()
                 _keepalive_proc = subprocess.Popen(
-                    cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                    ['aplay', '-D', spk, '--buffer-time=1000000', _TMP_SIL],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
                 _keepalive_proc.wait()
             except Exception:
                 pass
             time.sleep(0.1)
     threading.Thread(target=_loop, daemon=True).start()
-    print(f"[Speaker] PipeWire keepalive enabled")
+    print(f"[Speaker] USB keepalive enabled (quiet 200Hz tone)")
+
+def _pause_keepalive():
+    """Kill the keepalive process so speech can use plughw:2,0 exclusively."""
+    if _keepalive_proc and _keepalive_proc.poll() is None:
+        _keepalive_proc.kill()
 
 def _prime_and_speak_file(speech_wav):
-    """Concatenate a warmup tone + speech WAV into one file and play it."""
-    # Generate 2s warmup tone as a WAV file
+    """Kill keepalive, then play tone+speech via aplay."""
+    _pause_keepalive()
+    time.sleep(0.3)  # let aplay release the device
+    # Generate full-volume tone so the speaker amp stays awake
     subprocess.run(
         ['sox', '-n', '-r', '48000', '-c', '1', '-b', '16', _TMP_TONE,
-         'synth', '2', 'sine', '220', 'vol', '0.005'],
+         'synth', '2', 'sine', '220', 'vol', '0.65'],
         capture_output=True, timeout=10
     )
-    # Concatenate tone + speech into one WAV
     subprocess.run(['sox', _TMP_TONE, speech_wav, _TMP_COMBINED],
                    capture_output=True, timeout=15)
     combined = _TMP_COMBINED if os.path.exists(_TMP_COMBINED) else speech_wav
     for attempt in range(3):
         if _play_wav(combined, timeout=30):
             return
-        time.sleep(1)
+        time.sleep(2)
 
 def _speaker_write(wav_file):
+    _pause_keepalive()
+    time.sleep(0.2)
     _play_wav(wav_file)
 
 def speak(text):
