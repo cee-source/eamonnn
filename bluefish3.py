@@ -421,27 +421,30 @@ def _net_available():
         _net_cache.update({"ok": False, "ts": time.time()})
         return False
 
-def _prime_speaker():
-    """Open and close the USB audio device to force hardware initialization."""
+def _prime_and_speak(pcm_data, rate, channels):
+    """Play a warmup tone then immediately the speech in one aplay process — no gap."""
     spk = _find_speaker()
-    # Play 4 seconds of a quiet tone — enough for USB device to fully init
-    frames = 48000 * 4
+    # 4s of quiet tone at the same rate/channels as the speech
+    frames = rate * 4
     t = np.linspace(0, 4.0, frames, endpoint=False)
     tone = (np.sin(2 * np.pi * 220 * t) * 164).astype(np.int16)
+    if channels > 1:
+        tone = np.repeat(tone, channels)
+    full_audio = tone.tobytes() + pcm_data
     for attempt in range(5):
         try:
             p = subprocess.Popen(
-                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', '48000', '-c', '1'],
+                ['aplay', '-D', spk, '-f', 'S16_LE', '-r', str(rate), '-c', str(channels)],
                 stdin=subprocess.PIPE, stderr=subprocess.DEVNULL
             )
-            p.stdin.write(tone.tobytes())
+            p.stdin.write(full_audio)
             p.stdin.close()
-            rc = p.wait(timeout=8)
+            rc = p.wait(timeout=30)
             if rc == 0:
-                print(f"[Speaker] Primed OK (attempt {attempt+1})")
+                print(f"[Speaker] Primed+spoke OK (attempt {attempt+1})")
                 return
         except Exception as e:
-            print(f"[Speaker] Prime attempt {attempt+1} failed: {e}")
+            print(f"[Speaker] Attempt {attempt+1} failed: {e}")
         time.sleep(1)
 
 def _speaker_write(pcm_data, rate, channels):
@@ -1834,9 +1837,27 @@ def main():
     for _ in range(4):
         threading.Thread(target=_cpu_hold, daemon=True).start()
     time.sleep(5)  # wait for USB devices
-    _prime_speaker()   # open USB audio device, let it fully initialize
-    time.sleep(1)      # brief pause after prime before speech
-    speak("Blue Fish version 3 online. I am ready!")
+    # Generate startup speech first, then play warmup+speech with zero gap
+    startup_text = "Blue Fish version 3 online. I am ready!"
+    print(f"Blue Fish: {startup_text}")
+    try:
+        proc = subprocess.Popen(
+            [PIPER, "--model", VOICE_MODEL, "--output_raw",
+             "--noise_scale", "0.8", "--length_scale", "0.92", "--noise_w", "0.9"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
+        raw, _ = proc.communicate(startup_text.encode())
+        with wave.open(_TMP_WAV, "wb") as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(22050)
+            wf.writeframes(raw)
+        subprocess.run(["sox", _TMP_WAV, "-r", "48000", _TMP_SOX, "vol", "0.65"],
+                       capture_output=True, timeout=30)
+        with wave.open(_TMP_SOX, 'rb') as wf:
+            rate = wf.getframerate(); ch = wf.getnchannels()
+            pcm = wf.readframes(wf.getnframes())
+        _prime_and_speak(pcm, rate, ch)  # warmup tone + speech, single aplay, no gap
+    except Exception as e:
+        print(f"[Startup TTS error] {e}")
     if MIC_DEVICE is None or MIC_DEVICE == -1:
         print("[Listen] No microphone found — voice disabled. Use the web chat.")
         threading.Event().wait()  # keep running forever
