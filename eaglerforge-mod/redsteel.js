@@ -35,7 +35,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v5";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v6";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -629,6 +629,58 @@
       guard: "not tried", scrubbed: 0, older: false, olderTold: false };
     try { reg.guard = kit.guardUuidHash(); } catch (e) { reg.guard = "failed"; }
     try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { reg.older = false; }       // v1/v2 registry: an older copy is loaded too
+
+    /* ----- red tint: paint the Redsteel Sword, Over Blade and Redsteel Ingot red WITHOUT a texture pack -----
+       A texture pack was the only way to change a sword's picture, and it did not take on your game. So the mod does it while the game
+       draws the item: RenderItem.renderModel(model, color, stack) multiplies the picture by "color" (-1 = no tint); for our items the
+       color becomes red. The golden sword's yellow turns red, the ingot's brown turns deep red. Works from the hook table the crash
+       report showed (ModAPI.hooks.methods.<package>_<Class>_<method>); if the names differ it just does nothing. UNVERIFIED in the game. */
+    var TINT = 0xFFFF3C3C | 0, TINT_NAME = /Redsteel Sword|Over Blade|Redsteel Ingot/, tintOn = true;
+    var tintInfo = { state: "not tried", hooked: 0, hits: 0, errors: 0 };
+    var tintCache = typeof WeakMap === "function" ? new WeakMap() : null;
+    function tintName(o) {
+      try { return TINT_NAME.test(kit.jstr(kit.wrap(o).getDisplayName()).replace(/\u00a7./g, "")); } catch (e) { return false; }
+    }
+    function isTinted(o) {
+      var t = o.$stackTagCompound !== undefined ? o.$stackTagCompound : o.stackTagCompound;
+      if (t == null) return false;                              /* no NBT: cannot be one of ours (also true for the baked model argument) */
+      var c = tintCache && tintCache.get(o);
+      if (c && c.t === t) return c.r;
+      var r = tintName(o);
+      if (tintCache) tintCache.set(o, { t: t, r: r });
+      return r;
+    }
+    function installTint() {
+      try {
+        var H = ModAPI.hooks && ModAPI.hooks.methods;
+        if (!H) { tintInfo.state = "unavailable (no hook table)"; return; }
+        var keys = Object.keys(H).filter(function (k) { return /_RenderItem_renderModel/.test(k) && typeof H[k] === "function"; });
+        if (!keys.length) { tintInfo.state = "unavailable (RenderItem.renderModel not found)"; return; }
+        keys.forEach(function (k) {
+          var orig = H[k];
+          if (orig.__redsteelTint) return;
+          var wrapped = function () {
+            try {
+              var a = arguments, ci = -1, i, o;
+              if (tintOn) {
+                for (i = 1; i < a.length; i++) if (a[i] === -1) { ci = i; break; }
+                if (ci > 0) {
+                  for (i = 1; i < a.length; i++) {
+                    o = a[i];
+                    if (i !== ci && o && typeof o === "object" && isTinted(o)) { a[ci] = TINT; tintInfo.hits++; break; }
+                  }
+                }
+              }
+            } catch (e) { tintInfo.errors++; }
+            return orig.apply(this, arguments);
+          };
+          wrapped.__redsteelTint = true;
+          H[k] = wrapped; tintInfo.hooked++;
+        });
+        tintInfo.state = tintInfo.hooked ? "hooked " + tintInfo.hooked + " draw function(s)" : "already hooked";
+      } catch (e) { tintInfo.state = "failed: " + String(e && e.message || e).slice(0, 60); }
+    }
+    installTint();
     function registerClient() {
       if (reg.client && reg.client.ok) return;
       reg.tries++;
@@ -837,6 +889,13 @@
       if (sub === "report") { showReport(buildReport()); return; }
       if (sub === "version") {
         say(S + "aRedsteel " + VERSION + S + "7: crash guard " + reg.guard + "; old recipes repaired " + reg.scrubbed + "; older copy loaded: " + (reg.older ? S + "cYES (delete it in Mods)" : "no"));
+        say(S + "7red tint: " + (tintOn ? "on" : "off") + ", " + tintInfo.state + ", painted " + tintInfo.hits + " times, errors " + tintInfo.errors);
+        return;
+      }
+      if (sub === "tint") {
+        var arg = String((args && args[1]) || "").toLowerCase();
+        if (arg === "on" || arg === "off") tintOn = arg === "on";
+        say(S + "7Red tint (paints the Redsteel Sword, Over Blade and Ingot red without a texture pack): " + (tintOn ? S + "aon" : S + "coff") + S + "7. " + tintInfo.state + ". Type /forge tint off or /forge tint on.");
         return;
       }
       if (sub === "probe") { rearmServer(); startProbe(); say(S + "7Asking the server part..."); return; }
@@ -877,6 +936,7 @@
     function buildReport() {
       var o = [], now = new Date().toISOString().slice(0, 19);
       o.push("REDSTEEL REPORT " + VERSION + "  " + now);
+      o.push("RED TINT: " + (tintOn ? "on" : "off") + ", " + tintInfo.state + ", painted " + tintInfo.hits + " times, errors " + tintInfo.errors);
       o.push("CRASH GUARD (UUID hash): " + reg.guard + "   OLD RECIPES REPAIRED: " + reg.scrubbed + "   OLDER COPY LOADED: " + (reg.older ? "YES" : "no"));
       var c = reg.client;
       o.push("RECIPES: " + recipesLine().text);
@@ -954,7 +1014,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=5), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=6), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();
