@@ -38,7 +38,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v8";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v9";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -55,15 +55,15 @@
     { key: "sword", rows: ["I", "I", "S"], ing: { I: "@ingot", S: "stick" },
       out: { base: "golden_sword", name: "Redsteel Sword", color: "c", atk: 49, unb: 1 } },   /* a golden sword: the Redsteel texture pack paints it red */
     { key: "pickaxe", rows: ["III", " S ", " S "], ing: { I: "@ingot", S: "stick" },
-      out: { base: "diamond_pickaxe", name: "Redsteel Pickaxe", color: "c", ench: [["efficiency", 10]], unb: 1 } },
+      out: { base: "diamond_pickaxe", name: "Redsteel Pickaxe", color: "c", ench: [["efficiency", 10]], unb: 1, hide: 1 } },
     { key: "axe", rows: ["II", "IS", " S"], ing: { I: "@ingot", S: "stick" },
-      out: { base: "diamond_axe", name: "Redsteel Axe", color: "c", atk: 9, ench: [["efficiency", 10]], unb: 1 } },
+      out: { base: "diamond_axe", name: "Redsteel Axe", color: "c", atk: 9, ench: [["efficiency", 10]], unb: 1, hide: 1 } },
     { key: "shovel", rows: ["I", "S", "S"], ing: { I: "@ingot", S: "stick" },
-      out: { base: "diamond_shovel", name: "Redsteel Shovel", color: "c", ench: [["efficiency", 10]], unb: 1 } },
+      out: { base: "diamond_shovel", name: "Redsteel Shovel", color: "c", ench: [["efficiency", 10]], unb: 1, hide: 1 } },
     { key: "hoe", rows: ["II", " S", " S"], ing: { I: "@ingot", S: "stick" },
-      out: { base: "diamond_hoe", name: "Redsteel Hoe", color: "c", ench: [["efficiency", 10]], unb: 1 } },
+      out: { base: "diamond_hoe", name: "Redsteel Hoe", color: "c", ench: [["efficiency", 10]], unb: 1, hide: 1 } },
     { key: "bow", rows: [" IS", "I S", " IS"], ing: { I: "@ingot", S: "string" },
-      out: { base: "bow", name: "Redsteel Bow", color: "c", ench: [["power", 10]], unb: 1 } },
+      out: { base: "bow", name: "Redsteel Bow", color: "c", ench: [["power", 10]], unb: 1, hide: 1 } },
     /* ARMOUR. Only LEATHER can be dyed on the worn model, so the base is leather and the set is RED. Its toughness comes from attribute modifiers on
        the item (1.8 applies them while the piece is worn) and enchantments. Each modifier needs its OWN uuid pair (two equal ones on the same attribute
        crash the game with "Modifier is already applied"); the pairs below are all different and different from the sword's.
@@ -72,20 +72,20 @@
        (20 points, no enchantments) is 20 / 0.20 = 100: about 10 times. Against diamond WITH Protection IV (about 350) it is about 3 times, and
        the set bonus (Resistance V) on top makes the wearer immune to almost everything. See tests/damage.js. */
     { key: "helmet", rows: ["III", "I I"], ing: { I: "@ingot" },
-      out: { base: "leather_helmet", name: "Redsteel Helmet", color: "c", dye: DYE_RED, unb: 1,
+      out: { base: "leather_helmet", name: "Redsteel Helmet", color: "c", dye: DYE_RED, unb: 1, hide: 1,
         ench: [["protection", 10], ["respiration", 10], ["aqua_affinity", 1]],
         attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189301, 1413563701] }] } },
     { key: "chestplate", rows: ["I I", "III", "III"], ing: { I: "@ingot" },
-      out: { base: "leather_chestplate", name: "Redsteel Chestplate", color: "c", dye: DYE_RED, unb: 1,
+      out: { base: "leather_chestplate", name: "Redsteel Chestplate", color: "c", dye: DYE_RED, unb: 1, hide: 1,
         ench: [["protection", 10]],
         attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189302, 1413563702] },
           { attr: "generic.knockbackResistance", amount: 1, op: 0, uuid: [1380189302, 1413563712] }] } },
     { key: "leggings", rows: ["III", "I I", "I I"], ing: { I: "@ingot" },
-      out: { base: "leather_leggings", name: "Redsteel Leggings", color: "c", dye: DYE_RED, unb: 1,
+      out: { base: "leather_leggings", name: "Redsteel Leggings", color: "c", dye: DYE_RED, unb: 1, hide: 1,
         ench: [["protection", 10]],
         attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189303, 1413563703] }] } },
     { key: "boots", rows: ["I I", "I I"], ing: { I: "@ingot" },
-      out: { base: "leather_boots", name: "Redsteel Boots", color: "c", dye: DYE_RED, unb: 1,
+      out: { base: "leather_boots", name: "Redsteel Boots", color: "c", dye: DYE_RED, unb: 1, hide: 1,
         ench: [["protection", 10], ["feather_falling", 10], ["depth_strider", 3]],
         attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189304, 1413563704] },
           { attr: "generic.movementSpeed", amount: 0.02, op: 0, uuid: [1380189304, 1413563714] }] } }
@@ -139,6 +139,7 @@
       if (o.ench) out.ench = o.ench;
       if (o.attrs) out.attrs = o.attrs;
       if (o.unb) out.unb = 1;
+      if (o.hide) out.hide = o.hide;
       if (o.dye != null) out.dye = o.dye;
       return { key: r.key, rows: r.rows, ing: ing, out: out };
     });
@@ -163,13 +164,16 @@
         tag.push('AttributeModifiers:[{AttributeName:"generic.attackDamage",Name:"r",Amount:' + o.atk + "d,Operation:0,UUIDMost:1L,UUIDLeast:1L}]");
       }
       if (parts.unb && o.unb) tag.push("Unbreakable:1");
+      if (parts.hide && o.hide) tag.push("HideFlags:1");
       return "/give @p " + id + " " + count + " 0 {" + tag.join(",") + "}";
     }
+    var H = "hidden enchantment text";
     var stages = [
-      { parts: { dye: 1, ench: 1, atk: 1, unb: 1 }, dropped: [] },
-      { parts: { dye: 1, ench: 1, atk: 0, unb: 1 }, dropped: ["attack bonus"] },
-      { parts: { dye: 1, ench: 1, atk: 0, unb: 0 }, dropped: ["attack bonus", "unbreakable"] },
-      { parts: { dye: 0, ench: 1, atk: 0, unb: 0 }, dropped: ["attack bonus", "unbreakable", "red dye"] }
+      { parts: { dye: 1, ench: 1, atk: 1, unb: 1, hide: 1 }, dropped: [] },
+      { parts: { dye: 1, ench: 1, atk: 1, unb: 1, hide: 0 }, dropped: [H] },
+      { parts: { dye: 1, ench: 1, atk: 0, unb: 1, hide: 0 }, dropped: [H, "attack bonus"] },
+      { parts: { dye: 1, ench: 1, atk: 0, unb: 0, hide: 0 }, dropped: [H, "attack bonus", "unbreakable"] },
+      { parts: { dye: 0, ench: 1, atk: 0, unb: 0, hide: 0 }, dropped: [H, "attack bonus", "unbreakable", "red dye"] }
     ];
     var plain = o.base === INGOT_ITEM;
     if (plain) { return finish({ cmd: "/give @p " + id + " " + count + " 0 {display:{Name:\"" + o.name + "\"}}", dropped: [] }); }
@@ -177,9 +181,9 @@
       var cmd = build(stages[i].parts);
       if (cmd.length <= MAX_CMD) return finish({ cmd: cmd, dropped: applicable(stages[i].dropped) });
     }
-    return finish({ cmd: build(stages[3].parts), dropped: applicable(stages[3].dropped) });
+    return finish({ cmd: build(stages[stages.length - 1].parts), dropped: applicable(stages[stages.length - 1].dropped) });
     function applicable(list) {   /* only name what this product really had */
-      return list.filter(function (d) { return d === "attack bonus" ? !!o.atk && rec.key !== "sword" : d === "unbreakable" ? !!o.unb : o.dye != null; });
+      return list.filter(function (d) { return d === "attack bonus" ? !!o.atk && rec.key !== "sword" : d === "unbreakable" ? !!o.unb : d === H ? !!o.hide : o.dye != null; });
     }
     function finish(r) { r.len = r.cmd.length; r.ok = r.len <= MAX_CMD && r.cmd.indexOf(S) < 0; r.red = false; r.enchanted = rec.key === "sword"; return r; }
   }
@@ -373,6 +377,7 @@
         setT(tag, "AttributeModifiers", alist);
       }
       if (def.unb) setB(tag, "Unbreakable", 1);
+      if (def.hide) setI(tag, "HideFlags", def.hide);       /* 1 = do not list the enchantments in the tooltip */
       step("ItemStack.setTagCompound", function () { need(stack, "setTagCompound", "ItemStack")(raw(tag)); });
       (def.ench || []).forEach(function (e) { addEnchant(stack, tag, e[0], e[1]); });
       return stack;
@@ -1153,7 +1158,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=8), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=9), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();

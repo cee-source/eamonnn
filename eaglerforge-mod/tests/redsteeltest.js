@@ -182,7 +182,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v8 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v9 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -352,7 +352,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v8', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v9', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -406,9 +406,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v8/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v9/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v8 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v9 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -424,16 +424,16 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v8/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
-  console.log('v8: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
+  assert.ok(/REDSTEEL REPORT v9/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  console.log('v9: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v8/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v9/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v8 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
-  console.log('v8: clean game: green banner, guard "unavailable" without the hook: ok');
+  assert.ok(g.banners.some(b => /Redsteel v9 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  console.log('v9: clean game: green banner, guard "unavailable" without the hook: ok');
 }
 // ================================================================ v7: the red tint (no texture pack needed), two independent hooks
 {
@@ -494,7 +494,7 @@ console.log('REDSTEEL TEST: PASSED');
   // 11. a second copy of the mod does not wrap the wrappers again
   const before = H.nmcre_RenderItem_renderModel, beforeC = H.nmi_Item_getColorFromItemStack; delete require.cache[FILE]; global.ModAPI = g.client.api; require(FILE);
   assert.strictEqual(H.nmcre_RenderItem_renderModel, before, 'already wrapped: left alone'); assert.strictEqual(H.nmi_Item_getColorFromItemStack, beforeC, 'colour hook too');
-  console.log('v8: red tint: two hooks, ours by item or name, others untouched, name read once, off/on/test mode, counters, report, no double wrapping: ok');
+  console.log('v9: red tint: two hooks, ours by item or name, others untouched, name read once, off/on/test mode, counters, report, no double wrapping: ok');
 }
 // only the colour hook exists (a game that names the draw function differently): still hooked, and it says so
 {
@@ -505,7 +505,7 @@ console.log('REDSTEEL TEST: PASSED');
 {
   const g = boot({ client: { preload: (R, api) => { api.hooks.methods.something_else = function () {}; } } });
   g.type('/forge version'); assert.ok(g.plain().some(t => /red tint on: unavailable \(no RenderItem\.renderModel \/ Item\.getColorFromItemStack in the hook table\)/.test(t)), g.plain().slice(-2).join(' | '));
-  console.log('v8: only one hook / no hook found: reported, nothing breaks: ok');
+  console.log('v9: only one hook / no hook found: reported, nothing breaks: ok');
 }
 // ================================================================ v8: the armour (health, knockback resistance, speed, enchantments) and the set bonus
 {
@@ -531,7 +531,7 @@ console.log('REDSTEEL TEST: PASSED');
   g.startServer(); const srv = {}; g.server.recipes.forEach(r => { if (r.out && r.out.tag && r.out.tag.map.display) srv[r.out.tag.map.display.v.map.Name.v.replace(/§./g, '')] = r; });
   assert.ok(srv['Redsteel Chestplate'] && srv['Redsteel Chestplate'].out.tag.map.AttributeModifiers.v.items.length === 2, 'server has the armour modifiers too');
   const m = require(FILE); ['helmet', 'chestplate', 'leggings', 'boots'].forEach(k => { const c = m.giveCommand(m.findRecipe(k), 1); assert.ok(c.ok && c.len <= 100 && c.cmd.indexOf(SEC) < 0, k + ' /give: ' + c.cmd + ' ' + c.len); });
-  console.log('v8: armour: +50 health each (+knockback immunity, +speed), enchantments, ' + count + ' modifiers with unique uuids, server side, /give fallback fits: ok');
+  console.log('v9: armour: +50 health each (+knockback immunity, +speed), enchantments, ' + count + ' modifiers with unique uuids, server side, /give fallback fits: ok');
 }
 {
   // the set bonus: all four pieces worn (armorInventory is boots, leggings, chestplate, helmet) -> Resistance V + Regeneration III + a heal, once
@@ -564,6 +564,34 @@ console.log('REDSTEEL TEST: PASSED');
   // armour that cannot be read: nothing happens, and it says why
   const g4 = boot({}); g4.client.api.player.inventory.armorInventory = undefined; g4.tick(100); g4.type('/forge version');
   assert.strictEqual(g4.client.sent.filter(c => /^\/effect/.test(c)).length, 0); assert.ok(g4.plain().some(t => /armour set bonus on, not active, armour cannot read armorInventory/.test(t)), g4.plain().slice(-3).join(' | '));
-  console.log('v8: set bonus: applied once when complete, removed when a piece comes off, off/on, quiet refresh, never for a partial set, unreadable armour reported, /forge heal: ok');
+  console.log('v9: set bonus: applied once when complete, removed when a piece comes off, off/on, quiet refresh, never for a partial set, unreadable armour reported, /forge heal: ok');
 }
-console.log('REDSTEEL v8 TESTS: PASSED');
+// ================================================================ v9: the tooltip does not list the enchantments
+{
+  const g = boot({}); g.tick(5);
+  const by = {}; g.client.recipes.forEach(r => { if (r.out && r.out.tag && r.out.tag.map.display) by[r.out.tag.map.display.v.map.Name.v.replace(/§./g, '')] = r; });
+  // Minecraft 1.8 ItemStack.getTooltip: enchantment lines unless (HideFlags & 1), attribute lines unless (HideFlags & 2), "Unbreakable" unless (HideFlags & 4)
+  const tooltip = (st) => { const t = st.tag, flags = t.map.HideFlags ? t.map.HideFlags.v : 0, out = [];
+    if (!(flags & 1) && t.map.ench) t.map.ench.v.items.forEach(e => out.push('enchant:' + e.id + ' ' + e.lvl));
+    if (!(flags & 2) && t.map.AttributeModifiers) t.map.AttributeModifiers.v.items.forEach(m => out.push('attribute:' + m.map.AttributeName.v));
+    if (!(flags & 4) && t.map.Unbreakable) out.push('unbreakable'); return out; };
+  const withEnch = ['Pickaxe', 'Axe', 'Shovel', 'Hoe', 'Bow', 'Helmet', 'Chestplate', 'Leggings', 'Boots'];
+  withEnch.forEach(n => { const st = by['Redsteel ' + n].out;
+    assert.strictEqual(st.tag.map.HideFlags.v, 1, n + ': HideFlags is 1 (hide the enchantments only)');
+    assert.ok(st.tag.map.ench && st.tag.map.ench.v.items.length >= 1, n + ': the enchantments are still on the item (only their text is hidden)');
+    assert.deepStrictEqual(tooltip(st).filter(x => /^enchant:/.test(x)), [], n + ': no enchantment lines in the tooltip'); });
+  // the power is still shown: armour keeps its "+50 Max Health" lines and the sword its attack line
+  ['Helmet', 'Chestplate', 'Leggings', 'Boots'].forEach(n => assert.ok(tooltip(by['Redsteel ' + n].out).some(x => x === 'attribute:generic.maxHealth'), n + ' still shows +50 Max Health'));
+  assert.ok(tooltip(by['Redsteel Sword'].out).some(x => x === 'attribute:generic.attackDamage'), 'the sword still shows its attack line');
+  assert.strictEqual(by['Redsteel Sword'].out.tag.map.HideFlags, undefined, 'the sword has no enchantments, so nothing to hide'); assert.strictEqual(by['Redsteel Ingot'].out.tag.map.HideFlags, undefined);
+  // the server side builds the same flag
+  g.startServer(); const srv = {}; g.server.recipes.forEach(r => { if (r.out && r.out.tag && r.out.tag.map.display) srv[r.out.tag.map.display.v.map.Name.v.replace(/§./g, '')] = r; });
+  assert.strictEqual(srv['Redsteel Helmet'].out.tag.map.HideFlags.v, 1, 'server: HideFlags too');
+  // the /give fallback: the flag is cosmetic, so it is the first thing dropped when the command is too long, and it is never lost silently
+  const m = require(FILE); let kept = 0, dropped = 0;
+  withEnch.forEach(n => { const rec = m.findRecipe(n.toLowerCase()), c = m.giveCommand(rec, 1);
+    assert.ok(c.ok && c.len <= 100, n + ' /give fits: ' + c.cmd + ' ' + c.len);
+    if (/HideFlags:1/.test(c.cmd)) kept++; else { dropped++; assert.ok(c.dropped.indexOf('hidden enchantment text') >= 0, n + ': a missing HideFlags is reported: ' + JSON.stringify(c.dropped)); } });
+  console.log('v9: HideFlags 1 on ' + withEnch.length + ' products: enchantments kept but not listed, power lines still shown, sword/ingot untouched, server too, /give fallback ' + kept + ' with the flag / ' + dropped + ' without (reported): ok');
+}
+console.log('REDSTEEL v9 TESTS: PASSED');
