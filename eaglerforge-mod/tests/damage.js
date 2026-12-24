@@ -42,4 +42,14 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'redsteel.js'), 'utf8');
 assert.ok(/\/effect @p 11 1000000 4 true/.test(src), 'the bonus applies Resistance with amplifier 4');
 console.log('armour: iron model, ' + points + ' armour points, ' + (20 + bonusHealth) + ' health, effective health ' + Math.round(redsteelEhp) + ' = ' + (redsteelEhp / diamondPlainEhp).toFixed(1) +
   'x a plain diamond set (100), no enchantments at all; Resistance V on top: no damage: ok');
+
+// ---- the pickaxe: iron (speed 6) + Haste while held, no enchantments ----
+const hasteAmp = Number(/const HASTE_ON|var HASTE_ON = "\/effect @p 3 1000000 (\d+) true"/.exec(src)[1]);
+const pickaxe = rs.findRecipe('pickaxe').out;
+assert.strictEqual(pickaxe.base, 'iron_pickaxe'); assert.ok(!pickaxe.ench, 'no enchantments, no shimmer');
+const IRON_SPEED = 6, hasteFactor = 1 + (hasteAmp + 1) * 0.2, pickSpeed = IRON_SPEED * hasteFactor;
+const diamondEff5 = 8 + (5 * 5 + 1);                                                                  // a diamond pickaxe with Efficiency V
+assert.ok(pickSpeed > diamondEff5, 'faster than diamond with Efficiency V: ' + pickSpeed + ' vs ' + diamondEff5);
+assert.ok(pickSpeed >= 30 * 1.5, 'stone (hardness 1.5) breaks in one tick: it needs speed >= 45, this is ' + pickSpeed);
+console.log('pickaxe: iron speed ' + IRON_SPEED + ' x Haste ' + (hasteAmp + 1) + ' (x' + hasteFactor + ') = ' + pickSpeed + '; diamond with Efficiency V = ' + diamondEff5 + '; stone in ' + Math.ceil(30 * 1.5 / pickSpeed) + ' tick, diamond ore in ' + Math.ceil(30 * 3 / pickSpeed) + ' ticks: ok');
 console.log('DAMAGE MATH: PASSED');

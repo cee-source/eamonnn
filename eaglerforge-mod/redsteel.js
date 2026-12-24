@@ -14,7 +14,7 @@
  *   /forge                 list the recipes and how many ingots you have
  *   /forge ingot [n]       take 8 redstone blocks + 1 iron block per ingot, give n ingots
  *   /forge <product>       sword pickaxe axe shovel hoe bow helmet chestplate leggings boots
- *   /forge bonus [on|off]  wearing all 4 armour pieces = Resistance V + Regeneration III + Water Breathing (on by default)
+ *   /forge bonus [on|off]  wearing all 4 armour pieces = Resistance V + Regeneration III + Water Breathing; holding the pickaxe = Haste (on by default)
  *   /forge heal            fill the health bar (the armour raises the maximum to 420)
  *   /forge tint [on|off|all]  the red paint for the sword/ingot (all = test: paints every item)
  *   /forge free            toggle: skip the ingredient check (announced loudly)
@@ -38,7 +38,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v10";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v11";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -54,7 +54,9 @@
     { key: "sword", rows: ["I", "I", "S"], ing: { I: "@ingot", S: "stick" },
       out: { base: "golden_sword", name: "Redsteel Sword", color: "c", atk: 49, unb: 1 } },   /* a golden sword: the Redsteel texture pack paints it red */
     { key: "pickaxe", rows: ["III", " S ", " S "], ing: { I: "@ingot", S: "stick" },
-      out: { base: "diamond_pickaxe", name: "Redsteel Pickaxe", color: "c", ench: [["efficiency", 10]], unb: 1, hide: 1 } },
+      /* IRON pickaxe (a grey item: the red paint works on it; the diamond one is cyan and would turn dark), NO enchantments (no shimmer). Its speed comes from
+         Haste while you hold it (see heldTick). Iron mines everything except obsidian (that needs diamond). */
+      out: { base: "iron_pickaxe", name: "Redsteel Pickaxe", color: "c", unb: 1 } },
     { key: "axe", rows: ["II", "IS", " S"], ing: { I: "@ingot", S: "stick" },
       out: { base: "diamond_axe", name: "Redsteel Axe", color: "c", atk: 9, ench: [["efficiency", 10]], unb: 1, hide: 1 } },
     { key: "shovel", rows: ["I", "S", "S"], ing: { I: "@ingot", S: "stick" },
@@ -87,7 +89,7 @@
   ];
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
   var ITEM_IDS = { netherbrick: 405, golden_sword: 283, diamond_pickaxe: 278, diamond_axe: 279, diamond_shovel: 277, diamond_hoe: 293,
-    bow: 261, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309 };
+    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309 };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
   var MAX_CMD = 100;                 // chat and commands are cut at 100 characters
   var JOB_TIMEOUT_TICKS = 60, VERIFY_TICKS = 30, PROBE_DELAY_TICKS = 80, PROBE_WAIT_MS = 4000;
@@ -666,7 +668,7 @@
            that colours dyed leather armour; for our items it answers red.
        Ours = a golden sword or Nether brick that carries NBT (only this mod makes those), or a stack named Redsteel Sword / Over Blade /
        Redsteel Ingot. "/forge tint all" paints EVERY item red for a test: if everything turns red the hooks work. UNVERIFIED in the game. */
-    var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel (Sword|Ingot|Helmet|Chestplate|Leggings|Boots)|Over Blade/, tintOn = true, tintAll = false;
+    var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel (Sword|Ingot|Pickaxe|Helmet|Chestplate|Leggings|Boots)|Over Blade/, tintOn = true, tintAll = false;
     var tintInfo = { state: "not tried", hooked: [], hits: 0, errors: 0, seen: 0, ours: 0, calls: {}, sig: "" };
     var tintCache = typeof WeakMap === "function" ? new WeakMap() : null;
     var goldRaw, brickRaw, refTries = 0;
@@ -791,9 +793,43 @@
       else if (!want && bonus.active) clearBonus(worn ? "you switched it off" : "a piece came off");
       else if (want && bonus.active && ticksIn - bonus.at >= 12000) applyBonus(true);
     }
+    /* ----- held-tool bonus: Haste while a Redsteel Pickaxe is in your hand -----
+       An iron pickaxe digs at speed 6; Haste 40 multiplies mining speed by 1 + 40 x 0.2 = 9, so 54: stone breaks in one tick (it needs 30 x hardness 1.5 = 45)
+       and it is faster than a diamond pickaxe with Efficiency V (34).
+       Applied a moment after you pick it up, removed 2 seconds after you put it away (so switching tools does not spam the chat), refreshed quietly
+       every 10 minutes. /forge bonus off turns it off with the armour bonus. UNVERIFIED: reading the selected hotbar slot. */
+    var HASTE_ON = "/effect @p 3 1000000 39 true", HASTE_OFF = "/effect @p 3 0";
+    var haste = { active: false, lastHeld: 0, at: 0, applied: 0, cleared: 0, held: "" };
+    function heldName() {
+      try {
+        var n = selectedSlot();
+        if (n < 0) return null;
+        var st = inv().mainInventory[n];
+        if (!st) return "";
+        return kit.jstr(kit.wrap(st).getDisplayName()).replace(/\u00a7./g, "");
+      } catch (e) { return null; }
+    }
+    function heldTick() {
+      var nm = heldName();
+      if (nm === null) { haste.held = "cannot read the hotbar"; return; }
+      haste.held = nm || "(empty)";
+      var holding = nm === "Redsteel Pickaxe" && bonusOn;
+      if (holding) {
+        haste.lastHeld = ticksIn;
+        if (!haste.active) {
+          try { sendCmd(HASTE_ON); haste.active = true; haste.at = ticksIn; haste.applied++; say(S + "aRedsteel Pickaxe in hand: Haste on (it breaks stone in one tick)."); }
+          catch (e) { haste.held = "could not send: " + String(e && e.message || e).slice(0, 50); }
+        } else if (ticksIn - haste.at >= 12000) {
+          try { sendCmd(HASTE_ON); haste.at = ticksIn; } catch (e) { /* ignore */ }
+        }
+      } else if (haste.active && (!bonusOn || ticksIn - haste.lastHeld >= 40)) {
+        try { sendCmd(HASTE_OFF); haste.active = false; haste.cleared++; say(S + "7Haste off (the pickaxe is not in your hand)."); }
+        catch (e) { haste.held = "could not send: " + String(e && e.message || e).slice(0, 50); }
+      }
+    }
     function bonusLine() {
       return "armour set bonus " + (bonusOn ? "on" : "off") + ", " + (bonus.active ? "ACTIVE" : "not active") + ", armour " + bonus.read + (bonus.names ? " [" + bonus.names + "]" : "") +
-        ", applied " + bonus.applied + "x, removed " + bonus.cleared + "x";
+        ", applied " + bonus.applied + "x, removed " + bonus.cleared + "x; pickaxe Haste " + (haste.active ? "ACTIVE" : "not active") + " (hand: " + (haste.held || "?") + "), applied " + haste.applied + "x, removed " + haste.cleared + "x";
     }
     function registerClient() {
       if (reg.client && reg.client.ok) return;
@@ -1013,7 +1049,7 @@
         var barg = String((args && args[1]) || "").toLowerCase();
         if (barg === "on" || barg === "off") bonusOn = barg === "on";
         say(S + "7" + bonusLine());
-        say(S + "7Wearing all four Redsteel armour pieces gives Resistance V, Regeneration III and Water Breathing. Type /forge bonus off or /forge bonus on.");
+        say(S + "7Wearing all four Redsteel armour pieces gives Resistance V, Regeneration III and Water Breathing; holding the Redsteel Pickaxe gives Haste. Type /forge bonus off or /forge bonus on.");
         return;
       }
       if (sub === "heal") {
@@ -1144,17 +1180,18 @@
       try {
         var now = inWorld();
         if (!now) {
-          if (wasIn) { rearmServer(); job = null; bonus.active = false; if (reg.probe.state === "waiting") reg.probe.state = "idle"; }
+          if (wasIn) { rearmServer(); job = null; bonus.active = false; haste.active = false; if (reg.probe.state === "waiting") reg.probe.state = "idle"; }
           wasIn = false; ticksIn = 0; return;
         }
         if (!wasIn) { wasIn = true; ticksIn = 0; reg.probe.worlds++; reg.probe = { state: "idle", text: "", worlds: reg.probe.worlds }; }
         ticksIn++;
         if (ticksIn % 100 === 0 && reg.client && reg.client.ok) { try { reg.scrubbed += kit.scrubNew(); } catch (e) { /* ignore */ } }
         if (ticksIn % 20 === 0) { try { armorTick(); } catch (e) { /* never break the game loop */ } }
+        if (ticksIn % 10 === 0) { try { heldTick(); } catch (e) { /* never break the game loop */ } }
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=10), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=11), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();
