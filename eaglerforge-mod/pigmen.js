@@ -23,7 +23,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v2";
+  var VERSION = "v3";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RIDER_NAME = "Pig Man Rider", MOUNT_NAME = "Nightmare";
@@ -123,7 +123,9 @@
 
   try {
     try { ModAPI.meta.title("Pig Man Riders"); ModAPI.meta.description("Pig men on black horses hunt you. Type /pigman."); ModAPI.meta.credits("Eamonn"); } catch (e) { /* optional */ }
+    /* ModAPI.player and ModAPI.world only exist after a mod asks for them (the other mods do, so with them loaded this worked by accident; alone it did not). */
     try { ModAPI.require("player"); } catch (e) { /* optional */ }
+    try { ModAPI.require("world"); } catch (e) { /* optional */ }
 
     var st = { on: true, mount: "horse", queue: [], credit: 0, spawned: 0, sent: 0, nextSpawn: 0, ticks: 0, wasIn: false, countNote: "not read yet", feedbackOff: false, gap: 50, lastMs: 0, slow: false, range: null };
     var FLAG_KEY = "pigmen.feedbackOff", ON_KEY = "pigmen.spawn";

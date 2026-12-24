@@ -8,12 +8,16 @@ const UUID = '12345678-1234-1234-1234-123456789abc';
 function boot(o) {
   o = o || {};
   const R = { chat: [], sent: [], listeners: {}, ents: o.ents || [], banners: [], store: Object.assign({}, o.store), clock: 1000000, dt: 50 };
-  const api = { flavour: 'injector', meta: { title() {}, description() {}, credits() {} }, require() {}, util: { str: s => s, unstr: s => s },
+  R.required = [];
+  const api = { flavour: 'injector', meta: { title() {}, description() {}, credits() {}, }, util: { str: s => s, unstr: s => s },
+    // like the real Injector: ModAPI.player / ModAPI.world appear only after some mod calls require('player') / require('world')
+    require(name) { R.required.push(name); if (name === 'player') api.player = playerObj; if (name === 'world') api.world = worldObj; },
     displayToChat: t => R.chat.push(t), addEventListener: (n, f) => { (R.listeners[n] = R.listeners[n] || []).push(f); } };
-  api.player = { posX: 100.4, posY: 64, posZ: -200.6, sendChatMessage: s => R.sent.push(s), getUniqueID: () => ({ toString: () => UUID }) };
-  if (o.noPos) { delete api.player.posX; }
-  if (o.noUuid) delete api.player.getUniqueID;
-  api.world = o.noEntities ? {} : { loadedEntityList: { size: () => R.ents.length, get: i => R.ents[i] } };
+  const playerObj = { posX: 100.4, posY: 64, posZ: -200.6, sendChatMessage: s => R.sent.push(s), getUniqueID: () => ({ toString: () => UUID }) };
+  if (o.noPos) { delete playerObj.posX; }
+  if (o.noUuid) delete playerObj.getUniqueID;
+  const worldObj = o.noEntities ? {} : { loadedEntityList: { size: () => R.ents.length, get: i => R.ents[i] } };
+  R.playerObj = playerObj; R.worldObj = worldObj;
   if (o.rd) api.mc = { gameSettings: { renderDistanceChunks: o.rd } };
   Date.now = () => R.clock;
   global.ModAPI = api;
@@ -81,7 +85,7 @@ const rider = (name) => ({ getCustomNameTag: () => name });
 }
 // ---------------------------------------------------------------- 3. /pigman: pacing, feedback, queue
 {
-  const g = boot({}); assert.ok(g.banners.some(b => /Pig Man Riders v2 loaded\. Natural spawns ON/.test(b.text) && /2e7d32/.test(b.css)), 'green box');
+  const g = boot({}); assert.ok(g.banners.some(b => /Pig Man Riders v3 loaded\. Natural spawns ON/.test(b.text) && /2e7d32/.test(b.css)), 'green box');
   const ev = g.type('/pigman'); assert.strictEqual(ev.preventDefault, true, 'the command is not sent to the game as text');
   assert.ok(g.plain().some(t => /Pig Man Rider coming: 1 on a Nightmare/.test(t)));
   g.tick(400);
@@ -145,6 +149,11 @@ const rider = (name) => ({ getCustomNameTag: () => name });
   const g4 = boot({ store }); g4.tick(5);
   assert.strictEqual(g4.sent[0], '/gamerule sendCommandFeedback true', 'restored on the next join'); assert.strictEqual(g4.store['pigmen.feedbackOff'], undefined);
   g4.type('/pigman feedback on'); assert.strictEqual(g4.sent[g4.sent.length - 1], '/gamerule sendCommandFeedback true');
+  // REGRESSION ("it says join a world first"): the mod alone must ask the game for the player AND the world, or ModAPI.world never exists
+  const g5 = boot({}); assert.ok(g5.required.indexOf('player') >= 0 && g5.required.indexOf('world') >= 0, 'requires player and world: ' + g5.required.join(','));
+  g5.type('/pigman'); assert.ok(!g5.plain().some(t => /Join a world first/.test(t)), 'no "join a world first" while you are in a world'); assert.ok(g5.plain().some(t => /Pig Man Rider coming/.test(t)));
+  // negative control: a game where nobody required the world really is "not in a world" for the mod
+  const g6 = boot({ noJoin: true }); delete global.ModAPI.world; g6.type('/pigman'); assert.ok(g6.plain().some(t => /Join a world first/.test(t)), 'the message still appears when there really is no world');
   // no ModAPI at all: it only says so
   delete global.ModAPI; const banners = []; global.document = { body: { appendChild(e) { banners.push(e.textContent); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(banners.some(t => /cannot run here/.test(t)));
