@@ -182,7 +182,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v11 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v12 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -352,7 +352,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v11', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v12', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -406,9 +406,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v11/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v12/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v11 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v12 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -424,16 +424,16 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v11/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
-  console.log('v11: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
+  assert.ok(/REDSTEEL REPORT v12/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  console.log('v12: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v11/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v12/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v11 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
-  console.log('v11: clean game: green banner, guard "unavailable" without the hook: ok');
+  assert.ok(g.banners.some(b => /Redsteel v12 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  console.log('v12: clean game: green banner, guard "unavailable" without the hook: ok');
 }
 // ================================================================ v7: the red tint (no texture pack needed), two independent hooks
 {
@@ -483,7 +483,7 @@ console.log('REDSTEEL TEST: PASSED');
   g.type('/forge tint off'); assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword')).color, -1, 'off'); assert.strictEqual(rgb(stack('x', true, GOLD)), 16777215, 'off (colour hook)'); assert.ok(g.plain().some(t => /Red tint .*: off/.test(t)));
   g.type('/forge tint on'); assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword')).color, TINT, 'on again');
   // 9. test mode: EVERYTHING turns red, even plain items, items without NBT and draws without a stack; a second command ends it
-  g.type('/forge tint all'); assert.ok(g.plain().some(t => /TEST: every item is painted red/.test(t)));
+  g.type('/forge tint all'); assert.ok(g.plain().some(t => /TEST: every item AND all worn armour is painted red/.test(t)));
   assert.strictEqual(draw(stack('Iron Sword', false)).color, TINT, 'test mode paints a plain item'); assert.strictEqual(draw(null).color, TINT, 'and a draw without a stack'); assert.strictEqual(rgb(stack('Iron Sword', false)), TINT_RGB, 'and the colour hook');
   assert.strictEqual(draw(stack('Iron Sword', false), 0x00FF00).color, 0x00FF00, 'but never an explicit colour');
   g.type('/forge tint all'); assert.strictEqual(draw(stack('Iron Sword', false)).color, -1, 'test mode off again');
@@ -497,7 +497,7 @@ console.log('REDSTEEL TEST: PASSED');
   // 11. a second copy of the mod does not wrap the wrappers again
   const before = H.nmcre_RenderItem_renderModel, beforeC = H.nmi_Item_getColorFromItemStack; delete require.cache[FILE]; global.ModAPI = g.client.api; require(FILE);
   assert.strictEqual(H.nmcre_RenderItem_renderModel, before, 'already wrapped: left alone'); assert.strictEqual(H.nmi_Item_getColorFromItemStack, beforeC, 'colour hook too');
-  console.log('v11: red tint: two hooks, ours by item or name, others untouched, name read once, off/on/test mode, counters, report, no double wrapping: ok');
+  console.log('v12: red tint: two hooks, ours by item or name, others untouched, name read once, off/on/test mode, counters, report, no double wrapping: ok');
 }
 // only the colour hook exists (a game that names the draw function differently): still hooked, and it says so
 {
@@ -508,7 +508,7 @@ console.log('REDSTEEL TEST: PASSED');
 {
   const g = boot({ client: { preload: (R, api) => { api.hooks.methods.something_else = function () {}; } } });
   g.type('/forge version'); assert.ok(g.plain().some(t => /red tint on: unavailable \(no RenderItem\.renderModel \/ Item\.getColorFromItemStack in the hook table\)/.test(t)), g.plain().slice(-2).join(' | '));
-  console.log('v11: only one hook / no hook found: reported, nothing breaks: ok');
+  console.log('v12: only one hook / no hook found: reported, nothing breaks: ok');
 }
 // ================================================================ v8: the armour (health, knockback resistance, speed, enchantments) and the set bonus
 {
@@ -533,7 +533,7 @@ console.log('REDSTEEL TEST: PASSED');
   g.startServer(); const srv = {}; g.server.recipes.forEach(r => { if (r.out && r.out.tag && r.out.tag.map.display) srv[r.out.tag.map.display.v.map.Name.v.replace(/§./g, '')] = r; });
   assert.ok(srv['Redsteel Chestplate'] && srv['Redsteel Chestplate'].out.tag.map.AttributeModifiers.v.items.length === 2, 'server has the armour modifiers too');
   const m = require(FILE); ['helmet', 'chestplate', 'leggings', 'boots'].forEach(k => { const c = m.giveCommand(m.findRecipe(k), 1); assert.ok(c.ok && c.len <= 100 && c.cmd.indexOf(SEC) < 0, k + ' /give: ' + c.cmd + ' ' + c.len); });
-  console.log('v11: armour: iron model, NO enchantments, +100 health each (+knockback immunity, +speed), ' + count + ' modifiers with unique uuids, server side, /give fallback fits: ok');
+  console.log('v12: armour: iron model, NO enchantments, +100 health each (+knockback immunity, +speed), ' + count + ' modifiers with unique uuids, server side, /give fallback fits: ok');
 }
 {
   // the set bonus: all four pieces worn (armorInventory is boots, leggings, chestplate, helmet) -> Resistance V + Regeneration III + a heal, once
@@ -566,7 +566,7 @@ console.log('REDSTEEL TEST: PASSED');
   // armour that cannot be read: nothing happens, and it says why
   const g4 = boot({}); g4.client.api.player.inventory.armorInventory = undefined; g4.tick(100); g4.type('/forge version');
   assert.strictEqual(g4.client.sent.filter(c => /^\/effect/.test(c)).length, 0); assert.ok(g4.plain().some(t => /armour set bonus on, not active, armour cannot read armorInventory/.test(t)), g4.plain().slice(-3).join(' | '));
-  console.log('v11: set bonus: applied once when complete, removed when a piece comes off, off/on, quiet refresh, never for a partial set, unreadable armour reported, /forge heal: ok');
+  console.log('v12: set bonus: applied once when complete, removed when a piece comes off, off/on, quiet refresh, never for a partial set, unreadable armour reported, /forge heal: ok');
 }
 // ================================================================ v9: the tooltip does not list the enchantments
 {
@@ -594,7 +594,7 @@ console.log('REDSTEEL TEST: PASSED');
   withEnch.forEach(n => { const rec = m.findRecipe(n.toLowerCase()), c = m.giveCommand(rec, 1);
     assert.ok(c.ok && c.len <= 100, n + ' /give fits: ' + c.cmd + ' ' + c.len);
     if (/HideFlags:1/.test(c.cmd)) kept++; else { dropped++; assert.ok(c.dropped.indexOf('hidden enchantment text') >= 0, n + ': a missing HideFlags is reported: ' + JSON.stringify(c.dropped)); } });
-  console.log('v11: HideFlags 1 on the ' + withEnch.length + ' enchanted tools (axe, shovel, hoe, bow), armour has no enchantments at all (no shimmer), power lines shown, server too, /give fallback ' + kept + ' with the flag / ' + dropped + ' without (reported): ok');
+  console.log('v12: HideFlags 1 on the ' + withEnch.length + ' enchanted tools (axe, shovel, hoe, bow), armour has no enchantments at all (no shimmer), power lines shown, server too, /give fallback ' + kept + ' with the flag / ' + dropped + ' without (reported): ok');
 }
 // ================================================================ v11: the Redsteel Pickaxe (iron, red, no enchantments) and its Haste while held
 {
@@ -622,6 +622,61 @@ console.log('REDSTEEL TEST: PASSED');
   g.type('/forge report'); assert.ok(/pickaxe Haste ACTIVE \(hand: Redsteel Pickaxe\), applied \d+x, removed \d+x/.test(g.panels[g.panels.length - 1]), 'report');
   // a hotbar that cannot be read: nothing happens
   const g2 = boot({}); g2.client.api.player.inventory.currentItem = 'x'; g2.tick(100); assert.strictEqual(g2.client.sent.filter(c => /^\/effect @p 3 /.test(c)).length, 0);
-  console.log('v11: Redsteel Pickaxe: iron, no enchantments, painted red; Haste only while held, no flicker, off after 2 s, slot switch, bonus off/on, quiet refresh, unreadable hotbar: ok');
+  console.log('v12: Redsteel Pickaxe: iron, no enchantments, painted red; Haste only while held, no flicker, off after 2 s, slot switch, bonus off/on, quiet refresh, unreadable hotbar: ok');
 }
-console.log('REDSTEEL v11 TESTS: PASSED');
+// ================================================================ v12: Redsteel armour is red on the BODY too (LayerArmorBase.renderLayer)
+{
+  // the real function: renderLayer(entity, f, f, f, f, f, f, f, armorSlot 4=helmet 3=chestplate 2=leggings 1=boots); it reads colorR/G/B just before drawing the model
+  const drawn = [];
+  const layer = function ($this, entity, f1, f2, f3, f4, f5, f6, f7, slot) { drawn.push({ r: $this.$colorR, g: $this.$colorG, b: $this.$colorB, slot }); return 'drawn'; };
+  const g = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcrel_LayerArmorBase_renderLayer = layer; } } });
+  const H = g.client.api.hooks.methods;
+  const piece = (name, tagged) => ({ $stackTagCompound: tagged === false ? null : {}, getDisplayName() { return name; }, getRef() { return this; } });
+  const body = (boots, legs, chest, helmet) => { const a = [boots, legs, chest, helmet]; return { getCurrentArmor: (i) => a[i] || null, getRef() { return this; } }; };   // getCurrentArmor(0) = boots ... (3) = helmet
+  const lay = () => ({ $colorR: 1, $colorG: 1, $colorB: 1, $alpha: 1 });
+  const draw = (obj, ent, slot) => { drawn.length = 0; const r = H.nmcrel_LayerArmorBase_renderLayer(obj, ent, 0, 0, 0, 0, 0, 0, 1, slot); return { c: drawn[0], r }; };
+  const RED = (c) => c && c.r === 1 && Math.abs(c.g - 0.24) < 1e-9 && Math.abs(c.b - 0.24) < 1e-9;
+  g.type('/forge version');
+  assert.ok(g.plain().some(t => /worn armour: hooked 1 armour-draw function\(s\)/.test(t)), 'hooked: ' + g.plain().slice(-3).join(' | '));
+  const me = body(piece(SEC + 'cRedsteel Boots'), piece(SEC + 'cRedsteel Leggings'), piece(SEC + 'cRedsteel Chestplate'), piece(SEC + 'cRedsteel Helmet'));
+  // 1. each slot: the right piece is looked at (armorSlot 4 = helmet = getCurrentArmor(3)), the colours are red DURING the call and back to normal AFTER it
+  [4, 3, 2, 1].forEach(slot => { const o = lay(), r = draw(o, me, slot); assert.ok(RED(r.c), 'slot ' + slot + ' is drawn red: ' + JSON.stringify(r.c)); assert.strictEqual(r.r, 'drawn', 'the original result is returned');
+    assert.deepStrictEqual([o.$colorR, o.$colorG, o.$colorB], [1, 1, 1], 'colours restored afterwards'); });
+  // 2. other armour is left alone, also another iron chestplate that carries NBT, an empty slot, and an entity without armour
+  const other = body(piece('Iron Boots'), null, piece(SEC + 'bMy Own Iron Chestplate'), piece('Cap', false));
+  [4, 3, 2, 1].forEach(slot => assert.deepStrictEqual(draw(lay(), other, slot).c, { r: 1, g: 1, b: 1, slot }, 'slot ' + slot + ': not ours, not painted'));
+  // a mixed set: only the Redsteel piece is red
+  const mixed = body(piece('Iron Boots'), null, piece(SEC + 'cRedsteel Chestplate'), null); assert.ok(RED(draw(lay(), mixed, 3).c)); assert.ok(!RED(draw(lay(), mixed, 1).c));
+  // 3. a piece the game cannot be asked about never breaks the drawing
+  const bad = { getCurrentArmor() { throw new Error('boom'); }, getRef() { return this; } }; assert.deepStrictEqual(draw(lay(), bad, 3).c, { r: 1, g: 1, b: 1, slot: 3 }); assert.strictEqual(draw(lay(), bad, 3).r, 'drawn');
+  // 4. off, on, test mode (paints all worn armour, even without looking at the entity)
+  g.type('/forge tint off'); assert.ok(!RED(draw(lay(), me, 3).c), 'off'); g.type('/forge tint on'); assert.ok(RED(draw(lay(), me, 3).c), 'on again');
+  g.type('/forge tint all'); assert.ok(RED(draw(lay(), other, 3).c), 'test mode paints any armour'); assert.ok(RED(draw(lay(), null, 1).c), 'and does not even need the entity'); g.type('/forge tint all'); assert.ok(!RED(draw(lay(), other, 3).c));
+  // 5. an error inside the game's own drawing still puts the colours back
+  const thrower = function ($this) { throw new Error('GL error'); }; const wrappedKey = 'nmcrel_LayerArmorBase_renderLayer'; const keep = H[wrappedKey];
+  // (call the wrapper around a throwing original by building a fresh game whose original throws)
+  const g2 = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcrel_LayerArmorBase_renderLayer = thrower; } } }); const o2 = lay();
+  assert.throws(() => g2.client.api.hooks.methods.nmcrel_LayerArmorBase_renderLayer(o2, me, 0, 0, 0, 0, 0, 0, 1, 3), /GL error/, 'the game\'s own error still propagates');
+  assert.deepStrictEqual([o2.$colorR, o2.$colorG, o2.$colorB], [1, 1, 1], 'but the colours are back to normal');
+  // 6. the counters and the report
+  g2.type('/forge version'); const line = g2.plain().filter(t => /worn armour:/.test(t)).pop();
+  assert.ok(/worn armour: hooked 1 armour-draw function\(s\), drawn 1 times, painted 1, errors 0 \(\$colorG\/\$colorB\)/.test(line), line);
+  g2.type('/forge report'); const rep2 = g2.panels[g2.panels.length - 1]; assert.ok(/worn armour: hooked 1 armour-draw function\(s\)/.test(rep2), 'the report has the worn-armour status'); assert.ok(/item-drawing hook names in this game: .*nmcrel_LayerArmorBase_renderLayer/.test(rep2), 'and lists the armour-draw hook name it can see');
+  console.log('v12: worn armour: each slot painted red only during its own draw call and restored, other armour untouched, errors never break drawing or leave the colours red, off/on/test mode, counters: ok');
+}
+// the colour fields have different names (or are missing): nothing is painted, it says so, drawing still works
+{
+  const g = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcrel_LayerArmorBase_renderLayer = function ($this) { return 'drawn'; }; } } });
+  const piece = { $stackTagCompound: {}, getDisplayName() { return SEC + 'cRedsteel Helmet'; }, getRef() { return this; } };
+  const ent = { getCurrentArmor: () => piece, getRef() { return this; } };
+  assert.strictEqual(g.client.api.hooks.methods.nmcrel_LayerArmorBase_renderLayer({ other: 1 }, ent, 0, 0, 0, 0, 0, 0, 1, 4), 'drawn');
+  g.type('/forge version'); assert.ok(g.plain().some(t => /painted 0, errors 0 \(colour fields not found\)/.test(t)), g.plain().slice(-3).join(' | '));
+  // no such draw function in this game
+  const g3 = boot({ client: { preload: (R, api) => { api.hooks.methods.something_else = function () {}; } } }); g3.type('/forge version');
+  assert.ok(g3.plain().some(t => /worn armour: unavailable \(LayerArmorBase\.renderLayer not in the hook table\)/.test(t)), g3.plain().slice(-3).join(' | '));
+  // a second copy of the mod does not wrap the wrapper again
+  const g4 = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcrel_LayerArmorBase_renderLayer = function () {}; } } }); const before = g4.client.api.hooks.methods.nmcrel_LayerArmorBase_renderLayer;
+  delete require.cache[FILE]; global.ModAPI = g4.client.api; require(FILE); assert.strictEqual(g4.client.api.hooks.methods.nmcrel_LayerArmorBase_renderLayer, before, 'already wrapped: left alone');
+  console.log('v12: unknown colour fields / no such function / second copy: reported or left alone, nothing breaks: ok');
+}
+console.log('REDSTEEL v12 TESTS: PASSED');

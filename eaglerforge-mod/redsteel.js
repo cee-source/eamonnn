@@ -38,7 +38,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v11";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v12";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -742,9 +742,58 @@
     function tintLine() {
       var n = 0, k; for (k in tintInfo.calls) n += tintInfo.calls[k];
       return "red tint " + (tintAll ? "TEST MODE (everything)" : tintOn ? "on" : "off") + ": " + tintInfo.state + "; hooks called " + n + " times; stacks with NBT seen " + tintInfo.seen +
-        ", ours " + tintInfo.ours + "; painted " + tintInfo.hits + "; errors " + tintInfo.errors;
+        ", ours " + tintInfo.ours + "; painted " + tintInfo.hits + "; errors " + tintInfo.errors +
+        " | worn armour: " + armorInfo.state + ", drawn " + armorInfo.calls + " times, painted " + armorInfo.hits + ", errors " + armorInfo.errors + (armorInfo.fields ? " (" + armorInfo.fields + ")" : "");
     }
     installTint();
+
+    /* ----- worn armour: paint it red on the body too (yours in third person, and other players' that wear it) -----
+       The inventory icon and the piece in your hand go through RenderItem (painted above). Armour on a body is drawn by LayerArmorBase.renderLayer(entity, ...,
+       armorSlot 1-4), which sets the GL colour from its own fields colorR/colorG/colorB (1.0 each) just before it draws an iron/gold/diamond/chain model. So for a
+       Redsteel piece those fields are set to red for the duration of that one call and put back afterwards. The armour texture is grey iron, so it turns red.
+       Only players who have this mod loaded see it red (it is drawn on THEIR screen). UNVERIFIED in the real game: the hook name and the field names. */
+    var armorInfo = { state: "not tried", calls: 0, hits: 0, errors: 0, fields: "" };
+    function slotStack(entity, slot) {
+      try {
+        var st = kit.wrap(entity).getCurrentArmor(slot - 1);          /* LayerArmorBase uses armorSlot 4..1 for helmet..boots: getCurrentArmor(armorSlot - 1) */
+        return st ? kit.raw(st) : null;
+      } catch (e) { return null; }
+    }
+    function installArmorTint() {
+      try {
+        var H = ModAPI.hooks && ModAPI.hooks.methods;
+        if (!H) { armorInfo.state = "unavailable (no hook table)"; return; }
+        var keys = Object.keys(H).filter(function (k) { return /_LayerArmorBase_renderLayer$/.test(k) && typeof H[k] === "function"; });
+        if (!keys.length) { armorInfo.state = "unavailable (LayerArmorBase.renderLayer not in the hook table)"; return; }
+        keys.forEach(function (k) {
+          var orig = H[k];
+          if (orig.__redsteelArmor) return;
+          var wrapped = function ($this) {
+            var restore = null;
+            try {
+              armorInfo.calls++;
+              if (tintOn && $this && typeof $this === "object") {
+                var a = arguments, entity = a[1], slot = a[a.length - 1], st = null;
+                if (tintAll) st = true; else if (typeof slot === "number" && entity) { st = slotStack(entity, slot); st = st && isTinted(st); }
+                if (st) {
+                  var kg = "$colorG" in $this ? "$colorG" : ("colorG" in $this ? "colorG" : null), kb = "$colorB" in $this ? "$colorB" : ("colorB" in $this ? "colorB" : null);
+                  if (kg && kb && typeof $this[kg] === "number" && typeof $this[kb] === "number") {
+                    restore = { o: $this, kg: kg, kb: kb, g: $this[kg], b: $this[kb] };
+                    $this[kg] = 0.24; $this[kb] = 0.24; armorInfo.hits++; armorInfo.fields = kg + "/" + kb;
+                  } else armorInfo.fields = "colour fields not found";
+                }
+              }
+            } catch (e) { armorInfo.errors++; restore = restore || null; }
+            try { return orig.apply(this, arguments); }
+            finally { if (restore) { restore.o[restore.kg] = restore.g; restore.o[restore.kb] = restore.b; } }
+          };
+          wrapped.__redsteelArmor = true;
+          H[k] = wrapped;
+        });
+        armorInfo.state = "hooked " + keys.length + " armour-draw function(s)";
+      } catch (e) { armorInfo.state = "failed: " + String(e && e.message || e).slice(0, 60); }
+    }
+    installArmorTint();
 
     /* ----- armour set bonus: all four Redsteel armour pieces worn = Resistance V (no damage from almost anything) + Regeneration III -----
        The armour already has +50 max health per piece, but Minecraft 1.8 caps what armour and enchantments can block (about 96%), so the last step to
@@ -1061,7 +1110,7 @@
         var arg = String((args && args[1]) || "").toLowerCase();
         if (arg === "all") {
           tintAll = !tintAll; if (tintAll) tintOn = true;
-          say(tintAll ? S + "eTEST: every item is painted red now. Open your inventory: if EVERYTHING looks red, the red paint works. Type /forge tint all again to stop."
+          say(tintAll ? S + "eTEST: every item AND all worn armour is painted red now. Open your inventory and look at yourself in third person (F5): if EVERYTHING looks red, the red paint works. Type /forge tint all again to stop."
             : S + "aTest mode off: only the Redsteel items are painted.");
           return;
         }
@@ -1111,7 +1160,7 @@
       o.push("ARMOUR BONUS: " + bonusLine());
       o.push("RED TINT: " + tintLine());
       o.push(" draw signature seen: " + (tintInfo.sig || "(none yet)") + "   hooks wrapped: " + (tintInfo.hooked.join(", ") || "(none)"));
-      try { o.push(" item-drawing hook names in this game: " + Object.keys(ModAPI.hooks.methods).filter(function (k) { return /_RenderItem_|_Item(Armor)?_getColorFromItemStack/.test(k); }).join(", ")); } catch (e) { o.push(" item-drawing hook names: unreadable"); }
+      try { o.push(" item-drawing hook names in this game: " + Object.keys(ModAPI.hooks.methods).filter(function (k) { return /_RenderItem_|_Item(Armor)?_getColorFromItemStack|_LayerArmorBase_/.test(k); }).join(", ")); } catch (e) { o.push(" item-drawing hook names: unreadable"); }
       o.push("CRASH GUARD (UUID hash): " + reg.guard + "   OLD RECIPES REPAIRED: " + reg.scrubbed + "   OLDER COPY LOADED: " + (reg.older ? "YES" : "no"));
       var c = reg.client;
       o.push("RECIPES: " + recipesLine().text);
@@ -1191,7 +1240,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=11), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=12), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();
