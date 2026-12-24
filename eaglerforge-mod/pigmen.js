@@ -5,9 +5,10 @@
  * and are angry at you from the moment they spawn (they hunt you). They spawn by themselves now and then, or on command.
  *
  * COMMANDS (typed in chat, never sent to the server):
- *   /pigman [n] [mount]    summon n riders (1-5) around you (mount: horse, spider or zombie; default horse = the Nightmare)
+ *   /pigman [n] [mount]    summon n riders (1-3) around you (mount: horse, spider or zombie; default horse = the Nightmare)
  *   /pigman spawn on|off   switch the natural spawning on or off (it is ON by default)
  *   /pigman mount <type>   the mount used by natural spawns (horse, spider, zombie)
+ *   /pigman clear          remove the riders and Nightmares near you
  *   /pigman status         what is going on
  *   /pigman feedback on    restore the command feedback in chat if a spawn was interrupted
  *
@@ -22,13 +23,14 @@
 (function () {
   "use strict";
 
-  var VERSION = "v1";
+  var VERSION = "v2";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RIDER_NAME = "Pig Man Rider", MOUNT_NAME = "Nightmare";
   var CMDS_PER_SECOND = 3;                    /* the chat sends at most this many commands per second (an op is not kicked for spam, but the game stays calm) */
-  var RING_MIN = 22, RING_MAX = 30;           /* riders appear this far from you */
-  var FIRST_SPAWN_S = 90, GAP_MIN_S = 180, GAP_MAX_S = 360, CAP = 2;   /* natural spawns: first after 90 s, then every 3-6 minutes, at most 2 alive */
+  var RING_MIN = 22, RING_MAX = 30;           /* riders appear this far from you when your render distance is large; see ringRange() */
+  var FIRST_SPAWN_S = 90, GAP_MIN_S = 180, GAP_MAX_S = 360, CAP = 1, HORSE_CAP = 2, MANUAL_MAX = 3;   /* natural spawns: first after 90 s, then every 3-6 minutes, at most 1 rider and 2 Nightmares alive */
+  var SLOW_GAP_MS = 90;                       /* the game counts as slow when the average time between two game ticks is above this (normal: 50) */
 
   /* ---------------------------------------------------------------- pure part: the command sequence (exported for tests) ---------- */
   /* mount definitions. "fix" = ordinary game commands that configure the mount once it is named H1. */
@@ -48,16 +50,22 @@
     var M = MOUNTS[o.mount] || MOUNTS.horse, P = "@e[name=P1]", c = [];
     c.push("/summon PigZombie " + o.px + " " + o.py + " " + o.pz + ' {CustomName:"P1",Riding:{id:"' + M.id + '"}}');
     c.push("/entitydata @e[type=" + M.id + ",x=" + o.px + ",y=" + o.py + ",z=" + o.pz + ',c=1] {CustomName:"H1"}');
-    c.push("/spreadplayers " + o.tx + " " + o.tz + " 0 5 false @e[name=H1]");       /* onto the surface, away from you; the rider goes along */
+    c.push("/spreadplayers " + o.tx + " " + o.tz + " 0 " + (o.spread || 3) + " false @e[name=H1]");       /* onto the surface, away from you; the rider goes along */
     M.fix.forEach(function (x) { c.push(x); });
-    c.push("/entitydata " + P + " {Anger:32767s,PersistenceRequired:1b}");          /* angry: from now on it hunts */
+    c.push("/entitydata " + P + " {Anger:32767s}");                                  /* angry: from now on it hunts (it may despawn when you are far away) */
     if (o.uuid) c.push("/entitydata " + P + ' {HurtBy:"' + o.uuid + '"}');          /* you are its target, even without a line of sight */
-    c.push("/entitydata " + P + ' {Attributes:[{Name:"generic.followRange",Base:64d}]}');
     c.push("/replaceitem entity " + P + " slot.weapon 267");                          /* iron sword */
     ARMOUR.forEach(function (a) { c.push("/replaceitem entity " + P + " slot.armor." + a[0] + " " + a[1] + " 1 0 {display:{color:0}}"); });   /* black leather */
     c.push("/entitydata " + P + ' {CustomName:"' + RIDER_NAME + '",DropChances:[0.25F,0.25F,0.25F,0.25F,0.25F]}');
     c.push("/entitydata @e[name=H1] " + '{CustomName:"' + M.name + '"}');
     return c;
+  }
+  /** Remove riders: /kill needs exactly ONE match in this game version, so "c=1" (the nearest one) is repeated. */
+  function clearCommands(riders, horses) {
+    var out = [], i;
+    for (i = 0; i < riders; i++) out.push("/kill @e[type=PigZombie,c=1]");
+    for (i = 0; i < horses; i++) out.push("/kill @e[name=" + MOUNT_NAME + ",c=1]");
+    return out;
   }
   /** One rider's whole batch is wrapped in "no command feedback" so the chat is not flooded. */
   function batch(seqs) {
@@ -73,13 +81,21 @@
     });
     return list;
   }
-  /** A point RING_MIN..RING_MAX blocks from (px, pz) in a random direction. rnd() returns [0,1). */
-  function ringPoint(px, pz, rnd) {
-    var a = rnd() * Math.PI * 2, r = RING_MIN + rnd() * (RING_MAX - RING_MIN);
+  /** Where riders may appear, from your render distance in chunks (the game only has land loaded that far; asking /spreadplayers for a spot outside it
+   *  makes the game GENERATE new terrain, which freezes a browser game). Always at least 4 blocks of margin inside the loaded land. */
+  function ringRange(chunks) {
+    var rd = typeof chunks === "number" && chunks >= 2 ? chunks : 2;
+    var safe = rd * 16 - 14;                                  /* blocks from you that are certainly loaded */
+    var spread = 3, max = Math.max(9, Math.min(RING_MAX, safe - spread - 3)), min = Math.max(6, Math.min(RING_MIN, max - 8));
+    return { min: min, max: max, spread: spread };
+  }
+  /** A point range.min..range.max blocks from (px, pz) in a random direction. rnd() returns [0,1). */
+  function ringPoint(px, pz, rnd, range) {
+    var R = range || { min: RING_MIN, max: RING_MAX }, a = rnd() * Math.PI * 2, r = R.min + rnd() * (R.max - R.min);
     return { x: Math.round(px + Math.cos(a) * r), z: Math.round(pz + Math.sin(a) * r) };
   }
 
-  var api = { sequence: sequence, batch: batch, checkCommands: checkCommands, ringPoint: ringPoint, MOUNTS: MOUNTS, ARMOUR: ARMOUR,
+  var api = { sequence: sequence, batch: batch, checkCommands: checkCommands, ringPoint: ringPoint, ringRange: ringRange, clearCommands: clearCommands, MANUAL_MAX: MANUAL_MAX, HORSE_CAP: HORSE_CAP, SLOW_GAP_MS: SLOW_GAP_MS, MOUNTS: MOUNTS, ARMOUR: ARMOUR,
     RING_MIN: RING_MIN, RING_MAX: RING_MAX, CAP: CAP, RIDER_NAME: RIDER_NAME, MOUNT_NAME: MOUNT_NAME, VERSION: VERSION };
   if (typeof module === "object" && module && module.exports) module.exports = api;
 
@@ -109,7 +125,7 @@
     try { ModAPI.meta.title("Pig Man Riders"); ModAPI.meta.description("Pig men on black horses hunt you. Type /pigman."); ModAPI.meta.credits("Eamonn"); } catch (e) { /* optional */ }
     try { ModAPI.require("player"); } catch (e) { /* optional */ }
 
-    var st = { on: true, mount: "horse", queue: [], credit: 0, spawned: 0, sent: 0, nextSpawn: 0, ticks: 0, wasIn: false, countNote: "not read yet", feedbackOff: false };
+    var st = { on: true, mount: "horse", queue: [], credit: 0, spawned: 0, sent: 0, nextSpawn: 0, ticks: 0, wasIn: false, countNote: "not read yet", feedbackOff: false, gap: 50, lastMs: 0, slow: false, range: null };
     var FLAG_KEY = "pigmen.feedbackOff", ON_KEY = "pigmen.spawn";
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     if (store(ON_KEY) === "off") st.on = false;
@@ -134,29 +150,38 @@
       if (text.length > MAX_CMD || text.indexOf(S) >= 0) throw new Error("refused: " + text.slice(0, 50));
       ModAPI.player.sendChatMessage(ModAPI.util.str(text));
     }
-    /** How many riders are alive in the loaded world (null = cannot read the entity list). Newest entities first, at most 400 looked at. */
-    function riderCount() {
+    /** How many riders and Nightmares are alive in the loaded world ({ riders, horses }, or null = cannot read the entity list). Newest entities first, at most 400 looked at. */
+    function countAlive() {
       try {
-        var list = ModAPI.world.loadedEntityList, size = list.size(), n = 0, i, e, nm;
+        var list = ModAPI.world.loadedEntityList, size = list.size(), r = 0, h = 0, i, e, nm;
         if (typeof size !== "number") return null;
         for (i = size - 1; i >= Math.max(0, size - 400); i--) {
           e = list.get(i);
           nm = typeof e.getCustomNameTag === "function" ? e.getCustomNameTag() : "";
           nm = typeof nm === "string" ? nm : String(ModAPI.util.unstr(nm && typeof nm.getRef === "function" ? nm.getRef() : nm));
-          if (nm === RIDER_NAME) n++;
+          if (nm === RIDER_NAME) r++; else if (nm === MOUNT_NAME) h++;
         }
-        return n;
+        return { riders: r, horses: h };
       } catch (e2) { return null; }
+    }
+    /** Your render distance in chunks (UNVERIFIED field name, as in villagetown.js); 2 = the smallest the game allows when it cannot be read. */
+    function renderChunks() {
+      try {
+        var gs = ModAPI.mc.gameSettings, v = gs.renderDistanceChunks;
+        if (typeof v !== "number" && typeof gs.getCorrective === "function") v = gs.getCorrective().renderDistanceChunks;
+        return typeof v === "number" && v >= 2 && v <= 32 ? v : null;
+      } catch (e) { return null; }
     }
 
     /** Queue n riders. Returns a message for the player. */
     function summon(n, mount, natural) {
       var p = pos();
       if (!p) return "I cannot read your position, so nothing was summoned.";
-      var uuid = playerUuid(), seqs = [], i, t;
+      var uuid = playerUuid(), seqs = [], i, t, range = ringRange(renderChunks());
+      st.range = range;
       for (i = 0; i < n; i++) {
-        t = ringPoint(p.x, p.z, Math.random);
-        seqs.push(sequence({ px: p.x, py: p.y, pz: p.z, tx: t.x, tz: t.z, mount: mount, uuid: uuid }));
+        t = ringPoint(p.x, p.z, Math.random, range);
+        seqs.push(sequence({ px: p.x, py: p.y, pz: p.z, tx: t.x, tz: t.z, mount: mount, uuid: uuid, spread: range.spread }));
       }
       var cmds = checkCommands(batch(seqs));
       cmds.forEach(function (c) { st.queue.push(c); });
@@ -168,10 +193,12 @@
     function scheduleNext(afterSeconds) { st.nextSpawn = st.ticks + Math.round(20 * afterSeconds); }
 
     function statusLines() {
-      var alive = riderCount();
+      var alive = countAlive(), rc = renderChunks(), range = ringRange(rc);
       return [
         S + "6Pig Man Riders " + VERSION + S + "7: natural spawns " + (st.on ? S + "aON" : S + "cOFF") + S + "7, mount for natural spawns: " + st.mount + ", spawned so far: " + st.spawned,
-        S + "7commands waiting: " + st.queue.length + ", sent: " + st.sent + ", alive near you: " + (alive === null ? "cannot read the entity list" : alive) + (st.on && st.nextSpawn > st.ticks ? ", next natural spawn in about " + Math.round((st.nextSpawn - st.ticks) / 20) + " s" : "")
+        S + "7commands waiting: " + st.queue.length + ", sent: " + st.sent + ", alive: " + (alive === null ? "cannot read the entity list" : alive.riders + " riders, " + alive.horses + " Nightmares") +
+          (st.on && st.nextSpawn > st.ticks ? ", next natural spawn in about " + Math.round((st.nextSpawn - st.ticks) / 20) + " s" : ""),
+        S + "7render distance " + (rc === null ? "unknown (counted as 2 chunks)" : rc + " chunks") + ": riders appear " + range.min + "-" + range.max + " blocks away. Game speed: " + (st.slow ? S + "cSLOW (natural spawns wait)" : S + "aok") + S + "7 (" + Math.round(st.gap) + " ms per tick, normal 50)."
       ];
     }
 
@@ -191,6 +218,14 @@
         say(S + "7Mount for natural spawns: " + S + "a" + st.mount + S + "7 (horse = the Nightmare, spider, zombie). A horse only chases if its rider can steer it; a spider hunts in the dark; a zombie always hunts.");
         return;
       }
+      if (sub === "clear") {
+        if (!inWorld()) { say(S + "cJoin a world first."); return; }
+        var al = countAlive(), cmds = clearCommands(al ? al.riders + 1 : MANUAL_MAX, al ? al.horses + 1 : MANUAL_MAX);   /* one more than counted, in case one was missed */
+        st.queue.length = 0;
+        cmds.forEach(function (c) { st.queue.push(c); });
+        say(S + "7Removing the Pig Man Riders and Nightmares near you (" + cmds.length + " commands). Errors in red just mean there was nothing left to remove.");
+        return;
+      }
       if (sub === "feedback") {
         try { sendCmd("/gamerule sendCommandFeedback true"); st.feedbackOff = false; store(FLAG_KEY, null); say(S + "aCommand feedback is back on."); } catch (e) { say(S + "cCould not send: " + e); }
         return;
@@ -199,12 +234,13 @@
       var n = 1, mount = st.mount, i, a;
       for (i = 0; i < args.length; i++) {
         a = String(args[i]).toLowerCase();
-        if (/^\d+$/.test(a)) n = Math.max(1, Math.min(5, parseInt(a, 10)));
+        if (/^\d+$/.test(a)) n = Math.max(1, Math.min(MANUAL_MAX, parseInt(a, 10)));
         else if (a === "nightmare") mount = "horse";
         else if (MOUNTS[a]) mount = a;
-        else if (a) { say(S + "7Usage: /pigman [1-5] [horse|spider|zombie], /pigman spawn on|off, /pigman mount <type>, /pigman status"); return; }
+        else if (a) { say(S + "7Usage: /pigman [1-3] [horse|spider|zombie], /pigman spawn on|off, /pigman mount <type>, /pigman clear, /pigman status"); return; }
       }
       if (!inWorld()) { say(S + "cJoin a world first."); return; }
+      if (st.slow && n > 1) { n = 1; say(S + "eYour game is running slowly, so only one rider is summoned."); }
       var err = summon(n, mount, false);
       if (err) { say(S + "c" + err); return; }
       say(S + "cPig Man Rider" + (n > 1 ? "s" : "") + " coming: " + n + " on " + (mount === "horse" ? "a Nightmare" : "a " + mount) + (n > 1 ? " each" : "") + ". It takes about " + Math.ceil(n * 17 / CMDS_PER_SECOND) + " seconds; they hunt you.");
@@ -231,6 +267,10 @@
           if (store(FLAG_KEY) === "1") { try { sendCmd("/gamerule sendCommandFeedback true"); } catch (e) { /* ignore */ } store(FLAG_KEY, null); st.feedbackOff = false; }   /* an earlier spawn was interrupted */
         }
         st.ticks++;
+        /* how fast is the game running? (average time between two game ticks; normal is 50 ms). While it is slow nothing new is spawned. */
+        var ms = Date.now();
+        if (st.lastMs) { var dt = Math.min(1000, ms - st.lastMs); st.gap = st.gap * 0.95 + dt * 0.05; st.slow = st.gap > SLOW_GAP_MS; }
+        st.lastMs = ms;
         /* send queued commands, at most CMDS_PER_SECOND per second, never in a burst after a lag spike */
         if (st.queue.length) {
           st.credit = Math.min(1.5, st.credit + CMDS_PER_SECOND / 20);
@@ -240,11 +280,12 @@
             if (!st.queue.length && st.feedbackOff) { st.feedbackOff = false; store(FLAG_KEY, null); }
           }
         }
-        /* natural spawn */
+        /* natural spawn: only when nothing is queued, the game is not slow, and few of them are alive */
         if (st.on && st.ticks >= st.nextSpawn && !st.queue.length) {
-          var alive = riderCount();
-          st.countNote = alive === null ? "cannot read" : String(alive);
-          if (alive !== null && alive >= CAP) { scheduleNext(60); return; }
+          if (st.slow) { scheduleNext(60); return; }
+          var alive = countAlive();
+          st.countNote = alive === null ? "cannot read" : alive.riders + "/" + alive.horses;
+          if (alive !== null && (alive.riders >= CAP || alive.horses >= HORSE_CAP)) { scheduleNext(60); return; }
           var err = summon(1, st.mount, true);
           if (!err) say(S + "cA Pig Man Rider is hunting you!");
           scheduleNext(GAP_MIN_S + Math.random() * (GAP_MAX_S - GAP_MIN_S));
