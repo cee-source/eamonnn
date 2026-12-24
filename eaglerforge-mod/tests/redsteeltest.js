@@ -181,7 +181,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 11, 'client registered 11 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v6 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v7 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 11, 'server registered 11 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -351,7 +351,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v6', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v7', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 11 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -405,9 +405,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v6/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v7/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v6 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v7 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -423,62 +423,87 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v6/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
-  console.log('v6: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
+  assert.ok(/REDSTEEL REPORT v7/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  console.log('v7: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v6/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v7/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v6 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
-  console.log('v6: clean game: green banner, guard "unavailable" without the hook: ok');
+  assert.ok(g.banners.some(b => /Redsteel v7 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  console.log('v7: clean game: green banner, guard "unavailable" without the hook: ok');
 }
-// ================================================================ v6: the red tint (no texture pack needed)
+// ================================================================ v7: the red tint (no texture pack needed), two independent hooks
 {
-  const TINT = 0xFFFF3C3C | 0;
-  // the real draw function is RenderItem.renderModel(model, color, stack): -1 means "no tint". A fake with the same shape records what it got.
+  const TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C;
+  // the real draw function is RenderItem.renderModel(model, color, stack): -1 means "no tint"; the real colour function is
+  // Item.getColorFromItemStack(stack, pass) (16777215 = white = no tint). Fakes with the same shape record what they got.
   const seen = [];
   const draw3 = function ($this, model, color, stack) { seen.push(color); return 'drawn'; };
   const draw2 = function ($this, model, stack) { seen.push('two-arg'); return 'drawn2'; };
-  const g = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcre_RenderItem_renderModel = draw3; api.hooks.methods.nmcre_RenderItem_renderModel1 = draw2; api.hooks.methods.nmcre_RenderItem_renderItem = function () { return 'other'; }; } } });
-  const H = g.client.api.hooks.methods;
+  const colour = function ($this, stack, pass) { return 16777215; };
+  let g = boot({ client: { preload: (R, api) => { const m = api.hooks.methods; m.nmcre_RenderItem_renderModel = draw3; m.nmcre_RenderItem_renderModel1 = draw2;
+    m.nmcre_RenderItem_renderItem = function () { return 'other'; }; m.nmi_Item_getColorFromItemStack = colour; m.nmi_ItemArmor_getColorFromItemStack = function () { return 11674146; }; } } });
+  const H = g.client.api.hooks.methods, GOLD = g.client.items.golden_sword, BRICK = g.client.items.netherbrick;
   let nameReads = 0;
-  const stack = (name, hasTag) => ({ $stackTagCompound: hasTag === false ? null : {}, getDisplayName() { nameReads++; return name; }, getRef() { return this; } });
+  const stack = (name, hasTag, item) => ({ $item: item || g.client.items.diamond_pickaxe, $stackTagCompound: hasTag === false ? null : {}, getDisplayName() { nameReads++; return name; }, getRef() { return this; } });
   const model = { quads: [], getRef() { return this; } };
   const draw = (st, color) => { seen.length = 0; const r = H.nmcre_RenderItem_renderModel(null, model, color === undefined ? -1 : color, st); return { color: seen[0], r }; };
+  const rgb = (st) => H.nmi_Item_getColorFromItemStack(null, st, 0);
   g.type('/forge version');
-  assert.ok(g.plain().some(t => /red tint: on, hooked 2 draw function\(s\)/.test(t)), 'the two renderModel functions are hooked, the others are left alone: ' + g.plain().slice(-2).join(' | '));
-  assert.ok(!H.nmcre_RenderItem_renderItem.__redsteelTint, 'unrelated functions are not wrapped');
-  // 1. our items are painted red, whatever the colour codes in the name
+  assert.ok(g.plain().some(t => /red tint on: hooked 2 draw \+ 1 colour function\(s\)/.test(t)), 'hooks found: ' + g.plain().slice(-2).join(' | '));
+  assert.ok(!H.nmcre_RenderItem_renderItem.__redsteelTint, 'unrelated functions are not wrapped'); assert.ok(!H.nmi_ItemArmor_getColorFromItemStack.__redsteelTint, 'the leather armour colour function is left alone');
+  // 1. draw hook: our items are painted red, whatever the colour codes in the name
   assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword')).color, TINT, 'sword'); assert.strictEqual(draw(stack(SEC + 'cOver Blade')).color, TINT, 'over blade');
   assert.strictEqual(draw(stack(SEC + 'cRedsteel Ingot')).color, TINT, 'ingot'); assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword')).r, 'drawn', 'the original result is returned');
   // 2. everything else is untouched
-  assert.strictEqual(draw(stack(SEC + 'cRedsteel Helmet')).color, -1, 'dyed leather armour keeps its own colour');
-  assert.strictEqual(draw(stack('Iron Sword')).color, -1);
+  assert.strictEqual(draw(stack(SEC + 'cRedsteel Helmet')).color, -1, 'dyed leather armour keeps its own colour'); assert.strictEqual(draw(stack('Iron Sword')).color, -1);
   assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword'), 0x00FF00).color, 0x00FF00, 'an explicit colour is never replaced');
   nameReads = 0; assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword', false)).color, -1, 'no NBT: not ours'); assert.strictEqual(nameReads, 0, 'and its name is not even read (draw calls happen hundreds of times a frame)');
-  // 3. the name of one stack is read once, not on every frame
+  // 3. detection by item: ANY golden sword or Nether brick that carries NBT is ours, with no name needed (and no name read)
+  nameReads = 0; assert.strictEqual(draw(stack('whatever', true, GOLD)).color, TINT, 'golden sword with NBT'); assert.strictEqual(draw(stack('whatever', true, BRICK)).color, TINT, 'nether brick with NBT');
+  assert.strictEqual(nameReads, 0, 'identified by item, the name was not read'); assert.strictEqual(draw(stack('plain golden sword', false, GOLD)).color, -1, 'a golden sword without NBT is a normal one');
+  // 4. the name of one stack is read once, not on every frame
   const one = stack(SEC + 'cRedsteel Sword'); nameReads = 0; for (let i = 0; i < 50; i++) draw(one); assert.strictEqual(nameReads, 1, 'cached per stack');
-  // 4. a variant without colour or without stack passes through untouched
+  // 5. the colour hook (how dyed leather is coloured): ours answer red, everything else keeps the game's own answer
+  assert.strictEqual(rgb(stack(SEC + 'cRedsteel Sword', true, GOLD)), TINT_RGB, 'colour hook, sword'); assert.strictEqual(rgb(stack('x', true, BRICK)), TINT_RGB, 'colour hook, ingot');
+  assert.strictEqual(rgb(stack('Iron Sword')), 16777215, 'colour hook, normal item'); assert.strictEqual(rgb(stack('x', false, GOLD)), 16777215, 'colour hook, golden sword without NBT');
+  assert.strictEqual(rgb(null), 16777215, 'colour hook, no stack');
+  // 6. a variant without colour or without stack passes through untouched
   seen.length = 0; assert.strictEqual(H.nmcre_RenderItem_renderModel1(null, model, stack(SEC + 'cRedsteel Sword')), 'drawn2'); assert.strictEqual(seen[0], 'two-arg');
-  // 5. a name that cannot be read never breaks drawing
+  // 7. a name that cannot be read never breaks drawing
   const bad = { $stackTagCompound: {}, getDisplayName() { throw new Error('boom'); }, getRef() { return this; } };
-  assert.strictEqual(draw(bad).color, -1); assert.strictEqual(draw(bad).r, 'drawn');
-  // 6. switch it off and on
-  g.type('/forge tint off'); assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword')).color, -1, 'off'); assert.ok(g.plain().some(t => /Red tint .*: off/.test(t)));
+  assert.strictEqual(draw(bad).color, -1); assert.strictEqual(draw(bad).r, 'drawn'); assert.strictEqual(rgb(bad), 16777215);
+  // 8. switch it off and on
+  g.type('/forge tint off'); assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword')).color, -1, 'off'); assert.strictEqual(rgb(stack('x', true, GOLD)), 16777215, 'off (colour hook)'); assert.ok(g.plain().some(t => /Red tint .*: off/.test(t)));
   g.type('/forge tint on'); assert.strictEqual(draw(stack(SEC + 'cRedsteel Sword')).color, TINT, 'on again');
-  g.type('/forge report'); assert.ok(/RED TINT: on, hooked 2 draw function\(s\), painted \d+ times, errors \d+/.test(g.panels[g.panels.length - 1]), 'report line');
-  // 7. a second copy of the mod does not wrap the wrapper again
-  const before = H.nmcre_RenderItem_renderModel; delete require.cache[FILE]; global.ModAPI = g.client.api; require(FILE);
-  assert.strictEqual(H.nmcre_RenderItem_renderModel, before, 'already wrapped: left alone');
-  console.log('v6: red tint: ours painted red, others untouched, name read once per stack, off/on, no double wrapping: ok');
+  // 9. test mode: EVERYTHING turns red, even plain items, items without NBT and draws without a stack; a second command ends it
+  g.type('/forge tint all'); assert.ok(g.plain().some(t => /TEST: every item is painted red/.test(t)));
+  assert.strictEqual(draw(stack('Iron Sword', false)).color, TINT, 'test mode paints a plain item'); assert.strictEqual(draw(null).color, TINT, 'and a draw without a stack'); assert.strictEqual(rgb(stack('Iron Sword', false)), TINT_RGB, 'and the colour hook');
+  assert.strictEqual(draw(stack('Iron Sword', false), 0x00FF00).color, 0x00FF00, 'but never an explicit colour');
+  g.type('/forge tint all'); assert.strictEqual(draw(stack('Iron Sword', false)).color, -1, 'test mode off again');
+  // 10. the counters and the report
+  g.type('/forge version'); const last = g.plain().filter(t => /red tint on:/.test(t)).pop();
+  assert.ok(/hooks called [1-9]\d* times; stacks with NBT seen [1-9]\d*, ours [1-9]\d*; painted [1-9]\d*; errors 0/.test(last), 'counters: ' + last);
+  g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
+  assert.ok(/RED TINT: red tint on: hooked 2 draw \+ 1 colour function\(s\); hooks called \d+ times; stacks with NBT seen \d+, ours \d+; painted \d+; errors \d+/.test(rep), 'report line');
+  assert.ok(/draw signature seen: nmcre_RenderItem_renderModel\((null|object),object,int,object\)/.test(rep), 'the report shows what the draw function receives: ' + (/draw signature seen:.*/.exec(rep) || [''])[0]);
+  assert.ok(/item-drawing hook names in this game: .*nmcre_RenderItem_renderModel.*nmi_Item_getColorFromItemStack/.test(rep), 'the report lists the hook names it can see');
+  // 11. a second copy of the mod does not wrap the wrappers again
+  const before = H.nmcre_RenderItem_renderModel, beforeC = H.nmi_Item_getColorFromItemStack; delete require.cache[FILE]; global.ModAPI = g.client.api; require(FILE);
+  assert.strictEqual(H.nmcre_RenderItem_renderModel, before, 'already wrapped: left alone'); assert.strictEqual(H.nmi_Item_getColorFromItemStack, beforeC, 'colour hook too');
+  console.log('v7: red tint: two hooks, ours by item or name, others untouched, name read once, off/on/test mode, counters, report, no double wrapping: ok');
+}
+// only the colour hook exists (a game that names the draw function differently): still hooked, and it says so
+{
+  const g = boot({ client: { preload: (R, api) => { api.hooks.methods.nmi_Item_getColorFromItemStack = function () { return 16777215; }; } } });
+  g.type('/forge version'); assert.ok(g.plain().some(t => /red tint on: hooked 0 draw \+ 1 colour function\(s\)/.test(t)), g.plain().slice(-2).join(' | '));
 }
 // no draw function in the hook table (other game version): nothing happens, and it says so
 {
   const g = boot({ client: { preload: (R, api) => { api.hooks.methods.something_else = function () {}; } } });
-  g.type('/forge version'); assert.ok(g.plain().some(t => /red tint: on, unavailable \(RenderItem\.renderModel not found\)/.test(t)), g.plain().slice(-2).join(' | '));
-  const g2 = boot({}); g2.client.api.hooks = undefined;
-  console.log('v6: no hook found: reported, nothing breaks: ok');
+  g.type('/forge version'); assert.ok(g.plain().some(t => /red tint on: unavailable \(no RenderItem\.renderModel \/ Item\.getColorFromItemStack in the hook table\)/.test(t)), g.plain().slice(-2).join(' | '));
+  console.log('v7: only one hook / no hook found: reported, nothing breaks: ok');
 }
-console.log('REDSTEEL v6 TESTS: PASSED');
+console.log('REDSTEEL v7 TESTS: PASSED');

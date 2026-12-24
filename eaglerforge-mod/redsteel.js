@@ -35,7 +35,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v6";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v7";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -631,13 +631,22 @@
     try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { reg.older = false; }       // v1/v2 registry: an older copy is loaded too
 
     /* ----- red tint: paint the Redsteel Sword, Over Blade and Redsteel Ingot red WITHOUT a texture pack -----
-       A texture pack was the only way to change a sword's picture, and it did not take on your game. So the mod does it while the game
-       draws the item: RenderItem.renderModel(model, color, stack) multiplies the picture by "color" (-1 = no tint); for our items the
-       color becomes red. The golden sword's yellow turns red, the ingot's brown turns deep red. Works from the hook table the crash
-       report showed (ModAPI.hooks.methods.<package>_<Class>_<method>); if the names differ it just does nothing. UNVERIFIED in the game. */
-    var TINT = 0xFFFF3C3C | 0, TINT_NAME = /Redsteel Sword|Over Blade|Redsteel Ingot/, tintOn = true;
-    var tintInfo = { state: "not tried", hooked: 0, hits: 0, errors: 0 };
+       A texture pack was the only way to change a sword's picture, and it did not take on the user's game. So the mod does it while the
+       game draws the item. Two independent hooks (the hook table is ModAPI.hooks.methods.<package>_<Class>_<method>, as in the crash report):
+        1. RenderItem.renderModel(model, color, stack): "color" multiplies the picture, -1 means no tint; for our items it becomes red.
+        2. Item.getColorFromItemStack(stack, pass): flat items are drawn with a tint index, and this is the very method that colours dyed
+           leather armour; for our items it answers red.
+       Ours = a golden sword or Nether brick that carries NBT (only this mod makes those), or a stack named Redsteel Sword / Over Blade /
+       Redsteel Ingot. "/forge tint all" paints EVERY item red for a test: if everything turns red the hooks work. UNVERIFIED in the game. */
+    var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel Sword|Over Blade|Redsteel Ingot/, tintOn = true, tintAll = false;
+    var tintInfo = { state: "not tried", hooked: [], hits: 0, errors: 0, seen: 0, ours: 0, calls: {}, sig: "" };
     var tintCache = typeof WeakMap === "function" ? new WeakMap() : null;
+    var goldRaw, brickRaw, refTries = 0;
+    function tintRefs() {
+      if (goldRaw !== undefined || refTries >= 30) return;
+      refTries++;
+      try { goldRaw = kit.itemRaw("golden_sword"); brickRaw = kit.itemRaw("netherbrick"); } catch (e) { goldRaw = undefined; brickRaw = undefined; }
+    }
     function tintName(o) {
       try { return TINT_NAME.test(kit.jstr(kit.wrap(o).getDisplayName()).replace(/\u00a7./g, "")); } catch (e) { return false; }
     }
@@ -646,7 +655,10 @@
       if (t == null) return false;                              /* no NBT: cannot be one of ours (also true for the baked model argument) */
       var c = tintCache && tintCache.get(o);
       if (c && c.t === t) return c.r;
-      var r = tintName(o);
+      tintRefs();
+      var it = o.$item !== undefined ? o.$item : o.item;
+      var r = !!(it != null && goldRaw != null && (it === goldRaw || it === brickRaw)) || tintName(o);
+      tintInfo.seen++; if (r) tintInfo.ours++;
       if (tintCache) tintCache.set(o, { t: t, r: r });
       return r;
     }
@@ -654,31 +666,53 @@
       try {
         var H = ModAPI.hooks && ModAPI.hooks.methods;
         if (!H) { tintInfo.state = "unavailable (no hook table)"; return; }
-        var keys = Object.keys(H).filter(function (k) { return /_RenderItem_renderModel/.test(k) && typeof H[k] === "function"; });
-        if (!keys.length) { tintInfo.state = "unavailable (RenderItem.renderModel not found)"; return; }
-        keys.forEach(function (k) {
+        var draw = Object.keys(H).filter(function (k) { return /_RenderItem_renderModel/.test(k) && typeof H[k] === "function"; });
+        var color = Object.keys(H).filter(function (k) { return /_Item_getColorFromItemStack$/.test(k) && typeof H[k] === "function"; });
+        draw.forEach(function (k) {
           var orig = H[k];
           if (orig.__redsteelTint) return;
           var wrapped = function () {
             try {
+              tintInfo.calls[k] = (tintInfo.calls[k] || 0) + 1;
               var a = arguments, ci = -1, i, o;
               if (tintOn) {
                 for (i = 1; i < a.length; i++) if (a[i] === -1) { ci = i; break; }
                 if (ci > 0) {
-                  for (i = 1; i < a.length; i++) {
+                  if (tintAll) { a[ci] = TINT; tintInfo.hits++; }
+                  else for (i = 1; i < a.length; i++) {
                     o = a[i];
                     if (i !== ci && o && typeof o === "object" && isTinted(o)) { a[ci] = TINT; tintInfo.hits++; break; }
                   }
+                  if (!tintInfo.sig) tintInfo.sig = k + "(" + Array.prototype.map.call(a, function (x) { return x === null ? "null" : typeof x === "number" ? "int" : typeof x; }).join(",") + ")";
                 }
               }
             } catch (e) { tintInfo.errors++; }
             return orig.apply(this, arguments);
           };
           wrapped.__redsteelTint = true;
-          H[k] = wrapped; tintInfo.hooked++;
+          H[k] = wrapped; tintInfo.hooked.push(k);
         });
-        tintInfo.state = tintInfo.hooked ? "hooked " + tintInfo.hooked + " draw function(s)" : "already hooked";
+        color.forEach(function (k) {
+          var orig = H[k];
+          if (orig.__redsteelTint) return;
+          var wrapped = function ($this, stack) {
+            try {
+              tintInfo.calls[k] = (tintInfo.calls[k] || 0) + 1;
+              if (tintOn && stack && typeof stack === "object" && (tintAll || isTinted(stack))) { tintInfo.hits++; return TINT_RGB; }
+            } catch (e) { tintInfo.errors++; }
+            return orig.apply(this, arguments);
+          };
+          wrapped.__redsteelTint = true;
+          H[k] = wrapped; tintInfo.hooked.push(k);
+        });
+        tintInfo.state = tintInfo.hooked.length ? "hooked " + draw.length + " draw + " + color.length + " colour function(s)"
+          : (draw.length + color.length ? "already hooked" : "unavailable (no RenderItem.renderModel / Item.getColorFromItemStack in the hook table)");
       } catch (e) { tintInfo.state = "failed: " + String(e && e.message || e).slice(0, 60); }
+    }
+    function tintLine() {
+      var n = 0, k; for (k in tintInfo.calls) n += tintInfo.calls[k];
+      return "red tint " + (tintAll ? "TEST MODE (everything)" : tintOn ? "on" : "off") + ": " + tintInfo.state + "; hooks called " + n + " times; stacks with NBT seen " + tintInfo.seen +
+        ", ours " + tintInfo.ours + "; painted " + tintInfo.hits + "; errors " + tintInfo.errors;
     }
     installTint();
     function registerClient() {
@@ -889,13 +923,20 @@
       if (sub === "report") { showReport(buildReport()); return; }
       if (sub === "version") {
         say(S + "aRedsteel " + VERSION + S + "7: crash guard " + reg.guard + "; old recipes repaired " + reg.scrubbed + "; older copy loaded: " + (reg.older ? S + "cYES (delete it in Mods)" : "no"));
-        say(S + "7red tint: " + (tintOn ? "on" : "off") + ", " + tintInfo.state + ", painted " + tintInfo.hits + " times, errors " + tintInfo.errors);
+        say(S + "7" + tintLine());
         return;
       }
       if (sub === "tint") {
         var arg = String((args && args[1]) || "").toLowerCase();
+        if (arg === "all") {
+          tintAll = !tintAll; if (tintAll) tintOn = true;
+          say(tintAll ? S + "eTEST: every item is painted red now. Open your inventory: if EVERYTHING looks red, the red paint works. Type /forge tint all again to stop."
+            : S + "aTest mode off: only the Redsteel items are painted.");
+          return;
+        }
         if (arg === "on" || arg === "off") tintOn = arg === "on";
-        say(S + "7Red tint (paints the Redsteel Sword, Over Blade and Ingot red without a texture pack): " + (tintOn ? S + "aon" : S + "coff") + S + "7. " + tintInfo.state + ". Type /forge tint off or /forge tint on.");
+        say(S + "7Red tint (paints the Redsteel Sword, Over Blade and Ingot red without a texture pack): " + (tintOn ? S + "aon" : S + "coff") + S + "7. Type /forge tint off, /forge tint on, or /forge tint all (test).");
+        say(S + "7" + tintLine());
         return;
       }
       if (sub === "probe") { rearmServer(); startProbe(); say(S + "7Asking the server part..."); return; }
@@ -936,7 +977,9 @@
     function buildReport() {
       var o = [], now = new Date().toISOString().slice(0, 19);
       o.push("REDSTEEL REPORT " + VERSION + "  " + now);
-      o.push("RED TINT: " + (tintOn ? "on" : "off") + ", " + tintInfo.state + ", painted " + tintInfo.hits + " times, errors " + tintInfo.errors);
+      o.push("RED TINT: " + tintLine());
+      o.push(" draw signature seen: " + (tintInfo.sig || "(none yet)") + "   hooks wrapped: " + (tintInfo.hooked.join(", ") || "(none)"));
+      try { o.push(" item-drawing hook names in this game: " + Object.keys(ModAPI.hooks.methods).filter(function (k) { return /_RenderItem_|_Item_getColorFromItemStack/.test(k); }).join(", ")); } catch (e) { o.push(" item-drawing hook names: unreadable"); }
       o.push("CRASH GUARD (UUID hash): " + reg.guard + "   OLD RECIPES REPAIRED: " + reg.scrubbed + "   OLDER COPY LOADED: " + (reg.older ? "YES" : "no"));
       var c = reg.client;
       o.push("RECIPES: " + recipesLine().text);
@@ -1014,7 +1057,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=6), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=7), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();
