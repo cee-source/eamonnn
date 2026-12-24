@@ -20,6 +20,7 @@ function boot(o) {
   R.playerObj = playerObj; R.worldObj = worldObj;
   if (o.rd) api.mc = { gameSettings: { renderDistanceChunks: o.rd } };
   Date.now = () => R.clock;
+  Math.random = o.rand || (() => 0.5);                       // fixed: the gap between natural spawns is 180 + 0.5 x 180 = 270 s, so the timeline of the tests never depends on luck
   global.ModAPI = api;
   global.localStorage = { getItem: k => (k in R.store ? R.store[k] : null), setItem: (k, v) => { R.store[k] = String(v); }, removeItem: k => { delete R.store[k]; } };
   global.document = { body: { appendChild(e) { R.banners.push({ text: e.textContent, css: e.style.cssText }); } }, createElement: () => ({ style: {}, textContent: '' }) };

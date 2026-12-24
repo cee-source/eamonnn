@@ -51,5 +51,9 @@ const IRON_SPEED = 6, hasteFactor = 1 + (hasteAmp + 1) * 0.2, pickSpeed = IRON_S
 const diamondEff5 = 8 + (5 * 5 + 1);                                                                  // a diamond pickaxe with Efficiency V
 assert.ok(pickSpeed > diamondEff5, 'faster than diamond with Efficiency V: ' + pickSpeed + ' vs ' + diamondEff5);
 assert.ok(pickSpeed >= 30 * 1.5, 'stone (hardness 1.5) breaks in one tick: it needs speed >= 45, this is ' + pickSpeed);
+// the other digging tools are built the same way; the bow has no enchantment either
+['axe', 'shovel', 'hoe'].forEach(k => { const o = rs.findRecipe(k).out; assert.strictEqual(o.base, 'iron_' + k, k + ' is an iron item (grey: the red paint works)'); assert.ok(!o.ench && !o.hide, k + ' has no enchantments'); });
+assert.ok(!rs.findRecipe('bow').out.ench, 'the bow has no enchantment (no shimmer)'); assert.strictEqual(rs.findRecipe('bow').out.base, 'bow');
+assert.strictEqual(1 + rs.findRecipe('axe').out.atk, 10, 'the axe still hits for 10');
 console.log('pickaxe: iron speed ' + IRON_SPEED + ' x Haste ' + (hasteAmp + 1) + ' (x' + hasteFactor + ') = ' + pickSpeed + '; diamond with Efficiency V = ' + diamondEff5 + '; stone in ' + Math.ceil(30 * 1.5 / pickSpeed) + ' tick, diamond ore in ' + Math.ceil(30 * 3 / pickSpeed) + ' ticks: ok');
 console.log('DAMAGE MATH: PASSED');
