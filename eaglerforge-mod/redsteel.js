@@ -14,8 +14,8 @@
  *   /forge                 list the recipes and how many ingots you have
  *   /forge ingot [n]       take 8 redstone blocks + 1 iron block per ingot, give n ingots
  *   /forge <product>       sword pickaxe axe shovel hoe bow helmet chestplate leggings boots
- *   /forge bonus [on|off]  wearing all 4 armour pieces = Resistance V + Regeneration III (on by default)
- *   /forge heal            fill the health bar (the armour raises the maximum to 220)
+ *   /forge bonus [on|off]  wearing all 4 armour pieces = Resistance V + Regeneration III + Water Breathing (on by default)
+ *   /forge heal            fill the health bar (the armour raises the maximum to 420)
  *   /forge tint [on|off|all]  the red paint for the sword/ingot (all = test: paints every item)
  *   /forge free            toggle: skip the ingredient check (announced loudly)
  *   /forge probe           ask the server part if the crafting recipes are registered there
@@ -38,7 +38,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v9";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v10";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -48,7 +48,6 @@
   //   ench = [[enchantment, level]], unb = Unbreakable, dye = leather colour (11674146 = red).
   // ======================================================================================================
   var INGOT_ITEM = "netherbrick";
-  var DYE_RED = 11674146;
   var RECIPES = [
     { key: "ingot", rows: ["RRR", "RIR", "RRR"], ing: { R: "redstone_block", I: "iron_block" },
       out: { base: INGOT_ITEM, name: "Redsteel Ingot", color: "c" } },
@@ -64,35 +63,31 @@
       out: { base: "diamond_hoe", name: "Redsteel Hoe", color: "c", ench: [["efficiency", 10]], unb: 1, hide: 1 } },
     { key: "bow", rows: [" IS", "I S", " IS"], ing: { I: "@ingot", S: "string" },
       out: { base: "bow", name: "Redsteel Bow", color: "c", ench: [["power", 10]], unb: 1, hide: 1 } },
-    /* ARMOUR. Only LEATHER can be dyed on the worn model, so the base is leather and the set is RED. Its toughness comes from attribute modifiers on
-       the item (1.8 applies them while the piece is worn) and enchantments. Each modifier needs its OWN uuid pair (two equal ones on the same attribute
-       crash the game with "Modifier is already applied"); the pairs below are all different and different from the sword's.
-       Arithmetic (Minecraft 1.8): leather armour = 7 points (damage x 0.72); Protection 10 reaches the enchantment cap (damage x about 0.29);
-       +50 max health per piece = 20 + 4 x 50 = 220 health.  220 / (0.72 x 0.29) = about 1070 "effective health", a plain full diamond set
-       (20 points, no enchantments) is 20 / 0.20 = 100: about 10 times. Against diamond WITH Protection IV (about 350) it is about 3 times, and
-       the set bonus (Resistance V) on top makes the wearer immune to almost everything. See tests/damage.js. */
+    /* ARMOUR. Built on the IRON armour items, so it has the iron armour model and 15 armour points, and it carries NO enchantments: no glint (shimmer)
+       and no enchantment list. Its toughness comes from attribute modifiers on the item (1.8 applies them while the piece is worn): +100 max health per
+       piece (20 + 4 x 100 = 420), knockback immunity on the chestplate, speed on the boots. Each modifier needs its OWN uuid pair (the pairs below are all
+       different and different from the sword's). Arithmetic (Minecraft 1.8): iron armour = 2 + 6 + 5 + 2 = 15 points = damage x 0.40, so 420 / 0.40 = 1050
+       "effective health"; a plain full diamond set (20 points, no enchantments) is 20 / 0.20 = 100: about 10.5 times. Wearing all four also gives the
+       set bonus (Resistance V, Regeneration III, Water Breathing). The icon and the held piece are painted red by the tint hooks; the worn model is
+       the iron model. See tests/damage.js. */
     { key: "helmet", rows: ["III", "I I"], ing: { I: "@ingot" },
-      out: { base: "leather_helmet", name: "Redsteel Helmet", color: "c", dye: DYE_RED, unb: 1, hide: 1,
-        ench: [["protection", 10], ["respiration", 10], ["aqua_affinity", 1]],
-        attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189301, 1413563701] }] } },
+      out: { base: "iron_helmet", name: "Redsteel Helmet", color: "c", unb: 1,
+        attrs: [{ attr: "generic.maxHealth", amount: 100, op: 0, uuid: [1380189301, 1413563701] }] } },
     { key: "chestplate", rows: ["I I", "III", "III"], ing: { I: "@ingot" },
-      out: { base: "leather_chestplate", name: "Redsteel Chestplate", color: "c", dye: DYE_RED, unb: 1, hide: 1,
-        ench: [["protection", 10]],
-        attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189302, 1413563702] },
+      out: { base: "iron_chestplate", name: "Redsteel Chestplate", color: "c", unb: 1,
+        attrs: [{ attr: "generic.maxHealth", amount: 100, op: 0, uuid: [1380189302, 1413563702] },
           { attr: "generic.knockbackResistance", amount: 1, op: 0, uuid: [1380189302, 1413563712] }] } },
     { key: "leggings", rows: ["III", "I I", "I I"], ing: { I: "@ingot" },
-      out: { base: "leather_leggings", name: "Redsteel Leggings", color: "c", dye: DYE_RED, unb: 1, hide: 1,
-        ench: [["protection", 10]],
-        attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189303, 1413563703] }] } },
+      out: { base: "iron_leggings", name: "Redsteel Leggings", color: "c", unb: 1,
+        attrs: [{ attr: "generic.maxHealth", amount: 100, op: 0, uuid: [1380189303, 1413563703] }] } },
     { key: "boots", rows: ["I I", "I I"], ing: { I: "@ingot" },
-      out: { base: "leather_boots", name: "Redsteel Boots", color: "c", dye: DYE_RED, unb: 1, hide: 1,
-        ench: [["protection", 10], ["feather_falling", 10], ["depth_strider", 3]],
-        attrs: [{ attr: "generic.maxHealth", amount: 50, op: 0, uuid: [1380189304, 1413563704] },
+      out: { base: "iron_boots", name: "Redsteel Boots", color: "c", unb: 1,
+        attrs: [{ attr: "generic.maxHealth", amount: 100, op: 0, uuid: [1380189304, 1413563704] },
           { attr: "generic.movementSpeed", amount: 0.02, op: 0, uuid: [1380189304, 1413563714] }] } }
   ];
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
   var ITEM_IDS = { netherbrick: 405, golden_sword: 283, diamond_pickaxe: 278, diamond_axe: 279, diamond_shovel: 277, diamond_hoe: 293,
-    bow: 261, leather_helmet: 298, leather_chestplate: 299, leather_leggings: 300, leather_boots: 301 };
+    bow: 261, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309 };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
   var MAX_CMD = 100;                 // chat and commands are cut at 100 characters
   var JOB_TIMEOUT_TICKS = 60, VERIFY_TICKS = 30, PROBE_DELAY_TICKS = 80, PROBE_WAIT_MS = 4000;
@@ -667,11 +662,11 @@
        A texture pack was the only way to change a sword's picture, and it did not take on the user's game. So the mod does it while the
        game draws the item. Two independent hooks (the hook table is ModAPI.hooks.methods.<package>_<Class>_<method>, as in the crash report):
         1. RenderItem.renderModel(model, color, stack): "color" multiplies the picture, -1 means no tint; for our items it becomes red.
-        2. Item.getColorFromItemStack(stack, pass): flat items are drawn with a tint index, and this is the very method that colours dyed
-           leather armour; for our items it answers red.
+        2. Item.getColorFromItemStack(stack, pass) (and ItemArmor's own version): flat items are drawn with a tint index, and this is the very method
+           that colours dyed leather armour; for our items it answers red.
        Ours = a golden sword or Nether brick that carries NBT (only this mod makes those), or a stack named Redsteel Sword / Over Blade /
        Redsteel Ingot. "/forge tint all" paints EVERY item red for a test: if everything turns red the hooks work. UNVERIFIED in the game. */
-    var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel Sword|Over Blade|Redsteel Ingot/, tintOn = true, tintAll = false;
+    var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel (Sword|Ingot|Helmet|Chestplate|Leggings|Boots)|Over Blade/, tintOn = true, tintAll = false;
     var tintInfo = { state: "not tried", hooked: [], hits: 0, errors: 0, seen: 0, ours: 0, calls: {}, sig: "" };
     var tintCache = typeof WeakMap === "function" ? new WeakMap() : null;
     var goldRaw, brickRaw, refTries = 0;
@@ -700,7 +695,7 @@
         var H = ModAPI.hooks && ModAPI.hooks.methods;
         if (!H) { tintInfo.state = "unavailable (no hook table)"; return; }
         var draw = Object.keys(H).filter(function (k) { return /_RenderItem_renderModel/.test(k) && typeof H[k] === "function"; });
-        var color = Object.keys(H).filter(function (k) { return /_Item_getColorFromItemStack$/.test(k) && typeof H[k] === "function"; });
+        var color = Object.keys(H).filter(function (k) { return /_Item(Armor)?_getColorFromItemStack$/.test(k) && typeof H[k] === "function"; });
         draw.forEach(function (k) {
           var orig = H[k];
           if (orig.__redsteelTint) return;
@@ -753,7 +748,7 @@
        The armour already has +50 max health per piece, but Minecraft 1.8 caps what armour and enchantments can block (about 96%), so the last step to
        "10 times diamond" is the Resistance effect, applied once when the set is complete and removed when a piece comes off. The effects last
        1,000,000 seconds (so no chat spam every second) and are re-applied quietly every 10 minutes (milk would clear them). /forge bonus off
-       turns it off; /forge heal fills the health bar (the new maximum is 220 while your health is still 20). UNVERIFIED: reading armorInventory. */
+       turns it off; /forge heal fills the health bar (the new maximum is 420 while your health is still 20). UNVERIFIED: reading armorInventory. */
     var bonusOn = true, bonus = { active: false, at: 0, applied: 0, cleared: 0, read: "not read yet", names: "" };
     var ARMOR_SET = ["Redsteel Boots", "Redsteel Leggings", "Redsteel Chestplate", "Redsteel Helmet"];   /* armorInventory order: boots first */
     function wornSet() {
@@ -774,14 +769,15 @@
       try {
         sendCmd("/effect @p 11 1000000 4 true");
         sendCmd("/effect @p 10 1000000 2 true");
+        sendCmd("/effect @p 13 1000000 0 true");
         if (!quiet) sendCmd("/effect @p 6 1 7");
         bonus.active = true; bonus.at = ticksIn; bonus.applied++;
-        if (!quiet) say(S + "aRedsteel armour set complete: Resistance V (almost no damage) and Regeneration III. /forge bonus off turns this off.");
+        if (!quiet) say(S + "aRedsteel armour set complete: Resistance V (almost no damage), Regeneration III and Water Breathing. /forge bonus off turns this off.");
       } catch (e) { bonus.read = "could not send: " + String(e && e.message || e).slice(0, 50); }
     }
     function clearBonus(why) {
       try {
-        sendCmd("/effect @p 11 0"); sendCmd("/effect @p 10 0");
+        sendCmd("/effect @p 11 0"); sendCmd("/effect @p 10 0"); sendCmd("/effect @p 13 0");
         bonus.active = false; bonus.cleared++;
         say(S + "7Redsteel set bonus off (" + why + ").");
       } catch (e) { bonus.read = "could not send: " + String(e && e.message || e).slice(0, 50); }
@@ -998,7 +994,7 @@
         var c = costOf(r), parts = Object.keys(c).map(function (k) { return c[k] + " " + (k === INGOT_ITEM ? "ingot" : k); });
         say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
       });
-      say(S + "7Armour: +50 max health per piece (220 in all), Protection 10, red. All four worn = Resistance V + Regeneration III. /forge bonus off, /forge heal.");
+      say(S + "7Armour: iron model, no enchantments (no shimmer), +100 max health per piece (420 in all). All four worn = Resistance V + Regeneration III + Water Breathing. /forge bonus off, /forge heal.");
       say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
         ".  /forge free = skip costs, /forge report = copyable report.");
       if (free) say(S + "e/forge free is ON: nothing is taken.");
@@ -1017,7 +1013,7 @@
         var barg = String((args && args[1]) || "").toLowerCase();
         if (barg === "on" || barg === "off") bonusOn = barg === "on";
         say(S + "7" + bonusLine());
-        say(S + "7Wearing all four Redsteel armour pieces gives Resistance V and Regeneration III. Type /forge bonus off or /forge bonus on.");
+        say(S + "7Wearing all four Redsteel armour pieces gives Resistance V, Regeneration III and Water Breathing. Type /forge bonus off or /forge bonus on.");
         return;
       }
       if (sub === "heal") {
@@ -1079,7 +1075,7 @@
       o.push("ARMOUR BONUS: " + bonusLine());
       o.push("RED TINT: " + tintLine());
       o.push(" draw signature seen: " + (tintInfo.sig || "(none yet)") + "   hooks wrapped: " + (tintInfo.hooked.join(", ") || "(none)"));
-      try { o.push(" item-drawing hook names in this game: " + Object.keys(ModAPI.hooks.methods).filter(function (k) { return /_RenderItem_|_Item_getColorFromItemStack/.test(k); }).join(", ")); } catch (e) { o.push(" item-drawing hook names: unreadable"); }
+      try { o.push(" item-drawing hook names in this game: " + Object.keys(ModAPI.hooks.methods).filter(function (k) { return /_RenderItem_|_Item(Armor)?_getColorFromItemStack/.test(k); }).join(", ")); } catch (e) { o.push(" item-drawing hook names: unreadable"); }
       o.push("CRASH GUARD (UUID hash): " + reg.guard + "   OLD RECIPES REPAIRED: " + reg.scrubbed + "   OLDER COPY LOADED: " + (reg.older ? "YES" : "no"));
       var c = reg.client;
       o.push("RECIPES: " + recipesLine().text);
@@ -1158,7 +1154,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=9), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=10), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();
