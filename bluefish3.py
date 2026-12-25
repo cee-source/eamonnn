@@ -445,8 +445,8 @@ def _find_pulse_sink():
 def _play_wav(wav_file, timeout=60):
     """Play via PipeWire. No latency flag — let PipeWire use its default buffer."""
     if _HAS_PAPLAY and _PULSE_SINK:
-        cmd = ['paplay', '--device', _PULSE_SINK, '--volume=65536', wav_file]
-        print(f"[Speaker] playing via paplay → {_PULSE_SINK}")
+        size = os.path.getsize(wav_file) if os.path.exists(wav_file) else -1
+        print(f"[Speaker] WAV size={size}B  paplay → {_PULSE_SINK}")
         r = subprocess.run(cmd, timeout=timeout, capture_output=True)
         err = r.stderr.decode('utf-8', errors='replace').strip()
         print(f"[Speaker] paplay rc={r.returncode}" + (f" | {err}" if err else ""))
