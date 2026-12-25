@@ -9,10 +9,14 @@
  *   Then tools / armor with the normal vanilla shapes, ingots instead of planks/iron (see RECIPES below).
  *   The Redsteel Sword is RED (texture pack), deals 50 damage with NO enchantments (attack modifier +49, base 1), unbreakable.
  *   Its name is exactly "Redsteel Sword": warrior-diary.js (Over Blade, keys G then H) looks for that name.
+ *   The REDSTEEL BLOCK (9 ingots, full 3x3) is built on the Block of Redstone: red with no texture pack. A mod cannot add a block with its own
+ *   picture, so once PLACED it is an ordinary Block of Redstone (red, and it gives off redstone power); broken, it drops a plain one.
  *
  * COMMANDS (typed in chat, never sent to the server):
  *   /forge                 list the recipes and how many ingots you have
  *   /forge ingot [n]       take 8 redstone blocks + 1 iron block per ingot, give n ingots
+ *   /forge block [n]       take 9 ingots per block, give n Redsteel Blocks (also craftable: 9 ingots in a full 3x3 grid)
+ *   /forge unblock [n]     turn n Redsteel Blocks back into 9 ingots each (it takes the blocks first, checks they are gone, then gives the ingots)
  *   /forge <product>       sword pickaxe axe shovel hoe bow helmet chestplate leggings boots
  *   /forge bonus [on|off]  wearing all 4 armour pieces = Resistance V + Regeneration III + Water Breathing; holding a pickaxe/axe/shovel/hoe = Haste (on by default)
  *   /forge heal            fill the health bar (the armour raises the maximum to 420)
@@ -38,7 +42,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v13";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v14";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -86,12 +90,18 @@
     { key: "boots", rows: ["I I", "I I"], ing: { I: "@ingot" },
       out: { base: "iron_boots", name: "Redsteel Boots", color: "c", unb: 1,
         attrs: [{ attr: "generic.maxHealth", amount: 100, op: 0, uuid: [1380189304, 1413563704] },
-          { attr: "generic.movementSpeed", amount: 0.02, op: 0, uuid: [1380189304, 1413563714] }] } }
+          { attr: "generic.movementSpeed", amount: 0.02, op: 0, uuid: [1380189304, 1413563714] }] } },
+    /* THE BLOCK: 9 ingots in a full 3x3 grid. Built on the Block of Redstone (id 152), which is red by itself (no tint, no texture pack needed). A hidden marker tag
+       (RedsteelBlock:1b) tells it apart from a plain Block of Redstone, so /forge unblock can take back exactly these. There is NO reverse crafting recipe: vanilla
+       already turns a redstone block into 9 redstone dust, and a recipe would also accept plain redstone blocks (recipes ignore NBT). */
+    { key: "block", rows: ["III", "III", "III"], ing: { I: "@ingot" },
+      out: { base: "redstone_block", name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } }
   ];
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
   var ITEM_IDS = { netherbrick: 405, golden_sword: 283, iron_shovel: 256, iron_axe: 258, iron_hoe: 292,
-    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309 };
+    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, redstone_block: 152 };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
+  var BLOCK_MARKER = "RedsteelBlock";   // the hidden tag on a Redsteel Block
   var MAX_CMD = 100;                 // chat and commands are cut at 100 characters
   var JOB_TIMEOUT_TICKS = 60, VERIFY_TICKS = 30, PROBE_DELAY_TICKS = 80, PROBE_WAIT_MS = 4000;
 
@@ -139,6 +149,7 @@
       if (o.unb) out.unb = 1;
       if (o.hide) out.hide = o.hide;
       if (o.dye != null) out.dye = o.dye;
+      if (o.marker) out.marker = o.marker;
       return { key: r.key, rows: r.rows, ing: ing, out: out };
     });
   }
@@ -154,6 +165,7 @@
       var disp = 'Name:"' + o.name + '"';
       if (parts.dye && o.dye != null) disp += ",color:" + o.dye;
       tag.push("display:{" + disp + "}");
+      if (o.marker) tag.push(o.marker + ":1b");
       var en = [];
       if (rec.key === "sword") en.push("{id:16,lvl:36}");           // sword fallback: Sharpness 36 (1.8 gives 1.25 per level = +45; golden sword 1 + 4 = 5; total 50)
       else if (o.ench) o.ench.slice(0, 1).forEach(function (e) { en.push("{id:" + ENCH_IDS[e[0]] + ",lvl:" + e[1] + "}"); });
@@ -375,6 +387,7 @@
         setT(tag, "AttributeModifiers", alist);
       }
       if (def.unb) setB(tag, "Unbreakable", 1);
+      if (def.marker) setB(tag, def.marker, 1);              /* a hidden byte tag: tells this stack from a plain one (see /forge unblock) */
       if (def.hide) setI(tag, "HideFlags", def.hide);       /* 1 = do not list the enchantments in the tooltip */
       step("ItemStack.setTagCompound", function () { need(stack, "setTagCompound", "ItemStack")(raw(tag)); });
       (def.ench || []).forEach(function (e) { addEnchant(stack, tag, e[0], e[1]); });
@@ -963,6 +976,25 @@
       } catch (e) { out.err = String(e && e.message || e); }
       return out;
     }
+    /** Is this stack a Redsteel Block (a Block of Redstone that carries the hidden marker tag)? Reads the tag; only if the tag cannot be read, the name decides. */
+    function isMarked(st) {
+      try { var t = st.getTagCompound(); return !!(t && t.hasKey(ModAPI.util.str(BLOCK_MARKER), 1)); }
+      catch (e) { try { return /^Redsteel Block$/.test(kit.jstr(kit.wrap(st).getDisplayName()).replace(/\u00a7./g, "")); } catch (e2) { return false; } }
+    }
+    /** How many Redsteel Blocks the player carries (slots 0-35), or -1 if the inventory cannot be read. */
+    function markedBlocks() {
+      try {
+        var arr = ModAPI.player.inventory.mainInventory, it = kit.itemRaw("redstone_block"), n = 0;
+        if (!arr) return -1;
+        for (var i = 0; i < 36; i++) {
+          var st = arr[i];
+          if (!st) continue;
+          if (raw(st.getItem()) !== it) continue;
+          if (isMarked(st)) n += stackCount(st);
+        }
+        return n;
+      } catch (e) { return -1; }
+    }
     function inv() { return ModAPI.player.inventory; }
     function selectedSlot() {
       var i = inv(), n = i.currentItem;
@@ -1080,11 +1112,52 @@
         var c = costOf(r), parts = Object.keys(c).map(function (k) { return c[k] + " " + (k === INGOT_ITEM ? "ingot" : k); });
         say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
       });
+      say(S + "7Redsteel Block: 9 ingots (a full 3x3), red with no texture pack. It is built on a Block of Redstone, so placed it is one (it gives off redstone power); broken, it drops a plain one. /forge unblock [n] gives 9 ingots per block back.");
       say(S + "7Tools and bow: red, no enchantments (no shimmer). Holding a pickaxe, axe, shovel or hoe gives Haste. The bow shoots like any bow (Power would be an enchantment). Iron cannot mine obsidian.");
       say(S + "7Armour: iron model, no enchantments (no shimmer), +100 max health per piece (420 in all). All four worn = Resistance V + Regeneration III + Water Breathing. /forge bonus off, /forge heal.");
       say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
         ".  /forge free = skip costs, /forge report = copyable report.");
       if (free) say(S + "e/forge free is ON: nothing is taken.");
+    }
+    /* ----- /forge unblock: Redsteel Blocks -> 9 ingots each. ORDER MATTERS: the blocks are taken FIRST and the ingots are given only after the inventory shows the blocks are
+       really gone (if /clear did nothing, giving ingots anyway would be a free-ingot glitch). If the ingots then cannot be given, the blocks are given back. ----- */
+    var unblock = null;                                     /* { n, before, at, tries } while waiting for the blocks to leave the inventory */
+    function giveBack(n) {
+      deliver(findRecipe("block"), n, function (ok, path, detail) {
+        say(ok ? S + "eGave the " + n + " Redsteel Block(s) back." : S + "cCould not give the blocks back either (" + detail + "). Type /forge free, then /forge block " + n + ", to get them back without paying again.");
+      });
+    }
+    function giveIngotsFor(n, afterClear) {
+      deliver(findRecipe("ingot"), 9 * n, function (ok, path, detail) {
+        if (ok) { say(S + "a" + (9 * n) + " Redsteel Ingot(s) ready (" + path + "). " + detail + (afterClear ? "" : " (free mode: no block was taken)")); return; }
+        say(S + "cCould not give the ingots (" + detail + ")." + (afterClear ? " Giving the block(s) back..." : ""));
+        if (afterClear) giveBack(n);
+      });
+    }
+    function startUnblock(args) {
+      if (!inWorld()) { say(S + "cJoin a world first."); return; }
+      if (job || unblock) { say(S + "cBusy: wait a moment."); return; }
+      var n = 1;
+      if (args[1] !== undefined) {
+        n = parseInt(args[1], 10);
+        if (!(n >= 1 && n <= 7)) { say(S + "cHow many? 1 to 7 (seven blocks are 63 ingots, one stack), for example /forge unblock 2"); return; }
+      }
+      if (free) { say(S + "7Free mode: giving the ingots without taking a block."); giveIngotsFor(n, false); return; }
+      if ((isCreative() ? 1 : readGameMode()) === 3) { say(S + "cYou are in Spectator mode: switch to Survival or Creative first (nothing was taken)."); return; }     /* the ingots could not be given there */
+      var have = markedBlocks();
+      if (have < 0) { say(S + "cCannot read your inventory, so I cannot look for Redsteel Blocks. Use /forge free to skip the check."); return; }
+      if (have < n) { say(S + "cYou carry " + have + " Redsteel Block(s), not " + n + ". A block you placed and broke again is a plain Block of Redstone, which cannot be turned into ingots."); return; }
+      try { sendCmd("/clear @p redstone_block 0 " + n + " {" + BLOCK_MARKER + ":1b}"); } catch (e) { say(S + "cCould not take the block(s): " + (e && e.message || e)); return; }
+      unblock = { n: n, before: have, at: ticksIn + 12, tries: 0 };
+      say(S + "7Taking " + n + " Redsteel Block(s)...");
+    }
+    function unblockTick() {
+      if (!unblock || ticksIn < unblock.at) return;
+      var u = unblock, now = markedBlocks();
+      if (now >= 0 && now <= u.before - u.n) { unblock = null; giveIngotsFor(u.n, true); return; }
+      if (u.tries < 3) { u.tries++; u.at = ticksIn + 12; return; }          /* give the game a little more time to answer */
+      unblock = null;
+      say(S + "cThe game did not take the Redsteel Block(s) (they are still in your inventory), so I gave no ingots. Nothing changed.");
     }
     function forge(args) {
       var sub = String((args && args[0]) || "").toLowerCase();
@@ -1128,14 +1201,15 @@
           : S + "aFree mode off: /forge takes ingredients again.");
         return;
       }
+      if (sub === "unblock") { startUnblock(args); return; }
       var rec = findRecipe(sub);
       if (!rec) { say(S + "cUnknown product: " + sub + ". Type /forge for the list."); return; }
       if (!inWorld()) { say(S + "cJoin a world first."); return; }
       if (job) { say(S + "cBusy: wait a moment."); return; }
       var n = 1;
-      if (rec.key === "ingot" && args[1] !== undefined) {
+      if ((rec.key === "ingot" || rec.key === "block") && args[1] !== undefined) {
         n = parseInt(args[1], 10);
-        if (!(n >= 1 && n <= 64)) { say(S + "cHow many? 1 to 64, for example /forge ingot 3"); return; }
+        if (!(n >= 1 && n <= 64)) { say(S + "cHow many? 1 to 64, for example /forge " + rec.key + " 3"); return; }
       }
       var need = costTimes(rec, n);
       if (!free) {
@@ -1231,7 +1305,7 @@
       try {
         var now = inWorld();
         if (!now) {
-          if (wasIn) { rearmServer(); job = null; bonus.active = false; haste.active = false; if (reg.probe.state === "waiting") reg.probe.state = "idle"; }
+          if (wasIn) { rearmServer(); job = null; unblock = null; bonus.active = false; haste.active = false; if (reg.probe.state === "waiting") reg.probe.state = "idle"; }
           wasIn = false; ticksIn = 0; return;
         }
         if (!wasIn) { wasIn = true; ticksIn = 0; reg.probe.worlds++; reg.probe = { state: "idle", text: "", worlds: reg.probe.worlds }; }
@@ -1242,11 +1316,12 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=13), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=14), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();
         probeTick();
+        try { unblockTick(); } catch (e) { unblock = null; }
       } catch (e) { /* never break the game loop */ }
       try { tickJob(); } catch (e) { /* never break the game loop */ }
     });
