@@ -1,5 +1,5 @@
 /*
- * Sky Realm v2 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v3 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate. You build a Sky Gate where you stand; the mod builds floating grass islands 32 blocks above it
  * (a main island with trees, animals, a loot chest and a return gate, plus two small islands joined by straight plank bridges). Stand in the gate for a second:
@@ -16,6 +16,10 @@
  * grows with (the length of the island's edge) x (its height above the ground). v1 floated 126 blocks up with long bridges. v2 floats 32 blocks up, is smaller
  * by default, has 1-wide bridges and square layers, waits longer after every big command, and holds back while the game is running slowly or has just stalled.
  *
+ * WHY v3 (v2 built only part of the realm for a tester): v2 paused the build if you stepped more than 3 blocks from the middle of the gate, held it for as long as the game
+ * kept hitching, and made the gate work only when EVERYTHING was built. v3 lets you wander up to 10 blocks, slows down on a slow game instead of stopping, never holds a
+ * command longer than 8 seconds, makes the gate usable as soon as the main island and the return gate exist, and shows a progress line at the top of the screen.
+ *
  * HONEST LIMITS (Minecraft 1.8 + a JavaScript mod):
  *  - This is NOT a real new dimension (own sky, fog, terrain rules): a mod cannot add one in this game version. It is an area of the same world, in the sky.
  *  - Everything is built from ordinary game commands of at most 100 characters. They need cheats ON. UNVERIFIED in the real game: every command's effect and the speed.
@@ -24,13 +28,16 @@
 (function () {
   "use strict";
 
-  var VERSION = "v2";
+  var VERSION = "v3";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
   var GATE_TICKS = 20, COOLDOWN_TICKS = 100, CATCH_PAUSE_TICKS = 30;
   var WAIT_HEAVY_MS = 2000, WAIT_MEDIUM_MS = 700, WAIT_LIGHT_MS = 330;      /* real time to wait after a command that touches >= 100 / >= 30 / fewer blocks */
-  var EMA_SLOW_MS = 90, STALL_MS = 400, CALM_MS = 3000;    /* the game runs slowly above 90 ms between updates on average; a gap over 400 ms is a stall, then wait 3 s */
+  var EMA_SLOW_MS = 90, STALL_MS = 400, CALM_MS = 3000;    /* the game runs slowly above 90 ms between updates on average (the waits then get 3 or 6 times longer); a gap over 400 ms is a stall: wait 3 s */
+  var MAX_HOLD_MS = 8000;                                  /* a command is never held back for more than this beyond its normal time, however much the game hitches */
+  var NEAR_MIN = 10;                                       /* you may wander this far from the middle of the gate while it builds (the land within 32 blocks of you is always loaded) */
+  var HUD_DONE_MS = 10000;
   var GATES_KEY = "realm.gates2", FLAG_KEY = "realm.feedbackOff";
 
   /* ---------------------------------------------------------------- pure part: the layout and the commands (exported for tests) ---------- */
@@ -115,8 +122,10 @@
   }
   /** Everything for one /realm build at the player's block (px, py, pz). size: "small" (default) or "big". */
   function buildPlan(px, py, pz, chunks, size) {
-    var sc = scaleFor(chunks, size), ry = py + RISE, cmds = gateCommands(px, py, pz).concat(realmCommands(px, pz, sc, ry));
-    return { gate: { x: px, y: py, z: pz }, ry: ry, scale: sc, commands: cmds };
+    var sc = scaleFor(chunks, size), ry = py + RISE, cmds = gateCommands(px, py, pz).concat(realmCommands(px, pz, sc, ry)), rg = realmReturnGate(px, pz, ry);
+    /* the first readyCount commands (ground gate, main island, return gate) are all it takes for the gate to work */
+    var ready = gateCommands(px, py, pz).length + islandCommands(px, ry, pz, sc.main).length + gateCommands(rg.x, rg.y, rg.z).length;
+    return { gate: { x: px, y: py, z: pz }, ry: ry, scale: sc, commands: cmds, readyCount: ready };
   }
   function batch(cmds) { return ["/gamerule sendCommandFeedback false"].concat(cmds, ["/gamerule sendCommandFeedback true"]); }
   function checkCommands(list) {
@@ -181,7 +190,7 @@
     try { ModAPI.require("world"); } catch (e) { /* optional */ }
 
     var st = { gates: [], queue: [], building: null, ticks: 0, wasIn: false, sent: 0, feedbackOff: false, inGate: 0, armed: false, cooldown: 0, inRealm: null, paused: false,
-      inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0 };
+      inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0, hudEl: null, hudText: "", hudUntil: 0 };
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     function loadGates() {
       try {
@@ -189,7 +198,7 @@
         if (Array.isArray(a)) a.forEach(function (g) {
           if (g && typeof g.x === "number" && typeof g.y === "number" && typeof g.z === "number" && isFinite(g.x + g.y + g.z) && out.length < 30) {
             var y = Math.floor(g.y);
-            out.push({ x: Math.floor(g.x), y: y, z: Math.floor(g.z), built: !!g.built, rd: typeof g.rd === "number" ? g.rd : 2, size: g.size === "big" ? "big" : "small",
+            out.push({ x: Math.floor(g.x), y: y, z: Math.floor(g.z), built: !!g.built, ready: !!g.built || !!g.ready, rd: typeof g.rd === "number" ? g.rd : 2, size: g.size === "big" ? "big" : "small",
               ry: typeof g.ry === "number" && isFinite(g.ry) ? Math.floor(g.ry) : y + RISE });
           }
         });
@@ -221,6 +230,23 @@
       st.gates.forEach(function (g) { var d = Math.hypot(p.x - g.x, p.z - g.z); if (d < bd && d <= (maxDist || 1e9)) { bd = d; best = g; } });
       return best;
     }
+    /** The progress line at the top of the screen (below the green version box). null = remove it. Only touches the page when the text changes. */
+    function hud(text, color, until) {
+      try {
+        if (typeof document === "undefined" || !document.body) return;
+        if (until !== undefined) st.hudUntil = until;
+        if (!text) {
+          if (st.hudEl) { st.hudEl.style.display = "none"; if (st.hudEl.parentNode) st.hudEl.parentNode.removeChild(st.hudEl); }
+          st.hudEl = null; st.hudText = ""; st.hudUntil = 0; return;
+        }
+        if (!st.hudEl) {
+          var d = document.createElement("div");
+          d.style.cssText = "position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:2147483646;padding:6px 12px;font:13px monospace;color:#fff;border:2px solid #000;max-width:90vw;pointer-events:none;background:#37474f";
+          document.body.appendChild(d); st.hudEl = d; st.hudText = "";
+        }
+        if (st.hudText !== text) { st.hudText = text; st.hudEl.textContent = text; st.hudEl.style.background = color || "#37474f"; }
+      } catch (e) { /* ignore */ }
+    }
     function endFeedback() { if (st.feedbackOff) { st.feedbackOff = false; store(FLAG_KEY, null); } }
 
     function startBuild(size) {
@@ -237,12 +263,13 @@
       try { cmds = checkCommands(batch(list)); } catch (e) { say(S + "cCould not prepare the build: " + e); return; }
       cmds.forEach(function (c) { ms += waitFor(c); });
       var gate = near || { x: px, y: py, z: pz };
-      gate.built = false; gate.rd = plan.scale.rd; gate.size = plan.scale.size; gate.ry = plan.ry;
+      gate.built = false; gate.ready = !!gate.ready; gate.rd = plan.scale.rd; gate.size = plan.scale.size; gate.ry = plan.ry;
       if (!near) st.gates.push(gate);
       saveGates();
-      st.building = { gate: gate, total: cmds.length, extent: extentOf(plan.scale), safe: plan.scale.safe };
+      st.building = { gate: gate, total: cmds.length, done: 0, readyIdx: 1 + plan.readyCount, extent: extentOf(plan.scale), safe: plan.scale.safe };
       cmds.forEach(function (c) { st.queue.push(c); });
       st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0;
+      hud("Sky Realm: building 0/" + cmds.length, "#37474f", 0);
       say(S + "b" + (near ? "Finishing the " : "Building a ") + plan.scale.size + " Sky Gate and realm (" + cmds.length + " commands, about " + Math.ceil(ms / 1000) + " seconds). " + S + "eStay in the middle of the gate until it says it is done. " +
         S + "7The game may stutter now and then (it re-lights the sky); I wait for it to calm down between steps. This needs cheats ON." + (renderChunks() === null ? " (I cannot read your render distance, so I count it as the smallest.)" : ""));
     }
@@ -261,7 +288,7 @@
       return [S + "6Sky Realm " + VERSION + S + "7: " + st.gates.length + " gate(s) known" + (st.building ? ", BUILDING: " + st.queue.length + " commands left" + (st.paused ? " (paused: stay near the gate)" : "") : "") +
         (st.inRealm ? ", you are in the realm" : "") + ", sent " + st.sent + " commands",
         S + "7render distance: " + (renderChunks() === null ? "unknown (counted as 2 chunks)" : renderChunks() + " chunks") + ". Game speed: " + (slow ? S + "cslow" + S + "7" : "fine") + " (" + Math.round(st.ema) + " ms per update, " + st.stalls + " stall(s) seen)"]
-        .concat(st.gates.map(function (g, i) { return S + "7  gate " + (i + 1) + ": x " + g.x + ", y " + g.y + ", z " + g.z + (g.built ? "" : " (NOT finished: stand next to it and type /realm build)") + (p ? ", " + Math.round(Math.hypot(p.x - g.x, p.z - g.z)) + " blocks away" : ""); }));
+        .concat(st.gates.map(function (g, i) { return S + "7  gate " + (i + 1) + ": x " + g.x + ", y " + g.y + ", z " + g.z + (g.built ? "" : g.ready ? " (works, but is not finished: stand next to it and type /realm build)" : " (NOT finished: stand next to it and type /realm build)") + (p ? ", " + Math.round(Math.hypot(p.x - g.x, p.z - g.z)) + " blocks away" : ""); }));
     }
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
@@ -270,21 +297,21 @@
       if (sub === "build") { startBuild(String(args[1] || "").toLowerCase() === "big" ? "big" : "small"); return; }
       if (sub === "stop") {
         if (!st.building && !st.queue.length) { say(S + "7Nothing is being built."); return; }
-        st.queue = []; st.building = null; st.paused = false;
+        st.queue = []; st.building = null; st.paused = false; hud(null);
         try { sendCmd("/gamerule sendCommandFeedback true"); endFeedback(); } catch (e) { /* ignore */ }
         say(S + "eStopped. The gate is saved as unfinished: stand next to it and type /realm build to finish it.");
         return;
       }
       if (sub === "go" || sub === "home") {
         if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
-        if (sub === "go") { var g = nearestGate(p, 400); if (!g || !g.built) { say(S + "cNo finished Sky Gate near you. Build one with /realm build."); return; } goUp(g); }
-        else { var h = st.inRealm || nearestGate(p, 400); if (!h || !h.built) { say(S + "cI don't know a gate near you."); return; } goDown(h); }
+        if (sub === "go") { var g = nearestGate(p, 400); if (!g || !g.ready) { say(S + "cNo working Sky Gate near you. Build one with /realm build."); return; } goUp(g); }
+        else { var h = st.inRealm || nearestGate(p, 400); if (!h || !h.ready) { say(S + "cI don't know a gate near you."); return; } goDown(h); }
         return;
       }
       if (sub === "forget") {
         var f = p ? nearestGate(p, 60) : null;
         if (!f) { say(S + "cNo gate within 60 blocks."); return; }
-        if (st.building && st.building.gate === f) { st.queue = []; st.building = null; st.paused = false; }
+        if (st.building && st.building.gate === f) { st.queue = []; st.building = null; st.paused = false; hud(null); }
         st.gates.splice(st.gates.indexOf(f), 1); saveGates(); say(S + "7Forgot that gate (the blocks stay in the world).");
         return;
       }
@@ -308,11 +335,11 @@
 
     ModAPI.addEventListener("update", function () {
       try {
-        if (!inWorld()) { st.wasIn = false; st.ticks = 0; st.queue = []; st.building = null; st.inRealm = null; st.lastMs = 0; return; }
+        if (!inWorld()) { st.wasIn = false; st.ticks = 0; st.queue = []; st.building = null; st.inRealm = null; st.lastMs = 0; hud(null); return; }
         var now = Date.now();
         if (!st.wasIn) {
           st.wasIn = true; st.ticks = 0; st.queue = []; st.building = null; st.inGate = 0; st.cooldown = 60; st.armed = false; st.inRealm = null; st.inRealmTicks = 0; st.belowTicks = 0;
-          st.lastMs = 0; st.ema = 50; st.calmUntil = 0; st.nextAt = 0; st.stalls = 0;
+          st.lastMs = 0; st.ema = 50; st.calmUntil = 0; st.nextAt = 0; st.stalls = 0; hud(null);
           st.gates = loadGates();                                               /* an unfinished gate is kept: it can be finished with /realm build next to it */
           if (store(FLAG_KEY) === "1") { try { sendCmd("/gamerule sendCommandFeedback true"); } catch (e) { /* ignore */ } store(FLAG_KEY, null); st.feedbackOff = false; }
           var un = st.gates.filter(function (g) { return !g.built; })[0];
@@ -327,34 +354,45 @@
         }
         st.lastMs = now;
         var p = posf();
-        /* ---- building: only while you are close enough to the centre for the game to have the land loaded; one command at a time, waiting after each according to its size,
-                and not at all while the game is slow or has just stalled ---- */
+        /* ---- building: only while you are within NEAR_MIN blocks of the middle (the land around you is loaded); one command at a time, waiting after each according to its size
+                (3 or 6 times longer while the game is slow), and holding back for 3 seconds after a stall, but never for more than MAX_HOLD_MS beyond its time ---- */
         if (st.building) {
-          var b = st.building, g0 = b.gate, near = p && Math.hypot(p.x - (g0.x + 0.5), p.z - (g0.z + 0.5)) <= Math.max(3, b.safe - b.extent);
+          var b = st.building, g0 = b.gate, near = p && Math.hypot(p.x - (g0.x + 0.5), p.z - (g0.z + 0.5)) <= Math.max(NEAR_MIN, b.safe - b.extent);
           if (!near && !st.paused) { st.paused = true; say(S + "eThe build is paused: go back to the middle of the gate (the game only builds on land it has loaded)."); }
           if (near && st.paused) { st.paused = false; say(S + "aBuilding again."); }
+          var holding = false;
           if (!st.paused && st.queue.length) {
-            var slow = st.ema > EMA_SLOW_MS, calm = now < st.calmUntil;
-            if (now >= st.nextAt && !slow && !calm) {
+            var slow = st.ema > EMA_SLOW_MS, calm = now < st.calmUntil, factor = st.ema > 200 ? 6 : slow ? 3 : 1;
+            if (now >= st.nextAt && (!calm || now - st.nextAt > MAX_HOLD_MS)) {
               var cmd = st.queue.shift();
+              b.done++;
               try { sendCmd(cmd); st.sent++; } catch (e) { say(S + "cSky Realm: " + e); }
-              st.nextAt = now + waitFor(cmd);
-            } else if ((slow || calm) && now - st.noteAt > 20000) { st.noteAt = now; say(S + "7Waiting for the game to catch up (" + st.queue.length + " commands left)..."); }
+              st.nextAt = now + waitFor(cmd) * factor;
+              if (!g0.ready && b.done >= b.readyIdx) {               /* the ground gate, the main island and the return gate exist: the gate works now */
+                g0.ready = true; saveGates(); st.armed = false;
+                say(S + "aThe gate works now! Step out of it and back in, and hold still, to go up. " + S + "7The trees, the chest and the small islands are still being built: stay near the gate.");
+              }
+            } else if (slow || calm) {
+              holding = true;
+              if (now - st.noteAt > 20000) { st.noteAt = now; say(S + "7Waiting for the game to catch up (" + st.queue.length + " commands left)..."); }
+            }
           }
           if (!st.queue.length) {
-            g0.built = true; saveGates(); st.building = null; st.paused = false; st.armed = false;     /* you may still be standing in the gate: it arms when you step out */
+            g0.built = true; g0.ready = true; saveGates(); st.building = null; st.paused = false; st.armed = false;     /* you may still be standing in the gate: it arms when you step out */
             endFeedback();
             say(S + "aThe Sky Gate is ready! Step out of it, then walk back in and hold still for a second.");
-          }
-          return;
-        }
+            hud("Sky Realm ready! Step out of the gate, then walk back in and hold still.", "#2e7d32", now + HUD_DONE_MS);
+          } else if (st.paused) hud("Sky Realm: PAUSED - go back to the middle of the gate (" + b.done + "/" + b.total + ")", "#b71c1c");
+          else if (holding) hud("Sky Realm: waiting for the game to catch up (" + b.done + "/" + b.total + ")", "#e65100");
+          else hud("Sky Realm: building " + b.done + "/" + b.total + (g0.ready ? " (the gate already works)" : ""), "#37474f");
+        } else if (st.hudUntil && now > st.hudUntil) hud(null);
         if (!p) return;
         if (st.cooldown > 0) st.cooldown--;
         if (st.catchCd > 0) st.catchCd--;
         /* ---- the gates on the ground and the return gate in the realm ---- */
         var inAny = null, up = false;
         st.gates.forEach(function (g) {
-          if (!g.built) return;
+          if (!g.ready) return;
           if (inOpening(g, p.x, p.y, p.z)) { inAny = g; up = true; }
           else { var rg = realmReturnGate(g.x, g.z, g.ry); if (inOpening(rg, p.x, p.y, p.z)) { inAny = g; up = false; } }
         });
@@ -367,7 +405,7 @@
         } else { st.inGate = 0; if (!st.armed && st.cooldown <= 0) st.armed = true; }
         /* ---- falling off the realm: catch the player and put them back on the main island. "In the realm" = at least half a second at island height (or sent up by a gate);
                 it ends 2 seconds after leaving that height, so someone walking on the ground under the realm is never pulled back up. ---- */
-        var near2 = st.gates.filter(function (g) { return g.built && Math.abs(p.x - g.x) <= 50 && Math.abs(p.z - g.z) <= 50; })[0];
+        var near2 = st.gates.filter(function (g) { return g.ready && Math.abs(p.x - g.x) <= 50 && Math.abs(p.z - g.z) <= 50; })[0];
         if (near2) {
           var ry = near2.ry;
           if (p.y >= ry - 3 && p.y <= ry + 40) { st.belowTicks = 0; st.inRealmTicks++; if (st.inRealmTicks >= 10) st.inRealm = near2; }

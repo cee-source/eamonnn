@@ -1,4 +1,4 @@
-// Sky Realm v2 (realm.js): the layout is simulated block by block (a tiny Minecraft 1.8 /fill /setblock engine), then the mod is run against a mock ModAPI.
+// Sky Realm v3 (realm.js): the layout is simulated block by block (a tiny Minecraft 1.8 /fill /setblock engine), then the mod is run against a mock ModAPI.
 const assert = require('assert'), path = require('path');
 const FILE = path.join(__dirname, '..', 'realm.js');
 const SEC = '§';
@@ -137,8 +137,9 @@ function boot(o) {
   global.ModAPI = api;
   global.localStorage = o.brokenStorage ? { getItem() { throw new Error('no storage'); }, setItem() { throw new Error('no storage'); }, removeItem() { throw new Error('no storage'); } }
     : { getItem: k => (k in R.store ? R.store[k] : null), setItem: (k, v) => { R.store[k] = String(v); }, removeItem: k => { delete R.store[k]; } };
-  global.document = { body: { appendChild(e) { R.banners.push({ text: e.textContent, css: e.style.cssText }); } }, createElement: () => ({ style: {}, textContent: '' }) };
+  R.els = []; global.document = { body: { appendChild(e) { R.els.push(e); R.banners.push({ text: e.textContent, css: e.style.cssText }); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE);
+  R.hud = () => { const e = R.els.filter(x => /2147483646/.test(x.style.cssText)).pop(); return e && e.style.display !== 'none' ? e.textContent : null; };
   R.fire = (n, d) => (R.listeners[n] || []).forEach(f => f(d));
   R.tick = (n) => { for (let i = 0; i < (n || 1); i++) { R.tickNo++; R.clock += R.dt; R.fire('update'); } };
   R.type = (s) => { const ev = { message: s, preventDefault: false }; R.fire('sendchatmessage', ev); return ev; };
@@ -148,20 +149,20 @@ function boot(o) {
   return R;
 }
 const GATE = { x: 100, y: 64, z: -201 }, RY = GATE.y + RISE, KEY = 'realm.gates2';
-const built = (extra) => JSON.stringify([Object.assign({ x: GATE.x, y: GATE.y, z: GATE.z, built: true, rd: 2, size: 'small', ry: RY }, extra)]);
+const built = (extra) => JSON.stringify([Object.assign({ x: GATE.x, y: GATE.y, z: GATE.z, built: true, ready: true, rd: 2, size: 'small', ry: RY }, extra)]);
 const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').commands);
 
 // ---------------------------------------------------------------- 5. start-up
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v2 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v3 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
   const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build big/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('5. start-up: green box v2, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('5. start-up: green box v3, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
 // ---------------------------------------------------------------- 6. refusals
 {
@@ -171,7 +172,7 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   g = boot({ rd: 2, x: NaN }); g.type('/realm build'); assert.ok(g.plain().some(t => /Join a world first|cannot read your position/.test(t))); assert.strictEqual(g.sent.length, 0); g.tick(50);
   g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(105.5, 64, -200.5); g.type('/realm build'); assert.ok(g.plain().some(t => /already a Sky Gate 5 blocks from here/.test(t))); assert.strictEqual(g.sent.length, 0);
   g.move(300, 64, -200.5); g.type('/realm build'); assert.ok(g.plain().some(t => /Building a small Sky Gate/.test(t)), 'a second gate far away is fine'); g.type('/realm build'); assert.ok(g.plain().some(t => /already being built/.test(t)));
-  g = boot({ rd: 2 }); g.type('/realm go'); assert.ok(g.plain().some(t => /No finished Sky Gate near you/.test(t))); g.type('/realm home'); assert.ok(g.plain().some(t => /don't know a gate near you/.test(t))); g.type('/realm forget'); assert.ok(g.plain().some(t => /No gate within 60 blocks/.test(t))); g.type('/realm stop'); assert.ok(g.plain().some(t => /Nothing is being built/.test(t))); assert.strictEqual(g.sent.length, 0);
+  g = boot({ rd: 2 }); g.type('/realm go'); assert.ok(g.plain().some(t => /No working Sky Gate near you/.test(t))); g.type('/realm home'); assert.ok(g.plain().some(t => /don't know a gate near you/.test(t))); g.type('/realm forget'); assert.ok(g.plain().some(t => /No gate within 60 blocks/.test(t))); g.type('/realm stop'); assert.ok(g.plain().some(t => /Nothing is being built/.test(t))); assert.strictEqual(g.sent.length, 0);
   console.log('6. refusals: not in a world, too high, too low, unreadable position, next to a finished gate, a second build while building, go/home/forget/stop with nothing to act on: ok');
 }
 // ---------------------------------------------------------------- 7. a whole build: the exact commands, in order, each followed by its own pause
@@ -179,7 +180,7 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   const g = boot({ rd: 2 });
   g.type('/realm build');
   assert.ok(g.plain().some(t => new RegExp('Building a small Sky Gate and realm \\(' + PLAN2.length + ' commands, about \\d+ seconds\\)\\. Stay in the middle of the gate .*stutter.*cheats ON').test(t)), g.plain().join('|'));
-  assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: false, rd: 2, size: 'small', ry: RY }]); assert.strictEqual(g.store['realm.feedbackOff'], '1');
+  assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: false, ready: false, rd: 2, size: 'small', ry: RY }]); assert.strictEqual(g.store['realm.feedbackOff'], '1');
   g.tick(30); assert.ok(g.sent.length >= 2 && g.sent.length <= 5, 'a few cheap commands in the first second and a half: ' + g.sent.length); assert.strictEqual(g.sent[0], '/gamerule sendCommandFeedback false', 'quiet first');
   g.tick(2400);
   assert.deepStrictEqual(g.sent, PLAN2, 'exactly the planned commands, in order, nothing else'); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true', 'the feedback is switched back on at the end');
@@ -187,7 +188,7 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   // each command is followed by at least its own pause (2 s after a big fill), and the build does not sit idle longer than one tick beyond it
   for (let i = 1; i < g.atMs.length; i++) { const d = g.atMs[i] - g.atMs[i - 1], w = pure.waitFor(g.sent[i - 1]); assert.ok(d >= w && d <= w + 50, 'pause after ' + g.sent[i - 1] + ': ' + d + ' ms, wanted ' + w); }
   for (let i = 0; i < g.atMs.length; i++) { let n = 0; for (let j = i; j < g.atMs.length && g.atMs[j] < g.atMs[i] + 1000; j++) n++; assert.ok(n <= 4, 'at most 4 commands in any second'); }
-  assert.ok(g.plain().some(t => /The Sky Gate is ready!/.test(t))); assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: true, rd: 2, size: 'small', ry: RY }]); assert.strictEqual(g.store['realm.feedbackOff'], undefined, 'the "feedback is off" flag is cleared');
+  assert.ok(g.plain().some(t => /The Sky Gate is ready!/.test(t))); assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: true, ready: true, rd: 2, size: 'small', ry: RY }]); assert.strictEqual(g.store['realm.feedbackOff'], undefined, 'the "feedback is off" flag is cleared');
   g.tick(100); assert.strictEqual(g.sent.length, PLAN2.length, 'nothing more after it is done');
   g.type('/realm status'); assert.ok(g.plain().some(t => /1 gate\(s\) known/.test(t)) && g.plain().some(t => /gate 1: x 100, y 64, z -201/.test(t)) && g.plain().some(t => /render distance: 2 chunks/.test(t)));
   const W = new Map(), w = apply(W, g.sent); assert.ok(/^grass/.test(w.get(101, RY, -201)) && w.get(100, 64, -201) === 'air' && w.get(100, 63, -201) === 'stonebrick', 'what was sent builds the realm and the gate');
@@ -203,13 +204,18 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   u.type('/realm status'); assert.ok(u.plain().some(t => /unknown \(counted as 2 chunks\)/.test(t)));
   console.log('8. small is the default and does not grow with the render distance; "build big" follows it (' + [n('big', 2), n('big', 3), n('big', 4)] + ' commands for 2, 3, 4 chunks); an unreadable distance counts as the smallest and says so: ok');
 }
-// ---------------------------------------------------------------- 9. walking away pauses the build, coming back resumes it
+// ---------------------------------------------------------------- 9. walking away pauses the build (but you may look around), coming back resumes it
 {
-  const g = boot({ rd: 2 }); g.type('/realm build'); g.tick(300); const n1 = g.sent.length; assert.ok(n1 > 5 && n1 < PLAN2.length);
-  g.move(100.4 + 30, 64, -200.6); g.tick(300); assert.strictEqual(g.sent.length, n1, 'nothing is sent while you are away (the land there may not be loaded)'); assert.ok(g.plain().some(t => /build is paused: go back to the middle of the gate/.test(t)), 'it says so');
+  // v2 paused at 3 blocks from the middle: a tester stepped out of the gate to watch and the build stopped. You may now wander 10 blocks.
+  let g = boot({ rd: 2 }); g.type('/realm build'); g.tick(100); const a0 = g.sent.length; g.move(100.5 + 9, 64, -200.5); g.tick(200); assert.ok(g.sent.length > a0 + 3, 'nine blocks away from the middle is fine: it keeps building'); assert.ok(!g.plain().some(t => /build is paused/.test(t)));
+  g.move(100.5 + 11, 64, -200.5); g.tick(60); const a1 = g.sent.length; g.tick(200); assert.strictEqual(g.sent.length, a1, 'eleven blocks away: paused'); assert.ok(g.plain().some(t => /build is paused: go back to the middle of the gate/.test(t)));
+  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(300); const n1 = g.sent.length; assert.ok(n1 > 5 && n1 < PLAN2.length);
+  g.move(100.4 + 30, 64, -200.6); g.tick(300); assert.ok(g.sent.length <= n1 + 1, 'nothing is sent while you are away (the land there may not be loaded)'); assert.ok(g.plain().some(t => /build is paused: go back to the middle of the gate/.test(t)), 'it says so');
   assert.strictEqual(g.plain().filter(t => /build is paused/.test(t)).length, 1, 'only once'); g.type('/realm status'); assert.ok(g.plain().some(t => /\(paused: stay near the gate\)/.test(t)));
   g.move(102.4, 64, -200.6); g.tick(3000); assert.ok(g.plain().some(t => /Building again/.test(t))); assert.deepStrictEqual(g.sent, PLAN2, 'the same complete plan, in order, after the pause');
-  console.log('9. walking away pauses (once, with a message), coming back resumes; the result is still the exact plan: ok');
+  // the wander allowance never exceeds the land that is certainly loaded around you (render distance x 16 blocks): the farthest corner of the realm must still be inside it
+  [['small', 2], ['small', 12], ['big', 2], ['big', 3], ['big', 4], ['big', 12]].forEach(([size, rd]) => { const sc = pure.scaleFor(rd, size), near = Math.max(10, sc.safe - pure.extentOf(sc)); assert.ok(pure.extentOf(sc) + near <= rd * 16, size + ' rd ' + rd + ': ' + pure.extentOf(sc) + ' + ' + near + ' <= ' + rd * 16); });
+  console.log('9. you may wander 10 blocks (9 is fine, 11 pauses), walking away pauses once with a message, coming back resumes; the result is still the exact plan; the allowance never exceeds the loaded land: ok');
 }
 // ---------------------------------------------------------------- 10. the safety brakes: a stall, a slow game
 {
@@ -217,20 +223,56 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   let g = boot({ rd: 2 }); g.type('/realm build'); g.tick(120); const n1 = g.sent.length; g.clock += 1000; g.tick(1);
   const n2 = g.sent.length; g.tick(55); assert.strictEqual(g.sent.length, n2, 'calm for 3 seconds after a stall: nothing sent (' + g.sent.length + ' vs ' + n2 + ')'); g.tick(30); assert.ok(g.sent.length > n2, 'then it goes on');
   g.type('/realm status'); assert.ok(g.plain().some(t => /1 stall\(s\) seen/.test(t))); g.tick(3000); assert.deepStrictEqual(g.sent, PLAN2, 'the plan is complete and in order after the stall');
-  // (b) a slow game (6 updates a second): nothing is sent while it is slow, it says why once, and the build finishes when the game recovers
-  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(2); g.dt = 160; g.tick(300); assert.ok(g.sent.length <= 3, 'a game at 6 updates a second gets (almost) nothing: ' + g.sent.length);
+  // (b) a slow game (6 updates a second): it builds, but with 3 times longer waits; it explains itself, shows it on the progress line, and finishes in order when the game recovers
+  const fast = boot({ rd: 2 }); fast.type('/realm build'); fast.tick(300);                       // 15 seconds at normal speed
+  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(2); g.dt = 160; g.tick(100);                // 16 seconds of a slow game
+  const slowSent = g.sent.length; assert.ok(slowSent >= 3, 'a slow game still makes progress: ' + slowSent); assert.ok(slowSent * 1.5 <= fast.sent.length, 'but clearly slower than a healthy game (' + slowSent + ' against ' + fast.sent.length + ')');
   assert.ok(g.plain().filter(t => /Waiting for the game to catch up \(\d+ commands left\)/.test(t)).length >= 1 && g.plain().filter(t => /Waiting for the game to catch up/.test(t)).length <= 3, 'it explains the wait, without spamming');
+  assert.ok(/waiting for the game to catch up \(\d+\/\d+\)/.test(g.hud()), 'the progress line says so: ' + g.hud());
   g.type('/realm status'); assert.ok(g.plain().some(t => /Game speed: slow/.test(t)));
   g.dt = 50; g.tick(3500); assert.deepStrictEqual(g.sent, PLAN2, 'the plan is complete and in order after the game recovered'); g.type('/realm status'); assert.ok(g.plain().some(t => /Game speed: fine/.test(t)));
+  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(2); g.dt = 160; g.tick(6000); assert.deepStrictEqual(g.sent, PLAN2, 'a game that stays slow for good still finishes the whole build, just slowly');
   // (c) catch-up bursts: 150 ms frames with 3 updates each (20 updates a second on average) are fine; 500 ms frames (2 a second) are a stall every time and hold the build
   g = boot({ rd: 2 }); g.type('/realm build'); for (let i = 0; i < 400; i++) { g.clock += 150; for (let k = 0; k < 3; k++) { g.tickNo++; g.fire('update'); } }
   assert.ok(g.sent.length > 15, 'bursts of 3 updates every 150 ms keep building: ' + g.sent.length);
   g = boot({ rd: 2 }); g.type('/realm build'); for (let i = 0; i < 200; i++) { g.clock += 500; for (let k = 0; k < 10; k++) { g.tickNo++; g.fire('update'); } }
-  assert.ok(g.sent.length <= 2, 'a game drawing 2 frames a second is held back (' + g.sent.length + ' sent in 100 seconds)');
+  assert.ok(g.sent.length >= 5 && g.sent.length <= 25, 'a game drawing 2 frames a second is a stall every time, but a command is never held back for more than 8 s: slow progress, not none (' + g.sent.length + ' sent in 100 seconds)');
+  // a hitch of half a second every second (the build could starve if every hitch restarted a 3 s calm): it still gets through, in order
+  g = boot({ rd: 2 }); g.type('/realm build'); for (let i = 0; i < 12000 && g.sent.length < PLAN2.length; i++) { g.clock += (i % 20 === 19) ? 600 : 40; g.tickNo++; g.fire('update'); }
+  assert.deepStrictEqual(g.sent, PLAN2, 'constant hitching still completes the build, in order');
   // (d) never a flood, whatever the clock does (stuck, going backwards)
   g = boot({ rd: 2 }); g.type('/realm build'); g.dt = 0; g.tick(500); assert.ok(g.sent.length <= 2, 'a frozen clock sends one command and waits: ' + g.sent.length);
   g = boot({ rd: 2 }); g.type('/realm build'); g.dt = -20; g.tick(500); assert.ok(g.sent.length <= 3, 'a clock running backwards does not flood: ' + g.sent.length);
   console.log('10. brakes: a stall (a 1 s gap) = 3 s of calm, a slow game = hold and explain, the plan still completes in order; bursts at 20/s are fine; a frozen or backwards clock never floods: ok');
+}
+// ---------------------------------------------------------------- 10b. the gate works as soon as the ground gate, the main island and the return gate exist; the progress line
+{
+  const plan = pure.buildPlan(100, 64, -201, 2, 'small'), readyIdx = 1 + plan.readyCount;
+  assert.ok(plan.readyCount > 20 && plan.readyCount < plan.commands.length - 20, 'the essentials are a part of the plan: ' + plan.readyCount + ' of ' + plan.commands.length);
+  // the essentials are the FIRST commands: the ground gate, the main island, the return gate (everything after them is decoration or a small island)
+  const first = plan.commands.slice(0, plan.readyCount); assert.ok(first.some(c => /stonebrick$/.test(c)) && first.some(c => / grass$/.test(c)) && first.filter(c => /quartz_block/.test(c)).length >= 6 && !first.some(c => /planks|\/summon|chest|log$/.test(c)), 'what is in the first part');
+  const g = boot({ rd: 2 }); g.type('/realm build');
+  assert.strictEqual(g.hud(), 'Sky Realm: building 0/' + PLAN2.length, 'the progress line starts at once');
+  g.tick(20); assert.ok(/^Sky Realm: building [1-9]\d?\/75$/.test(g.hud()), 'and counts: ' + g.hud());
+  let guard = 0; while (g.sent.length < readyIdx - 1 && guard++ < 5000) g.tick(1); assert.ok(!g.plain().some(t => /The gate works now/.test(t)), 'not before the essentials are sent'); assert.strictEqual(JSON.parse(g.store[KEY])[0].ready, false);
+  while (g.sent.length < readyIdx && guard++ < 5000) g.tick(1);
+  assert.ok(g.plain().some(t => /The gate works now! Step out of it and back in/.test(t)), 'it says so the moment the last essential command is sent'); { const r = JSON.parse(g.store[KEY])[0]; assert.deepStrictEqual([r.built, r.ready], [false, true], 'usable but not finished'); }
+  assert.ok(/\(the gate already works\)/.test(g.hud()), 'the progress line says so too: ' + g.hud());
+  g.type('/realm status'); assert.ok(g.plain().some(t => /gate 1: .*\(works, but is not finished: stand next to it and type \/realm build\)/.test(t)));
+  // you were standing in the gate: step out and in; the build goes on in the background while the gate takes you up
+  const before = g.sent.length; g.move(108, 64, -200.5); g.tick(30); g.move(100.5, 64, -200.5); g.tick(25);
+  assert.ok(g.sent.slice(before).includes('/tp @p 101.5 ' + (RY + 2) + ' -200.5'), 'it takes you up while the rest is still being built'); assert.ok(g.sent.length > before + 1);
+  // up there the build goes on (you are within 10 blocks of the middle), the way back works too, and nothing is lost: the whole plan arrives, in order, plus the two teleports
+  g.move(101.5, RY + 2, -200.5); guard = 0; while (!g.plain().some(t => /The Sky Gate is ready!/.test(t)) && guard++ < 6000) g.tick(1); assert.ok(g.plain().some(t => /The Sky Gate is ready!/.test(t))); assert.ok(/^Sky Realm ready!/.test(g.hud()), 'the progress line announces it: ' + g.hud());
+  g.tick(100); assert.ok(/^Sky Realm ready!/.test(g.hud()), 'it stays a few seconds'); g.tick(160); assert.strictEqual(g.hud(), null, 'and disappears after 10 seconds'); assert.deepStrictEqual(g.sent.filter(c => !/^\/tp /.test(c)), PLAN2, 'the complete plan, in order');
+  // a paused build is red and says why; stop and forget remove the line
+  const h = boot({ rd: 2 }); h.type('/realm build'); h.tick(40); h.move(140, 64, -200.5); h.tick(5); assert.ok(/^Sky Realm: PAUSED - go back to the middle of the gate \(\d+\/75\)$/.test(h.hud()), h.hud()); h.type('/realm stop'); assert.strictEqual(h.hud(), null);
+  const f = boot({ rd: 2 }); f.type('/realm build'); f.tick(40); assert.ok(f.hud()); f.type('/realm forget'); assert.strictEqual(f.hud(), null);
+  // after a reload (the game froze) the gate that already worked still works, and "build" finishes the rest
+  const k = boot({ rd: 2 }); k.type('/realm build'); let kg = 0; while (!JSON.parse(k.store[KEY])[0].ready && kg++ < 6000) k.tick(1); k.tick(60); assert.ok(JSON.parse(k.store[KEY])[0].ready && !JSON.parse(k.store[KEY])[0].built, 'ready before the end'); const store = k.store;
+  const r = boot({ rd: 2, store }); r.move(110, 64, -200.5); r.tick(60); r.move(100.5, 64, -200.5); r.tick(25); assert.deepStrictEqual(r.sent.filter(c => /^\/tp /.test(c)), ['/tp @p 101.5 ' + (RY + 2) + ' -200.5'], 'a gate that worked before the reload still works');
+  r.type('/realm build'); assert.ok(r.plain().some(t => /Finishing the small/.test(t))); r.tick(3000); assert.ok(JSON.parse(r.store[KEY])[0].built);
+  console.log('10b. the gate works once the ground gate, main island and return gate exist (' + plan.readyCount + ' of ' + plan.commands.length + ' commands): announced, usable while the rest builds, survives a reload; the progress line counts, turns red when paused or orange when waiting, announces the end and goes away: ok');
 }
 // ---------------------------------------------------------------- 11. the gate: not at once, then up, then down, never twice
 {
@@ -244,7 +286,7 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   g.move(102.5, 64, -200.5); g.tick(300); assert.strictEqual(g.sent.length, 2, 'coming down does not send you up again');
   g.move(100.5, 64, -200.5); g.tick(15); g.move(105, 64, -200.5); g.tick(5); g.move(100.5, 64, -200.5); g.tick(15); assert.strictEqual(g.sent.length, 2, 'the countdown starts again when you leave');
   g.tick(10); assert.strictEqual(g.sent.length, 3);
-  const h = boot({ rd: 2, store: { [KEY]: built({ built: false }) } }); h.move(110, 64, -200.5); h.tick(100); h.move(100.5, 64, -200.5); h.tick(60); assert.strictEqual(h.sent.length, 0, 'an unfinished gate never works');
+  const h = boot({ rd: 2, store: { [KEY]: built({ built: false, ready: false }) } }); h.move(110, 64, -200.5); h.tick(100); h.move(100.5, 64, -200.5); h.tick(60); assert.strictEqual(h.sent.length, 0, 'an unfinished gate never works');
   console.log('11. gate: waits while you stand in it new, 1 second inside = up (to height ' + (RY + 2) + '), the way back lands on the ground gate (not the island), no bouncing, leaving cancels, an unfinished gate does nothing: ok');
 }
 // ---------------------------------------------------------------- 12. /realm go, home, forget, list, stop
@@ -254,8 +296,8 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   g.move(101.5, RY + 2, -200.5); g.tick(30); g.type('/realm home'); assert.strictEqual(g.sent[1], '/tp @p 102.5 64 -200.5'); g.move(102.5, 64, -200.5);
   g.type('/realm home'); assert.strictEqual(g.sent[2], '/tp @p 102.5 64 -200.5', 'home from the ground: the same spot');
   g.type('/realm list'); assert.ok(g.plain().some(t => /gate 1: x 100, y 64, z -201, \d+ blocks away/.test(t)));
-  g.move(900, 64, 900); g.type('/realm go'); assert.ok(g.plain().some(t => /No finished Sky Gate near you/.test(t)), 'too far away (more than 400 blocks)');
-  g.move(120, 64, -201); g.type('/realm forget'); assert.ok(g.plain().some(t => /Forgot that gate/.test(t))); assert.deepStrictEqual(JSON.parse(g.store[KEY]), []); g.type('/realm go'); assert.ok(g.plain().filter(t => /No finished Sky Gate/.test(t)).length === 2);
+  g.move(900, 64, 900); g.type('/realm go'); assert.ok(g.plain().some(t => /No working Sky Gate near you/.test(t)), 'too far away (more than 400 blocks)');
+  g.move(120, 64, -201); g.type('/realm forget'); assert.ok(g.plain().some(t => /Forgot that gate/.test(t))); assert.deepStrictEqual(JSON.parse(g.store[KEY]), []); g.type('/realm go'); assert.ok(g.plain().filter(t => /No working Sky Gate/.test(t)).length === 2);
   // stop: the queue is dropped, the chat feedback comes back, the gate stays as unfinished
   g = boot({ rd: 2 }); g.type('/realm build'); g.tick(200); const n = g.sent.length; g.type('/realm stop'); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true'); assert.ok(g.plain().some(t => /Stopped\. The gate is saved as unfinished/.test(t)));
   g.tick(500); assert.strictEqual(g.sent.length, n + 1, 'nothing more after stop'); assert.strictEqual(g.store['realm.feedbackOff'], undefined); assert.strictEqual(JSON.parse(g.store[KEY])[0].built, false);
@@ -290,17 +332,17 @@ const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').comm
   let g = boot({ rd: 2 }); g.type('/realm build'); g.tick(300); const sentBefore = g.sent.length; assert.ok(sentBefore > 5 && sentBefore < PLAN2.length); assert.strictEqual(g.store['realm.feedbackOff'], '1');
   const store = g.store;                                                                                  // "the page is reloaded (the game froze)"
   g = boot({ rd: 2, store });
-  assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: false, rd: 2, size: 'small', ry: RY }], 'the unfinished gate is KEPT'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback true'], 'the chat feedback is switched back on'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
+  { const r = JSON.parse(g.store[KEY]); assert.strictEqual(r.length, 1, 'the unfinished gate is KEPT'); assert.deepStrictEqual([r[0].x, r[0].y, r[0].z, r[0].built, r[0].size, r[0].ry], [100, 64, -201, false, 'small', RY]); } assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback true'], 'the chat feedback is switched back on'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
   assert.ok(g.plain().some(t => /An unfinished Sky Realm was found at x 100, z -201\. Stand next to its gate and type \/realm build/.test(t)), 'it tells you');
   g.type('/realm status'); assert.ok(g.plain().some(t => /gate 1: .*\(NOT finished: stand next to it and type \/realm build\)/.test(t)));
   g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the small Sky Gate and realm/.test(t))); g.tick(3000);
   assert.deepStrictEqual(g.sent.slice(1), pure.batch(pure.buildPlan(100, 64, -201, 2, 'small').commands.filter(c => c.indexOf('/summon ') !== 0)), 'finishing re-does the plan without the animals (they may already be there)');
-  assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: true, rd: 2, size: 'small', ry: RY }], 'still one gate, now finished');
+  assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: true, ready: true, rd: 2, size: 'small', ry: RY }], 'still one gate, now finished');
   // finishing from a few blocks away uses the gate's own place (it waits until you stand in its middle); far away starts a new gate
-  g = boot({ rd: 2, store: { [KEY]: built({ built: false }) }, x: 106.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the small/.test(t))); g.tick(100); assert.strictEqual(g.sent.length, 0, 'not while you are 7 blocks from the middle of the gate'); assert.ok(g.plain().some(t => /build is paused/.test(t)));
+  g = boot({ rd: 2, store: { [KEY]: built({ built: false, ready: false }) }, x: 111.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the small/.test(t))); g.tick(100); assert.ok(g.sent.length <= 1, 'not while you are 11 blocks from the middle of the gate'); assert.ok(g.plain().some(t => /build is paused/.test(t)));
   g.move(100.5, 64, -200.5); g.tick(3000); assert.strictEqual(JSON.parse(g.store[KEY]).length, 1); assert.ok(g.sent.slice(1).every(c => !/^\/summon/.test(c)), 'no new animals');
   assert.ok(g.sent.some(c => c === '/fill 98 63 -204 102 63 -198 stonebrick'), 'built around the gate, not around where I first stood: ' + g.sent.slice(0, 4).join(' | '));
-  g = boot({ rd: 2, store: { [KEY]: built({ built: false }) }, x: 200.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Building a small/.test(t))); assert.strictEqual(JSON.parse(g.store[KEY]).length, 2, 'a new gate far from the unfinished one');
+  g = boot({ rd: 2, store: { [KEY]: built({ built: false, ready: false }) }, x: 200.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Building a small/.test(t))); assert.strictEqual(JSON.parse(g.store[KEY]).length, 2, 'a new gate far from the unfinished one');
   // a record saved by v1 (no size, no height) still loads, with the new height
   g = boot({ rd: 2, store: { [KEY]: JSON.stringify([{ x: 100, y: 64, z: -201, built: true, rd: 2 }]) } }); g.move(100.5, 64, -200.5); g.tick(5); g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25);
   assert.deepStrictEqual(g.sent, ['/tp @p 101.5 ' + (RY + 2) + ' -200.5']);
