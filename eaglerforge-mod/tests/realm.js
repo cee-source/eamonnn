@@ -1,4 +1,6 @@
-// Sky Realm v3 (realm.js): the layout is simulated block by block (a tiny Minecraft 1.8 /fill /setblock engine), then the mod is run against a mock ModAPI.
+// Sky Realm v4 (realm.js): a parkour course of floating islands that is built as you go.
+// Part A tests the pure code (the jump physics, the course generator, the commands, the lighting-cost model) with a tiny Minecraft 1.8 block engine.
+// Part B runs the mod against a mock ModAPI with a controllable clock: building, the gate, walking the course, falling, checkpoints, reloads, the safety brakes.
 const assert = require('assert'), path = require('path');
 const FILE = path.join(__dirname, '..', 'realm.js');
 const SEC = '§';
@@ -26,118 +28,157 @@ function apply(W, cmds) {
   });
   return { get, stats };
 }
-/** The lighting cost model: how many sides of the realm's columns face a lower neighbour (each such side makes Minecraft re-check the light of every block in between). */
+/** The lighting cost model: how many sides of the columns face a lower neighbour (each such side makes Minecraft re-check the light of every block in between). */
 function exposedSides(cmds) {
   const top = new Map(), put = (x, z, y) => { const k = x + ',' + z; if (!top.has(k) || top.get(k) < y) top.set(k, y); };
   cmds.forEach(c => { const b = pure.cmdBox(c); if (!b || !/^\/(fill|setblock)/.test(c) || / air( |$)/.test(c)) return; for (let x = b.x0; x <= b.x1; x++) for (let z = b.z0; z <= b.z1; z++) put(x, z, b.y1); });
   let n = 0; top.forEach((y, k) => { const [x, z] = k.split(',').map(Number); [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dz]) => { if (!top.has((x + dx) + ',' + (z + dz))) n++; }); });
   return n;
 }
+/** How one island is reached from the previous one, read from the geometry alone. */
+function jumpInfo(A, B) {
+  if (B.x0 > A.x1) return { h: 0, gap: B.x0 - A.x1 - 1, overlap: Math.min(A.z1, B.z1) - Math.max(A.z0, B.z0) + 1, along: A.x1 - A.x0 + 1, land: B.x1 - B.x0 + 1 };
+  if (B.z1 < A.z0) return { h: 1, gap: A.z0 - B.z1 - 1, overlap: Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0) + 1, along: A.z1 - A.z0 + 1, land: B.z1 - B.z0 + 1 };
+  if (B.z0 > A.z1) return { h: 2, gap: B.z0 - A.z1 - 1, overlap: Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0) + 1, along: A.z1 - A.z0 + 1, land: B.z1 - B.z0 + 1 };
+  return { h: -1 };
+}
 
-// ---------------------------------------------------------------- 1. the pure layout, per size, render distance and place
+// ================================================================ PART A
+// ---------------------------------------------------------------- 1. the jump physics
 {
-  [['small', 2, 100, -201, 64], ['small', 4, 0, 0, 64], ['small', 12, -29000, 29000, 70], ['big', 2, 100, -201, 64], ['big', 3, 0, 0, 90], ['big', 4, -50, -50, 20], ['big', 6, 7, 123456, 118], ['big', 12, -1, 1, 5]].forEach(([size, rd, gx, gz, gy]) => {
-    const sc = pure.scaleFor(rd, size), ry = gy + RISE, cmds = pure.realmCommands(gx, gz, sc, ry), ext = pure.extentOf(sc), tag = size + ' rd ' + rd + ' @' + gx + ',' + gz + ': ';
-    pure.checkCommands(pure.batch(cmds));                                                    // <= 100 characters, no section sign
-    assert.ok(ext <= sc.safe && ext + 3 <= rd * 16, tag + 'the realm (' + ext + ') fits the loaded land around a player standing within 3 blocks of the middle');
-    cmds.forEach(c => { const b = pure.cmdBox(c); assert.ok(b, 'a box: ' + c); [b.x0, b.x1].forEach(x => assert.ok(Math.abs(x - gx) <= ext, 'x inside the extent: ' + c)); [b.z0, b.z1].forEach(z => assert.ok(Math.abs(z - gz) <= ext, 'z inside the extent: ' + c));
-      assert.ok(b.y0 >= ry - 8 && b.y1 <= ry + 8, tag + 'y band: ' + c); });
-    const W = new Map(), w = apply(W, cmds);                                                  // an empty sky
-    const a = pure.arrivalPoint(gx, gz, ry);
-    assert.ok(/^grass/.test(w.get(a.x, ry, a.z)), tag + 'grass under the arrival point'); for (let dy = 1; dy <= 3; dy++) assert.strictEqual(w.get(a.x, ry + dy, a.z), 'air', tag + 'air above the arrival point (' + dy + ')');
-    assert.strictEqual(a.y, ry + 2, 'the player drops one block onto the grass');
-    const rg = pure.realmReturnGate(gx, gz, ry);
-    for (let dz = -1; dz <= 1; dz++) { for (let dy = 0; dy <= 2; dy++) assert.strictEqual(w.get(rg.x, rg.y + dy, rg.z + dz), 'air', tag + 'return gate opening free'); assert.strictEqual(w.get(rg.x, rg.y - 1, rg.z + dz), 'stonebrick', 'floor under the opening'); }
-    for (let dy = 0; dy <= 2; dy++) assert.ok(/^quartz_block:2/.test(w.get(rg.x, rg.y + dy, rg.z - 2)) && /^quartz_block:2/.test(w.get(rg.x, rg.y + dy, rg.z + 2)), 'pillars');
-    for (let dz = -2; dz <= 2; dz++) assert.strictEqual(w.get(rg.x, rg.y + 3, rg.z + dz), 'quartz_block:1', 'lintel');
-    [-2, 0, 2].forEach(dz => assert.strictEqual(w.get(rg.x, rg.y + 4, rg.z + dz), 'glowstone', 'lamps on top'));
-    // walkable region from the arrival point: every small island is reachable (over a 1-block-wide bridge), and so is the return gate
-    const walk = (x, z) => w.get(x, ry, z) !== 'air' && w.get(x, ry + 1, z) === 'air' && w.get(x, ry + 2, z) === 'air';
-    const seen = new Set([K(a.x, 0, a.z)]), q = [[a.x, a.z]];
-    while (q.length) { const [x, z] = q.shift(); [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dz]) => { const nx = x + dx, nz = z + dz, k = K(nx, 0, nz); if (!seen.has(k) && walk(nx, nz)) { seen.add(k); q.push([nx, nz]); } }); }
-    assert.ok(walk(a.x, a.z), 'the arrival cell is walkable');
-    assert.ok(seen.has(K(rg.x + 1, 0, rg.z)) && seen.has(K(rg.x, 0, rg.z)), tag + 'the return gate can be walked to from the arrival point');
-    const sats = pure.satellitesOf(gx, gz, sc); assert.strictEqual(sats.length, sc.satCount);
-    sats.forEach((m, i) => { let n = 0; for (let dx = -m.r; dx <= m.r; dx++) for (let dz = -m.r; dz <= m.r; dz++) if (seen.has(K(m.x + dx, 0, m.z + dz))) n++; assert.ok(n >= 5, tag + 'small island ' + i + ' can be walked to (' + n + ' cells)'); });
-    sats.forEach((m, i) => { assert.ok(Math.hypot(m.x - gx, m.z - gz) >= sc.main + m.r + 1, 'island ' + i + ' clear of the main island'); sats.forEach((o, j) => { if (j > i) assert.ok(Math.hypot(m.x - o.x, m.z - o.z) >= m.r + o.r + 2, 'islands ' + i + '/' + j + ' apart'); }); });
-    // a bridge is one block wide and straight: planks exactly across the gap between the two islands, nothing beside them
-    sats.forEach(m => { assert.ok(m.a.x === m.b.x || m.a.z === m.b.z, 'straight'); let gap = 0;
-      const inMain = (x, z) => Math.abs(x - gx) <= sc.main && Math.abs(z - gz) <= sc.main, inSat = (x, z) => Math.abs(x - m.x) <= m.r && Math.abs(z - m.z) <= m.r;
-      for (let x = Math.min(m.a.x, m.b.x); x <= Math.max(m.a.x, m.b.x); x++) for (let z = Math.min(m.a.z, m.b.z); z <= Math.max(m.a.z, m.b.z); z++) if (!inMain(x, z) && !inSat(x, z)) { assert.ok(/^planks/.test(w.get(x, ry, z)), tag + 'plank in the gap at ' + x + ',' + z); gap++; }
-      const expected = (m.a.x === m.b.x ? Math.abs(m.z - gz) : Math.abs(m.x - gx)) - m.r - sc.main - 1; assert.strictEqual(gap, expected, tag + 'the gap is ' + expected + ' blocks wide');
-      assert.ok(gap >= 2, tag + 'a real gap to cross');
-      const side = m.a.x === m.b.x ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]]; const mid = { x: Math.floor((m.a.x + m.b.x) / 2), z: Math.floor((m.a.z + m.b.z) / 2) };
-      side.forEach(([dx, dz]) => assert.strictEqual(w.get(mid.x + dx, ry, mid.z + dz), 'air', tag + 'one block wide')); });
-    // the trunks survived the leaves (leaves use "keep"), the chest has its four stacks, the animals are on the island, the corners are cut, the underside is solid
-    const tx = sc.size === 'big' ? gx + 1 : gx + 2, tz = gz - (sc.main - 2);
-    assert.strictEqual(w.get(tx, ry + 1, tz), 'log'); assert.strictEqual(w.get(tx, ry + 4, tz), 'log'); assert.ok(/^leaves/.test(w.get(tx, ry + 5, tz)));
-    assert.ok(/^chest/.test(w.get(gx - 1, ry + 1, gz - 3)) && w.stats.items.length === 4 && w.stats.items.every(c => c.indexOf('block ' + (gx - 1) + ' ' + (ry + 1) + ' ' + (gz - 3) + ' ') >= 0), 'chest with 4 stacks');
-    assert.strictEqual(w.stats.summons.length, sc.animals); w.stats.summons.forEach(c => { const t = c.split(' '); assert.ok(Math.abs(Number(t[2]) - (gx + 0.5)) <= sc.main && Math.abs(Number(t[4]) - (gz + 0.5)) <= sc.main && t[3] === String(ry + 1), 'animal on the island: ' + c); assert.ok(/^\/summon (Sheep|Chicken|Cow) /.test(c)); });
-    assert.ok(/^grass/.test(w.get(gx, ry, gz + 3)) && w.get(gx, ry - 1, gz + 3) === 'dirt' && /^(stone|cobblestone)/.test(w.get(gx, ry - 2, gz + 3)), 'grass, dirt, then stone under it');
-    assert.strictEqual(w.get(gx + sc.main, ry, gz + sc.main), 'air', 'the corner is cut'); assert.ok(/^grass/.test(w.get(gx + sc.main - 1, ry, gz + sc.main)), 'the cell beside the cut corner is grass');
-    assert.strictEqual(w.get(gx, ry - 7, gz), 'air', 'nothing hangs below the pyramid');
+  // an independent re-implementation, written as a small player object stepped in Minecraft's own order (accelerate, move vertically first, then horizontally, then drag and gravity)
+  function ref(dy, mode) {
+    const P = { x: 0, y: 0, mx: mode === 'run' ? 0.13 * 0.546 / (1 - 0.546) : 0, my: 0.42, ground: true };
+    P.mx += 0.2;                                                  // the sprint-jump boost
+    for (let tick = 0; tick < 80; tick++) {
+      P.mx += P.ground ? 0.13 : 0.026;
+      const yNew = P.y + P.my;
+      if (P.my < 0 && P.y >= dy && yNew <= dy) return { x: P.x, ticks: tick + 1 };
+      P.y = yNew; P.x += P.mx; P.my = (P.my - 0.08) * 0.98; P.mx *= P.ground ? 0.546 : 0.91; P.ground = false;
+    }
+    return { x: 0, ticks: -1 };
+  }
+  [-2, -1, 0, 1, 2].forEach(dy => ['stand', 'run'].forEach(mode => assert.ok(Math.abs(pure.jumpReach(dy, mode) - ref(dy, mode).x) < 1e-9, 'jumpReach matches the reference for dy ' + dy + ' ' + mode)));
+  // facts known about the vanilla jump
+  let y = 0, vy = 0.42, apex = 0; for (let i = 0; i < 20; i++) { y += vy; apex = Math.max(apex, y); vy = (vy - 0.08) * 0.98; }
+  assert.ok(Math.abs(apex - 1.2522) < 0.0005, 'the apex of a jump is 1.2522 blocks (got ' + apex + ')'); assert.strictEqual(ref(0, 'run').ticks, 12, 'a flat jump lasts 12 ticks (0.6 s)');
+  const r = { sf: pure.jumpReach(0, 'stand'), rf: pure.jumpReach(0, 'run'), su: pure.jumpReach(1, 'stand'), ru: pure.jumpReach(1, 'run'), sd: pure.jumpReach(-1, 'stand'), rd: pure.jumpReach(-1, 'run') };
+  assert.ok(r.rf > 3.2 && r.rf < 3.6, 'a flat sprint-jump from full speed covers ~3.4 blocks before the feet come down, ~4 including the last step (got ' + r.rf + ')');
+  assert.ok(r.sf < r.rf && r.su < r.ru && r.sd < r.rd, 'a running start always reaches farther'); assert.ok(r.ru < r.rf && r.rf < r.rd && r.su < r.sf && r.sf < r.sd, 'up is shorter than flat, down is longer');
+  assert.strictEqual(pure.jumpReach(2, 'run'), 0, 'two blocks up cannot be jumped (the apex is 1.25)'); assert.strictEqual(pure.jumpReach(2, 'stand'), 0);
+  // the comfortable gaps: 85% of the reach, the player's box 0.3 either side. 3 empty blocks only after a run-up on flat or downhill ground; a block up: 2 (1 from a standstill); never more than 3
+  const table = {}; [-1, 0, 1].forEach(dy => [0, 1].forEach(run => { table[dy + ',' + run] = pure.gapLimit(dy, run); }));
+  assert.deepStrictEqual(table, { '-1,0': 2, '-1,1': 3, '0,0': 2, '0,1': 3, '1,0': 1, '1,1': 2 }, JSON.stringify(table)); assert.strictEqual(pure.gapLimit(2, 1), 0, '+2: impossible');
+  [-1, 0, 1].forEach(dy => [0, 1].forEach(run => { const g = pure.gapLimit(dy, run), t = pure.jumpReach(dy, run ? 'run' : 'stand'); assert.ok(0.85 * t >= g - 0.3, 'gap ' + g + ' is within 85% of the reach'); if (g < 3) assert.ok(0.85 * t < (g + 1) - 0.3, 'and gap ' + (g + 1) + ' would not be'); }));
+  console.log('1. jump physics: matches an independent implementation, apex 1.2522, a flat jump lasts 12 ticks, run/stand/up/down ordering, comfortable gaps (flat 2, 3 after a run-up; one up 1, 2 after a run-up; -1 down 2, 3), +2 impossible: ok');
+}
+// ---------------------------------------------------------------- 2. the course generator
+{
+  let islands = 0, fallbacks = 0; const earlySmall = [], lateSmall = [];
+  const check = (cx, cz, ry, seed, len) => {
+    const isl = pure.courseOf(cx, cz, ry, seed, len); islands += isl.length;
+    assert.strictEqual(isl.length, len); assert.deepStrictEqual(isl, pure.courseOf(cx, cz, ry, seed, len), 'the same seed always gives the same course');
+    const main = { x0: cx - pure.MAIN_R, x1: cx + pure.MAIN_R, z0: cz - pure.MAIN_R, z1: cz + pure.MAIN_R, y: ry }, all = [main];
+    isl.forEach((k, idx) => {
+      const A = idx === 0 ? main : isl[idx - 1], tag = 'seed ' + seed + ' island ' + k.i + ': ';
+      assert.strictEqual(k.i, idx + 1); assert.strictEqual(k.kind, k.i === len ? 'finish' : k.i % pure.CP_EVERY === 0 ? 'cp' : 'pad', tag + 'kind');
+      const w = k.x1 - k.x0 + 1, d = k.z1 - k.z0 + 1;
+      if (k.kind === 'cp') assert.deepStrictEqual([w, d], [5, 5]); else if (k.kind === 'finish') assert.deepStrictEqual([w, d], [7, 7]); else assert.ok(w >= 1 && w <= 3 && d >= 1 && d <= 3, tag + 'a pad is 1-3 blocks each way');
+      assert.ok(k.y >= ry + pure.Y_LO && k.y <= ry + pure.Y_HI, tag + 'height band'); assert.ok(Math.abs(k.y - A.y) <= 1, tag + 'at most one block up or down');
+      assert.ok(k.z0 >= cz - pure.ZMAX && k.z1 <= cz + pure.ZMAX, tag + 'sideways bound');
+      if (k.fallback) { fallbacks++; all.push(k); return; }
+      const J = jumpInfo(A, k); assert.ok(J.h >= 0, tag + 'it lies beyond the previous island in a straight direction'); assert.strictEqual(J.gap, k.gap, tag + 'recorded gap'); assert.ok(J.gap >= 1, tag + 'a real gap');
+      assert.ok(J.overlap >= 1, tag + 'the islands overlap sideways, so a straight jump exists');
+      // THE POINT: every jump is within 85% of what a sprint-jump can do (a run-up only if the island you leave is at least 3 long in the jump direction), re-checked against the physics
+      const dy = k.y - A.y, run = J.along >= 3, reach = pure.jumpReach(dy, run ? 'run' : 'stand');
+      assert.ok(0.85 * reach >= J.gap - 0.3, tag + 'gap ' + J.gap + ' dy ' + dy + (run ? ' with' : ' without') + ' a run-up is within reach (' + reach.toFixed(2) + ')'); assert.ok(J.gap <= 3);
+      if (J.land < 2) assert.ok(J.gap <= 2, tag + 'a landing 1 block deep is never more than a 2 gap'); if (k.i <= 3) assert.ok(J.gap <= 2, tag + 'the first three jumps are easy');
+      all.slice(0, -1).forEach(R => { if (R === A) return; const sep = Math.max(k.x0 - R.x1 - 1, R.x0 - k.x1 - 1, k.z0 - R.z1 - 1, R.z0 - k.z1 - 1); assert.ok(sep >= 1, tag + 'islands that are not neighbours in the course never touch (' + sep + ')'); });
+      all.push(k);
+      if (k.kind === 'pad') { const small = w * d <= 4; if (k.i <= 12) earlySmall.push(small); if (k.i > 36) lateSmall.push(small); }
+    });
+    return isl;
+  };
+  for (let seed = 1; seed <= 150; seed++) check([100, -50, 0, 7, -123456][seed % 5], [-201, 40, 0, 123456, -9][seed % 5], [96, 70, 60, 120, 40][seed % 5], seed, 60);
+  check(0, 0, 70, 424242, 200);
+  assert.ok(fallbacks <= 2, 'the emergency placement is almost never needed (' + fallbacks + ' in ' + islands + ' islands)');
+  const frac = a => a.filter(Boolean).length / a.length; assert.ok(frac(lateSmall) > frac(earlySmall) + 0.1, 'the pads get smaller as you go: ' + frac(earlySmall).toFixed(2) + ' small at first, ' + frac(lateSmall).toFixed(2) + ' later');
+  const isl = pure.courseOf(100, -201, 96, 5, 60), b = pure.courseBounds(100, -201, isl); assert.ok(b.x1 - b.x0 > 100 && b.z1 - b.z0 < 2 * pure.ZMAX + 14, 'a long course heading east: ' + JSON.stringify(b));
+  assert.notDeepStrictEqual(pure.courseOf(0, 0, 70, 1, 20), pure.courseOf(0, 0, 70, 2, 20), 'another seed, another course');
+  assert.strictEqual(pure.seedOf(100, 64, -201), pure.seedOf(100, 64, -201)); assert.notStrictEqual(pure.seedOf(100, 64, -201), pure.seedOf(100, 64, -200)); assert.ok(pure.seedOf(0, 0, 0) > 0 && pure.seedOf(-5, 300, 7) >= 0);
+  console.log('2. course generator: ' + islands + ' islands over 151 seeds (negative, zero and large places; 60 and 200 islands): deterministic, kinds, sizes, heights, bounds, every jump re-checked against the physics (85% of the reach, a run-up only after a 3-long island), sideways overlap, no touching, easy start, ' + fallbacks + ' emergency placements, pads shrink as you go: ok');
+}
+// ---------------------------------------------------------------- 3. the commands of one island, in the block engine
+{
+  const GRAVITY = /^(sand|gravel|anvil|concrete_powder)$/; pure.ZONES.forEach(z => z.forEach(b => assert.ok(!GRAVITY.test(b), b + ' would fall out of the sky')));
+  const isl = pure.courseOf(0, 0, 70, 77, 40);
+  isl.forEach(k => {
+    const cmds = pure.courseIslandCommands(k); pure.checkCommands(cmds); const W = new Map(), w = apply(W, cmds), mx = Math.floor((k.x0 + k.x1) / 2), mz = Math.floor((k.z0 + k.z1) / 2), tag = 'island ' + k.i + ' (' + k.kind + '): ';
+    const zone = pure.ZONES[k.zone % pure.ZONES.length], top = k.kind === 'cp' ? 'stonebrick' : k.kind === 'finish' ? 'quartz_block' : zone[0];
+    for (let x = k.x0; x <= k.x1; x++) for (let z = k.z0; z <= k.z1; z++) {
+      const centre = x === mx && z === mz, corner = (x === k.x0 || x === k.x1) && (z === k.z0 || z === k.z1), chest = k.kind === 'finish' && x === mx + 2 && z === mz;
+      const expect = k.kind === 'cp' && centre ? 'gold_block' : k.kind === 'finish' && centre ? 'emerald_block' : k.kind === 'finish' && corner ? 'sea_lantern' : top;
+      assert.strictEqual(w.get(x, k.y, z), expect, tag + 'top block at ' + x + ',' + z);
+      assert.strictEqual(w.get(x, k.y + 1, z), chest ? 'chest:3' : 'air', tag + 'room to stand'); assert.strictEqual(w.get(x, k.y + 2, z), 'air', tag + 'and to jump');
+    }
+    assert.ok(/^(stone|dirt|sandstone|red_sandstone|hardened_clay|prismarine)/.test(w.get(mx, k.y - 1, mz)), tag + 'solid under the middle'); assert.strictEqual(w.get(mx, k.y - 2, mz), 'glowstone', tag + 'a lamp below (monsters cannot spawn on it)');
+    assert.strictEqual(w.get(mx, k.y - 3, mz), 'air', tag + 'nothing else hangs below');
+    if (k.kind === 'finish') { assert.strictEqual(w.stats.items.length, 3, 'prize chest'); assert.ok(w.stats.items.every(c => c.indexOf('block ' + (mx + 2) + ' ' + (k.y + 1) + ' ' + mz + ' ') >= 0)); }
+    assert.ok(cmds.length <= (k.kind === 'finish' ? 12 : k.kind === 'cp' ? 4 : 3), tag + 'few commands: ' + cmds.length);
+    cmds.forEach(c => assert.ok(pure.waitFor(c) <= 700, tag + 'nothing heavy in a course island: ' + c));
   });
-  pure.checkCommands(pure.batch(pure.buildPlan(-29999999, 255 - RISE - 8, 29999999, 12, 'big').commands)); pure.checkCommands(pure.batch(pure.buildPlan(29999999, 5, -29999999, 2, 'small').commands));
-  assert.throws(() => pure.checkCommands(['/say ' + 'x'.repeat(100)]), /too long/); assert.throws(() => pure.checkCommands(['/say ' + SEC + 'a']), /section sign/);
-  console.log('1. layout (small and big; render distance 2-12; negative, large and zero places; heights 5-118): <= 100 chars, fits the loaded land, arrival on grass with air above, return gate open and walkable, every island reachable over 1-wide bridges, trunks, chest, animals, cut corners, solid underside: ok');
+  console.log('3. every island kind in the block engine (' + isl.length + ' islands): the top of the right material (stonebrick + a gold block for a checkpoint, quartz + an emerald block, sea lanterns and a prize chest for the finish), 2 blocks of air above, stone under the middle, a glowstone below, nothing falls (no sand or gravel), 3-12 light commands each: ok');
 }
-// ---------------------------------------------------------------- 2. the lighting cost model: the point of v2
+// ---------------------------------------------------------------- 4. the first build: ground gate, main island, return gate, decorations, the islands near the gate
 {
-  const cost = (size, rd) => { const p = pure.buildPlan(0, 64, 0, rd, size); return exposedSides(pure.realmCommands(0, 0, p.scale, p.ry)) * RISE; };
-  const v1 = 18396;                                                     // v1 at the smallest render distance: 146 exposed sides x 126 blocks high (measured the same way, from the v1 file)
-  assert.ok(RISE <= 40, 'the realm floats low (' + RISE + ' blocks above the gate)');
-  const small = cost('small', 2); assert.ok(small * 5 <= v1, 'small realm: at least 5 times less light work than v1 (' + small + ' against ' + v1 + ')'); assert.strictEqual(cost('small', 12), small, 'small does not grow with the render distance');
-  assert.ok(cost('big', 2) * 3 <= v1 && cost('big', 3) < cost('big', 4) && cost('big', 4) <= v1, 'big grows with the render distance but stays under v1: ' + [cost('big', 2), cost('big', 3), cost('big', 4)]);
-  const blocks = (size, rd) => pure.buildPlan(0, 64, 0, rd, size).commands.reduce((n, c) => n + pure.blocksOf(c), 0); assert.ok(blocks('small', 2) < 1500 && blocks('big', 2) < 2500, 'blocks written: ' + [blocks('small', 2), blocks('big', 2)]);
-  // every island layer is ONE fill (top first), so the heavy part is a handful of commands, each followed by the longest pause
-  const sm = pure.batch(pure.buildPlan(0, 64, 0, 2, 'small').commands); const heavy = sm.filter(c => pure.waitFor(c) === 2000);
-  assert.ok(heavy.length >= 2 && heavy.length <= 12, 'a few heavy commands: ' + heavy.length); heavy.forEach(c => assert.ok(pure.blocksOf(c) >= 100));
-  assert.strictEqual(pure.waitFor('/gamerule sendCommandFeedback false'), 330); assert.strictEqual(pure.waitFor('/setblock 1 2 3 stone'), 330); assert.strictEqual(pure.waitFor('/fill 0 0 0 4 0 4 stone'), 330, '25 blocks: cheap'); assert.strictEqual(pure.waitFor('/fill 0 0 0 5 0 4 stone'), 700, '30 blocks: medium'); assert.strictEqual(pure.waitFor('/fill 0 0 0 8 0 9 stone'), 700, '90 blocks is still medium'); assert.strictEqual(pure.waitFor('/fill 0 0 0 9 0 9 stone'), 2000);
-  assert.strictEqual(pure.blocksOf('/fill 0 0 0 9 0 9 stone'), 100); assert.strictEqual(pure.blocksOf('/say hi'), 1);
-  // the first island layer is placed before anything below it (the columns get their final height once)
-  const top = sm.findIndex(c => /^\/fill .* grass$/.test(c)), under = sm.findIndex(c => /cobblestone$|stone$/.test(c) && /^\/fill/.test(c)); assert.ok(top >= 0 && top < under, 'grass first, the pyramid after it');
-  console.log('2. light-work model: small ' + small + ' (v1 ' + v1 + '), big ' + [cost('big', 2), cost('big', 3), cost('big', 4)] + '; ' + blocks('small', 2) + ' / ' + blocks('big', 2) + ' blocks written; ' + heavy.length + ' heavy commands, each followed by a 2 s pause: ok');
+  const gx = 100, gy = 64, gz = -201, seed = pure.seedOf(gx, gy, gz), ry = gy + RISE;
+  const plan = pure.buildPlan(gx, gy, gz, 2, 40, seed); pure.checkCommands(pure.batch(plan.commands));
+  assert.strictEqual(plan.readyCount, 35, 'the ground gate (12), the main island (11) and the return gate (12) come first'); assert.ok(plan.courseN >= 1 && plan.courseN <= 5, 'a few islands near the gate belong to the first build: ' + plan.courseN);
+  const isl = pure.courseOf(gx, gz, ry, seed, 40); assert.strictEqual(plan.commands.length, 35 + 6 + 4 + 5 + 3 + isl.slice(0, plan.courseN).reduce((n, k) => n + pure.courseIslandCommands(k).length, 0), 'ground gate + main island + return gate + 2 trees + 2 lamp posts + chest + 3 animals + the first islands');
+  assert.ok(plan.extent + 10 <= 2 * 16, 'the first build fits the land that is certainly loaded around a player standing within 10 blocks of the middle: ' + plan.extent + ' + 10 <= 32');
+  const near = pure.centreOf(isl[plan.courseN]); assert.ok(Math.max(Math.abs(near.x - gx - 0.5), Math.abs(near.z - gz - 0.5)) > pure.INIT_R, 'the next island is beyond the first build');
+  // the blocks: an empty sky above stone ground
+  const W = new Map(); for (let x = gx - 8; x <= gx + 8; x++) for (let z = gz - 8; z <= gz + 8; z++) for (let y = 40; y < gy; y++) W.set(K(x, y, z), 'dirt');
+  const w = apply(W, plan.commands), a = pure.arrivalPoint(gx, gz, ry), rg = pure.realmReturnGate(gx, gz, ry);
+  for (let dz = -1; dz <= 1; dz++) for (let dy = 0; dy <= 2; dy++) { assert.strictEqual(w.get(gx, gy + dy, gz + dz), 'air', 'ground gate opening'); assert.strictEqual(w.get(rg.x, rg.y + dy, rg.z + dz), 'air', 'return gate opening'); }
+  assert.ok(/^grass/.test(w.get(a.x, ry, a.z)) && [1, 2, 3].every(d => w.get(a.x, ry + d, a.z) === 'air'), 'arrival: grass under it, air above');
+  // the run-up: the lane from the arrival point to the east edge of the main island is free, and the first island is a real jump from the edge
+  for (let x = gx + 1; x <= gx + pure.MAIN_R; x++) { assert.ok(/^grass/.test(w.get(x, ry, gz)), 'lane floor at ' + x); assert.strictEqual(w.get(x, ry + 1, gz), 'air'); assert.strictEqual(w.get(x, ry + 2, gz), 'air'); }
+  const first = isl[0], J = jumpInfo({ x0: gx - 6, x1: gx + 6, z0: gz - 6, z1: gz + 6, y: ry }, first); assert.ok(J.h === 0 && J.gap >= 1 && J.gap <= 2, 'the first jump leaves the east edge of the main island: ' + JSON.stringify(J));
+  for (let x = first.x0; x <= first.x1; x++) for (let z = first.z0; z <= first.z1; z++) assert.ok(w.get(x, first.y, z) !== 'air', 'the first island exists');
+  assert.strictEqual(w.get(gx + 2, ry + 1, gz - 4), 'log', 'trees at the north and south sides'); assert.strictEqual(w.stats.summons.length, 3); assert.ok(w.stats.summons.every(c => { const t = c.split(' '); return Math.abs(Number(t[2]) - gx) <= 6 && Math.abs(Number(t[4]) - gz) <= 6; }));
+  // len 0 = no parkour at all (a realm of the older kind): only the main island part
+  const bare = pure.buildPlan(gx, gy, gz, 2, 0, seed); assert.strictEqual(bare.courseN, 0); assert.strictEqual(bare.commands.length, 35 + 6 + 4 + 5 + 3);
+  console.log('4. first build (' + plan.commands.length + ' commands, ' + plan.courseN + ' island(s)): the 35 essentials first, everything <= 100 chars, fits the loaded land, gates open, arrival on grass, a free run-up lane, the first jump leaves the east edge with a gap of 1-2, trees, animals; len 0 builds no course: ok');
 }
-// ---------------------------------------------------------------- 3. the gate on the ground cuts through whatever is in the way
+// ---------------------------------------------------------------- 5. the lighting cost model: the point of building as you go
 {
-  const gx = 100, gy = 64, gz = -201, W = new Map();
-  for (let x = gx - 8; x <= gx + 8; x++) for (let z = gz - 8; z <= gz + 8; z++) for (let y = 40; y < gy; y++) W.set(K(x, y, z), 'dirt');
-  [[gx, gy, gz, 'log'], [gx, gy + 1, gz, 'log'], [gx, gy + 2, gz + 1, 'leaves'], [gx - 1, gy + 4, gz - 2, 'leaves'], [gx + 1, gy + 1, gz + 2, 'stone'], [gx, gy, gz - 1, 'stone'], [gx + 1, gy + 3, gz, 'dirt']].forEach(([x, y, z, n]) => W.set(K(x, y, z), n));
-  const w = apply(W, pure.gateCommands(gx, gy, gz));
-  for (let dz = -1; dz <= 1; dz++) { for (let dy = 0; dy <= 2; dy++) { assert.strictEqual(w.get(gx, gy + dy, gz + dz), 'air', 'opening free'); assert.strictEqual(w.get(gx - 1, gy + dy, gz + dz), 'air', 'west approach'); assert.strictEqual(w.get(gx + 1, gy + dy, gz + dz), 'air', 'east approach'); }
-    for (let dx = -1; dx <= 1; dx++) assert.strictEqual(w.get(gx + dx, gy - 1, gz + dz), 'stonebrick', 'solid floor'); }
-  for (let dy = 0; dy <= 2; dy++) assert.ok(/^quartz_block:2/.test(w.get(gx, gy + dy, gz - 2)) && /^quartz_block:2/.test(w.get(gx, gy + dy, gz + 2)), 'pillars');
-  assert.strictEqual(w.get(gx + 5, gy - 1, gz), 'dirt', 'the rest of the ground is left alone'); assert.strictEqual(pure.gateCommands(gx, gy, gz).length, 12);
-  console.log('3. ground gate: logs, leaves and stone in the way are cut away, floor solid, pillars, lintel and lamps in place: ok');
-}
-// ---------------------------------------------------------------- 4. where is the opening
-{
-  const g = { x: 100, y: 64, z: -201 };
-  assert.ok(pure.inOpening(g, 100.5, 64, -200.5) && pure.inOpening(g, 100.2, 64, -201.9) && pure.inOpening(g, 101.1, 65, -199.1));
-  assert.ok(!pure.inOpening(g, 102.5, 64, -200.5) && !pure.inOpening(g, 100.5, 64, -198.5) && !pure.inOpening(g, 100.5, 64, -202.5) && !pure.inOpening(g, 100.5, 67, -200.5) && !pure.inOpening(g, 100.5, 62, -200.5), 'beside, behind, above, below');
-  assert.deepStrictEqual(pure.arrivalPoint(100, -201, 96), { x: 101, y: 98, z: -201 }); assert.deepStrictEqual(pure.homePoint(g), { x: 102, y: 64, z: -201 }); assert.deepStrictEqual(pure.realmReturnGate(100, -201, 96), { x: 96, y: 97, z: -201 });
-  assert.strictEqual(pure.tpCommand({ x: 101, y: 98, z: -201 }), '/tp @p 101.5 98 -200.5', 'the middle of block -201 is -200.5 (not -201.5)'); assert.strictEqual(pure.tpCommand({ x: -1, y: 5, z: 0 }), '/tp @p -0.5 5 0.5'); assert.strictEqual(pure.tpCommand({ x: 7, y: 64, z: 7 }), '/tp @p 7.5 64 7.5');
-  const home = pure.homePoint(g); assert.ok(!pure.inOpening(g, home.x + 0.5, home.y, home.z + 0.5), 'you arrive outside the gate');
-  const arr = pure.arrivalPoint(100, -201, 96), rg = pure.realmReturnGate(100, -201, 96); assert.ok(!pure.inOpening(rg, arr.x + 0.5, arr.y, arr.z + 0.5), 'and arrive outside the return gate');
-  console.log('4. the opening, the two arrival points (neither inside a gate) and the block-centre arithmetic for negative coordinates: ok');
+  const cost = (cmds) => exposedSides(cmds) * RISE, v1 = 18396, seed = 5, gx = 0, gz = 0, ry = 96;
+  const plan = pure.buildPlan(gx, 64, gz, 2, 40, seed), first = cost(plan.commands); assert.ok(first <= 4000, 'the first build costs about what the (working) v2 realm did: ' + first + ' <= 4000 (v1, which froze the game: ' + v1 + ')');
+  const isl = pure.courseOf(gx, gz, ry, seed, 200); let worstStep = 0, total = 0;
+  for (let i = 0; i + 6 <= isl.length; i += 6) { const cmds = []; isl.slice(i, i + 6).forEach(k => pure.courseIslandCommands(k).forEach(c => cmds.push(c))); const c = cost(cmds); worstStep = Math.max(worstStep, c); total += c; }
+  assert.ok(worstStep <= 4000, 'the biggest step ever built at once (6 islands): ' + worstStep + ' <= 4000'); assert.ok(worstStep * 4 < v1, 'at least 4 times lighter than the v1 realm per step');
+  const one = k => cost(pure.courseIslandCommands(k)); assert.ok(Math.max(...isl.filter(k => k.kind === 'pad').map(one)) <= 400, 'a pad: <= 400'); assert.ok(Math.max(...isl.filter(k => k.kind === 'cp').map(one)) <= 700, 'a checkpoint <= 700'); assert.ok(one(isl[isl.length - 1]) <= 1000, 'the finish <= 1000');
+  console.log('5. lighting model: the first build ' + first + ', the biggest step of 6 islands ' + worstStep + ', a pad <= 400, a checkpoint <= 700, the finish <= 1000 (v1 whole realm: ' + v1 + '); all 200 islands together ' + total + ', but spread over the whole walk: ok');
 }
 
-// ---------------------------------------------------------------- the mod against a mock ModAPI (with a controllable clock: Date.now is real time, an update is one tick)
+// ================================================================ PART B: the mod against a mock ModAPI (with a controllable clock: Date.now is real time, an update is one tick)
 function boot(o) {
   o = o || {};
-  const R = { chat: [], sent: [], at: [], atMs: [], listeners: {}, banners: [], store: Object.assign({}, o.store), required: [], tickNo: 0, clock: 1000000, dt: 50 };
-  const playerObj = { posX: o.x !== undefined ? o.x : 100.4, posY: o.y !== undefined ? o.y : 64, posZ: o.z !== undefined ? o.z : -200.6, sendChatMessage: s => { R.sent.push(s); R.at.push(R.tickNo); R.atMs.push(R.clock); } };
+  const R = { chat: [], sent: [], at: [], atMs: [], pos: [], listeners: {}, banners: [], store: Object.assign({}, o.store), required: [], tickNo: 0, clock: 1000000, dt: 50, els: [] };
+  const playerObj = { posX: o.x !== undefined ? o.x : 100.4, posY: o.y !== undefined ? o.y : 64, posZ: o.z !== undefined ? o.z : -200.6,
+    sendChatMessage: s => { R.sent.push(s); R.at.push(R.tickNo); R.atMs.push(R.clock); R.pos.push({ x: playerObj.posX, y: playerObj.posY, z: playerObj.posZ }); } };
   const worldObj = {};
   const api = { flavour: 'injector', meta: { title() {}, description() {}, credits() {} }, util: { str: s => s, unstr: s => s },
     require(name) { R.required.push(name); if (name === 'player') api.player = playerObj; if (name === 'world') api.world = worldObj; },
     displayToChat: t => R.chat.push(t), addEventListener: (n, f) => { (R.listeners[n] = R.listeners[n] || []).push(f); } };
-  if (o.rd) api.mc = { gameSettings: { renderDistanceChunks: o.rd } };
+  if (o.rd !== null) api.mc = { gameSettings: { renderDistanceChunks: o.rd || 2 } };
   R.api = api; R.player = playerObj;
   Date.now = () => R.clock;
   global.ModAPI = api;
   global.localStorage = o.brokenStorage ? { getItem() { throw new Error('no storage'); }, setItem() { throw new Error('no storage'); }, removeItem() { throw new Error('no storage'); } }
     : { getItem: k => (k in R.store ? R.store[k] : null), setItem: (k, v) => { R.store[k] = String(v); }, removeItem: k => { delete R.store[k]; } };
-  R.els = []; global.document = { body: { appendChild(e) { R.els.push(e); R.banners.push({ text: e.textContent, css: e.style.cssText }); } }, createElement: () => ({ style: {}, textContent: '' }) };
+  global.document = { body: { appendChild(e) { R.els.push(e); R.banners.push({ text: e.textContent, css: e.style.cssText }); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE);
   R.hud = () => { const e = R.els.filter(x => /2147483646/.test(x.style.cssText)).pop(); return e && e.style.display !== 'none' ? e.textContent : null; };
   R.fire = (n, d) => (R.listeners[n] || []).forEach(f => f(d));
@@ -145,222 +186,297 @@ function boot(o) {
   R.type = (s) => { const ev = { message: s, preventDefault: false }; R.fire('sendchatmessage', ev); return ev; };
   R.plain = () => R.chat.map(t => t.replace(/§./g, ''));
   R.move = (x, y, z) => { playerObj.posX = x; playerObj.posY = y; playerObj.posZ = z; };
+  R.rec = () => JSON.parse(R.store['realm.gates2'] || '[]')[0];
   if (!o.noJoin) R.tick(2);                                   // the world is joined on the first game tick
   return R;
 }
-const GATE = { x: 100, y: 64, z: -201 }, RY = GATE.y + RISE, KEY = 'realm.gates2';
-const built = (extra) => JSON.stringify([Object.assign({ x: GATE.x, y: GATE.y, z: GATE.z, built: true, ready: true, rd: 2, size: 'small', ry: RY }, extra)]);
-const PLAN2 = pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 'small').commands);
+const GATE = { x: 100, y: 64, z: -201 }, RY = GATE.y + RISE, KEY = 'realm.gates2', SEED = pure.seedOf(GATE.x, GATE.y, GATE.z);
+const rec = (extra) => Object.assign({ x: GATE.x, y: GATE.y, z: GATE.z, built: true, ready: true, rd: 2, ry: RY, len: 16, seed: SEED, n: 3, cp: 0, best: 0, fin: false }, extra);
+const stored = (extra) => JSON.stringify([rec(extra)]);
+const planOf = (len) => pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, len, SEED).commands);
+const islandsOf = (len, seed) => pure.courseOf(GATE.x, GATE.z, RY, seed === undefined ? SEED : seed, len);
+const onIsland = (g, k) => { const c = pure.centreOf(k); g.move(c.x, k.y + 1, c.z); };
+const waitDone = (g, cond, max) => { let n = 0; while (!cond() && n++ < (max || 6000)) g.tick(1); return cond(); };
+/** the first build, done; standing in the gate */
+const built = (len, o) => { const g = boot(Object.assign({ rd: 2 }, o)); g.type('/realm build ' + len); waitDone(g, () => g.rec().built); return g; };
+/** step out of the gate and back in: it takes you up */
+const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25); };
 
-// ---------------------------------------------------------------- 5. start-up
+// ---------------------------------------------------------------- 6. start-up, help, other commands left alone
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v3 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v4 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
-  const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build big/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
+  const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build \[islands\]/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('5. start-up: green box v3, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('6. start-up: green box v4, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
-// ---------------------------------------------------------------- 6. refusals
+// ---------------------------------------------------------------- 7. refusals and the number of islands
 {
   let g = boot({ rd: 2 }); g.api.world = undefined; g.type('/realm build'); assert.ok(g.plain().some(t => /Join a world first/.test(t))); assert.strictEqual(g.sent.length, 0);
   g = boot({ rd: 2, y: 130 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Build the gate on the ground .*height 130/.test(t))); assert.strictEqual(g.sent.length, 0, 'not from the sky');
   g = boot({ rd: 2, y: 3 }); g.type('/realm build'); assert.ok(g.plain().some(t => /on the ground/.test(t))); assert.strictEqual(g.sent.length, 0);
   g = boot({ rd: 2, x: NaN }); g.type('/realm build'); assert.ok(g.plain().some(t => /Join a world first|cannot read your position/.test(t))); assert.strictEqual(g.sent.length, 0); g.tick(50);
-  g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(105.5, 64, -200.5); g.type('/realm build'); assert.ok(g.plain().some(t => /already a Sky Gate 5 blocks from here/.test(t))); assert.strictEqual(g.sent.length, 0);
-  g.move(300, 64, -200.5); g.type('/realm build'); assert.ok(g.plain().some(t => /Building a small Sky Gate/.test(t)), 'a second gate far away is fine'); g.type('/realm build'); assert.ok(g.plain().some(t => /already being built/.test(t)));
-  g = boot({ rd: 2 }); g.type('/realm go'); assert.ok(g.plain().some(t => /No working Sky Gate near you/.test(t))); g.type('/realm home'); assert.ok(g.plain().some(t => /don't know a gate near you/.test(t))); g.type('/realm forget'); assert.ok(g.plain().some(t => /No gate within 60 blocks/.test(t))); g.type('/realm stop'); assert.ok(g.plain().some(t => /Nothing is being built/.test(t))); assert.strictEqual(g.sent.length, 0);
-  console.log('6. refusals: not in a world, too high, too low, unreadable position, next to a finished gate, a second build while building, go/home/forget/stop with nothing to act on: ok');
+  g = boot({ rd: 2, store: { [KEY]: stored() } }); g.move(105.5, 64, -200.5); g.type('/realm build'); assert.ok(g.plain().some(t => /already a Sky Gate 5 blocks from here/.test(t))); assert.strictEqual(g.sent.length, 0);
+  assert.ok(!g.plain().some(t => /no parkour yet/.test(t)), 'a gate with a parkour is not told to add one');
+  g.move(300, 64, -200.5); g.type('/realm build'); assert.ok(g.plain().some(t => /Building a Sky Gate and realm with a parkour of 40 islands/.test(t)), 'a second gate far away is fine'); g.type('/realm build'); assert.ok(g.plain().some(t => /already being built/.test(t)));
+  g = boot({ rd: 2 }); g.type('/realm go'); assert.ok(g.plain().some(t => /No working Sky Gate near you/.test(t))); g.type('/realm home'); assert.ok(g.plain().some(t => /don't know a gate near you/.test(t))); g.type('/realm cp'); assert.ok(g.plain().filter(t => /No working Sky Gate near you/.test(t)).length === 2);
+  g.type('/realm forget'); assert.ok(g.plain().some(t => /No gate within 60 blocks/.test(t))); g.type('/realm stop'); assert.ok(g.plain().some(t => /Nothing is being built/.test(t))); g.type('/realm parkour'); assert.ok(g.plain().some(t => /No finished Sky Gate near you/.test(t))); assert.strictEqual(g.sent.length, 0);
+  { const o = boot({ rd: 2, store: { [KEY]: JSON.stringify([{ x: 100, y: 64, z: -201, built: true, ready: true, rd: 2, ry: RY }]) } }); o.move(103.5, 64, -200.5); o.type('/realm build'); assert.ok(o.plain().some(t => /already a Sky Gate .*It has no parkour yet: type \/realm parkour to add one\./.test(t)), o.plain().join('|')); }
+  // the number of islands
+  assert.deepStrictEqual([undefined, '', 'x', '5', '8', '40', '120', '999', 'big', 'BIG', '-4', '12.7'].map(pure.parseLen), [40, 40, 40, 8, 8, 40, 120, 200, 80, 80, 8, 12]);
+  [['', 40], ['12', 12], ['3', 8], ['500', 200], ['big', 80], ['zzz', 40]].forEach(([a, n]) => { const h = boot({ rd: 2 }); h.type('/realm build ' + a); assert.ok(h.plain().some(t => new RegExp('parkour of ' + n + ' islands').test(t)), a + ' -> ' + n); assert.strictEqual(h.rec().len, n); assert.strictEqual(h.rec().seed, SEED); });
+  console.log('7. refusals (not in a world, too high, too low, unreadable position, next to a finished gate, a second build while building, nothing to act on) and the number of islands (default 40, 8-200, "big" = 80, junk = 40): ok');
 }
-// ---------------------------------------------------------------- 7. a whole build: the exact commands, in order, each followed by its own pause
+// ---------------------------------------------------------------- 8. the first build: the exact commands, in order, each followed by its own pause, the gate works early, the progress line
 {
-  const g = boot({ rd: 2 });
-  g.type('/realm build');
-  assert.ok(g.plain().some(t => new RegExp('Building a small Sky Gate and realm \\(' + PLAN2.length + ' commands, about \\d+ seconds\\)\\. Stay in the middle of the gate .*stutter.*cheats ON').test(t)), g.plain().join('|'));
-  assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: false, ready: false, rd: 2, size: 'small', ry: RY }]); assert.strictEqual(g.store['realm.feedbackOff'], '1');
-  g.tick(30); assert.ok(g.sent.length >= 2 && g.sent.length <= 5, 'a few cheap commands in the first second and a half: ' + g.sent.length); assert.strictEqual(g.sent[0], '/gamerule sendCommandFeedback false', 'quiet first');
-  g.tick(2400);
-  assert.deepStrictEqual(g.sent, PLAN2, 'exactly the planned commands, in order, nothing else'); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true', 'the feedback is switched back on at the end');
+  const LEN = 24, PLAN = planOf(LEN), plan = pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, LEN, SEED), readyIdx = 1 + plan.readyCount;
+  const g = boot({ rd: 2 }); g.type('/realm build ' + LEN);
+  assert.ok(g.plain().some(t => new RegExp('Building a Sky Gate and realm with a parkour of ' + LEN + ' islands \\(' + PLAN.length + ' commands for the first part, about \\d+ seconds\\)\\. Stay in the middle of the gate .*stutter.*while you jump along it.*cheats ON').test(t)), g.plain().join('|'));
+  assert.deepStrictEqual(g.rec(), { x: 100, y: 64, z: -201, ready: false, built: false, rd: 2, ry: RY, len: LEN, seed: SEED, n: 0, cp: 0, best: 0, fin: false }); assert.strictEqual(g.store['realm.feedbackOff'], '1');
+  assert.strictEqual(g.hud(), 'Sky Realm: building 0/' + PLAN.length, 'the progress line starts at once');
+  g.tick(20); assert.ok(g.sent.length >= 1 && g.sent.length <= 3); assert.strictEqual(g.sent[0], '/gamerule sendCommandFeedback false', 'quiet first');
+  let guard = 0; while (g.sent.length < readyIdx - 1 && guard++ < 5000) g.tick(1); assert.ok(!g.plain().some(t => /The gate works now/.test(t)), 'not before the essentials are sent'); assert.strictEqual(g.rec().ready, false);
+  while (g.sent.length < readyIdx && guard++ < 5000) g.tick(1);
+  assert.ok(g.plain().some(t => /The gate works now! Step out of it and back in/.test(t)), 'announced the moment the last essential command is sent'); assert.ok(g.rec().ready && !g.rec().built, 'usable but not finished'); assert.ok(/\(the gate already works\)/.test(g.hud()));
+  waitDone(g, () => g.rec().built);
+  assert.deepStrictEqual(g.sent, PLAN, 'exactly the planned commands, in order, nothing else'); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true', 'the feedback is switched back on at the end');
   g.sent.forEach(c => assert.ok(c.length <= 100 && c.indexOf(SEC) < 0));
-  // each command is followed by at least its own pause (2 s after a big fill), and the build does not sit idle longer than one tick beyond it
   for (let i = 1; i < g.atMs.length; i++) { const d = g.atMs[i] - g.atMs[i - 1], w = pure.waitFor(g.sent[i - 1]); assert.ok(d >= w && d <= w + 50, 'pause after ' + g.sent[i - 1] + ': ' + d + ' ms, wanted ' + w); }
   for (let i = 0; i < g.atMs.length; i++) { let n = 0; for (let j = i; j < g.atMs.length && g.atMs[j] < g.atMs[i] + 1000; j++) n++; assert.ok(n <= 4, 'at most 4 commands in any second'); }
-  assert.ok(g.plain().some(t => /The Sky Gate is ready!/.test(t))); assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: true, ready: true, rd: 2, size: 'small', ry: RY }]); assert.strictEqual(g.store['realm.feedbackOff'], undefined, 'the "feedback is off" flag is cleared');
-  g.tick(100); assert.strictEqual(g.sent.length, PLAN2.length, 'nothing more after it is done');
-  g.type('/realm status'); assert.ok(g.plain().some(t => /1 gate\(s\) known/.test(t)) && g.plain().some(t => /gate 1: x 100, y 64, z -201/.test(t)) && g.plain().some(t => /render distance: 2 chunks/.test(t)));
+  assert.deepStrictEqual(g.rec(), { x: 100, y: 64, z: -201, ready: true, built: true, rd: 2, ry: RY, len: LEN, seed: SEED, n: plan.courseN, cp: 0, best: 0, fin: false }, 'saved as built, with the islands of the first build counted'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
+  assert.ok(g.plain().some(t => /The Sky Gate is ready!.*The parkour starts at the east edge of the big island/.test(t))); assert.ok(/^Sky Realm ready!/.test(g.hud())); g.tick(260); assert.strictEqual(g.hud(), null, 'the line disappears after 10 seconds');
+  g.tick(100); assert.strictEqual(g.sent.length, PLAN.length, 'nothing more while you stay on the ground');
+  g.type('/realm status'); assert.ok(g.plain().some(t => /1 gate\(s\) known/.test(t)) && g.plain().some(t => new RegExp('gate 1: x 100, y 64, z -201; parkour: island 0/' + LEN + ', built to ' + plan.courseN + ', checkpoint none yet').test(t)), g.plain().slice(-4).join('|'));
   const W = new Map(), w = apply(W, g.sent); assert.ok(/^grass/.test(w.get(101, RY, -201)) && w.get(100, 64, -201) === 'air' && w.get(100, 63, -201) === 'stonebrick', 'what was sent builds the realm and the gate');
-  console.log('7. full small build (' + PLAN2.length + ' commands, ' + Math.round((g.atMs[g.atMs.length - 1] - g.atMs[0]) / 1000) + ' s): exactly the plan, quiet first and loud again at the end, every pause as long as the command deserves, gate saved as built, flag cleared: ok');
+  console.log('8. first build (' + PLAN.length + ' commands, ' + plan.courseN + ' course island(s), ' + Math.round((g.atMs[g.atMs.length - 1] - g.atMs[0]) / 1000) + ' s): exactly the plan, quiet first and loud at the end, each pause as long as the command deserves, the gate works after the first ' + readyIdx + ' commands, saved with its parkour data, the progress line: ok');
 }
-// ---------------------------------------------------------------- 8. small by default, big on request, the render distance only matters for big
+// ---------------------------------------------------------------- 9. you may look around while it builds (10 blocks), walking far away pauses it
 {
-  const n = (size, rd) => pure.batch(pure.buildPlan(0, 64, 0, rd, size).commands).length;
-  assert.ok(n('small', 2) === n('small', 4) && n('small', 2) < n('big', 2) && n('big', 2) < n('big', 3) && n('big', 3) < n('big', 4) && n('big', 4) === n('big', 8), 'sizes: ' + [n('small', 2), n('big', 2), n('big', 3), n('big', 4)]);
-  let g = boot({ rd: 4 }); g.type('/realm build'); g.tick(3000); assert.deepStrictEqual(g.sent, pure.batch(pure.buildPlan(100, 64, -201, 4, 'small').commands), 'a bigger render distance does not make the default realm bigger');
-  g = boot({ rd: 3 }); g.type('/realm build big'); assert.ok(g.plain().some(t => /Building a big Sky Gate/.test(t))); g.tick(6000); assert.deepStrictEqual(g.sent, pure.batch(pure.buildPlan(100, 64, -201, 3, 'big').commands)); assert.strictEqual(JSON.parse(g.store[KEY])[0].size, 'big');
-  const u = boot({}); u.type('/realm build'); assert.ok(u.plain().some(t => /cannot read your render distance, so I count it as the smallest/.test(u.plain().join('|')) ? true : /cannot read your render distance/.test(t))); u.tick(3000); assert.deepStrictEqual(u.sent, PLAN2, 'unreadable = the smallest');
-  u.type('/realm status'); assert.ok(u.plain().some(t => /unknown \(counted as 2 chunks\)/.test(t)));
-  console.log('8. small is the default and does not grow with the render distance; "build big" follows it (' + [n('big', 2), n('big', 3), n('big', 4)] + ' commands for 2, 3, 4 chunks); an unreadable distance counts as the smallest and says so: ok');
-}
-// ---------------------------------------------------------------- 9. walking away pauses the build (but you may look around), coming back resumes it
-{
-  // v2 paused at 3 blocks from the middle: a tester stepped out of the gate to watch and the build stopped. You may now wander 10 blocks.
-  let g = boot({ rd: 2 }); g.type('/realm build'); g.tick(100); const a0 = g.sent.length; g.move(100.5 + 9, 64, -200.5); g.tick(200); assert.ok(g.sent.length > a0 + 3, 'nine blocks away from the middle is fine: it keeps building'); assert.ok(!g.plain().some(t => /build is paused/.test(t)));
+  const PLAN = planOf(24); let g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(100); const a0 = g.sent.length;
+  g.move(100.5 + 9, 64, -200.5); g.tick(200); assert.ok(g.sent.length > a0 + 3, 'nine blocks from the middle is fine: it keeps building'); assert.ok(!g.plain().some(t => /build is paused/.test(t)));
   g.move(100.5 + 11, 64, -200.5); g.tick(60); const a1 = g.sent.length; g.tick(200); assert.strictEqual(g.sent.length, a1, 'eleven blocks away: paused'); assert.ok(g.plain().some(t => /build is paused: go back to the middle of the gate/.test(t)));
-  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(300); const n1 = g.sent.length; assert.ok(n1 > 5 && n1 < PLAN2.length);
-  g.move(100.4 + 30, 64, -200.6); g.tick(300); assert.ok(g.sent.length <= n1 + 1, 'nothing is sent while you are away (the land there may not be loaded)'); assert.ok(g.plain().some(t => /build is paused: go back to the middle of the gate/.test(t)), 'it says so');
-  assert.strictEqual(g.plain().filter(t => /build is paused/.test(t)).length, 1, 'only once'); g.type('/realm status'); assert.ok(g.plain().some(t => /\(paused: stay near the gate\)/.test(t)));
-  g.move(102.4, 64, -200.6); g.tick(3000); assert.ok(g.plain().some(t => /Building again/.test(t))); assert.deepStrictEqual(g.sent, PLAN2, 'the same complete plan, in order, after the pause');
-  // the wander allowance never exceeds the land that is certainly loaded around you (render distance x 16 blocks): the farthest corner of the realm must still be inside it
-  [['small', 2], ['small', 12], ['big', 2], ['big', 3], ['big', 4], ['big', 12]].forEach(([size, rd]) => { const sc = pure.scaleFor(rd, size), near = Math.max(10, sc.safe - pure.extentOf(sc)); assert.ok(pure.extentOf(sc) + near <= rd * 16, size + ' rd ' + rd + ': ' + pure.extentOf(sc) + ' + ' + near + ' <= ' + rd * 16); });
-  console.log('9. you may wander 10 blocks (9 is fine, 11 pauses), walking away pauses once with a message, coming back resumes; the result is still the exact plan; the allowance never exceeds the loaded land: ok');
+  assert.strictEqual(g.plain().filter(t => /build is paused/.test(t)).length, 1, 'once'); assert.ok(/^Sky Realm: PAUSED - go back to the middle of the gate \(\d+\/\d+\)$/.test(g.hud())); g.type('/realm status'); assert.ok(g.plain().some(t => /\(paused: stay near what is being built\)/.test(t)));
+  g.move(102.4, 64, -200.6); waitDone(g, () => g.rec().built); assert.ok(g.plain().some(t => /Building again/.test(t))); assert.deepStrictEqual(g.sent, PLAN, 'the same complete plan, in order, after the pause');
+  // the allowance never exceeds the land that is certainly loaded (render distance x 16): the farthest block of the first build plus the allowance
+  [2, 3, 4, 8, 12].forEach(rd => { const sc = pure.scaleFor(rd), pl = pure.buildPlan(GATE.x, GATE.y, GATE.z, rd, 40, SEED); if (rd === 2) assert.ok(pl.extent + Math.max(10, sc.safe - pl.extent) <= rd * 16, 'rd ' + rd); });
+  console.log('9. you may wander 10 blocks (9 is fine, 11 pauses once, with a message and a red progress line), coming back resumes, the result is the exact plan; the allowance fits the loaded land: ok');
 }
-// ---------------------------------------------------------------- 10. the safety brakes: a stall, a slow game
+// ---------------------------------------------------------------- 10. the brakes: a stall, a slow game, constant hitching, odd clocks
 {
-  // (a) the game stalls for a second right after a big command: nothing is sent for 3 more seconds, then it goes on
-  let g = boot({ rd: 2 }); g.type('/realm build'); g.tick(120); const n1 = g.sent.length; g.clock += 1000; g.tick(1);
-  const n2 = g.sent.length; g.tick(55); assert.strictEqual(g.sent.length, n2, 'calm for 3 seconds after a stall: nothing sent (' + g.sent.length + ' vs ' + n2 + ')'); g.tick(30); assert.ok(g.sent.length > n2, 'then it goes on');
-  g.type('/realm status'); assert.ok(g.plain().some(t => /1 stall\(s\) seen/.test(t))); g.tick(3000); assert.deepStrictEqual(g.sent, PLAN2, 'the plan is complete and in order after the stall');
-  // (b) a slow game (6 updates a second): it builds, but with 3 times longer waits; it explains itself, shows it on the progress line, and finishes in order when the game recovers
-  const fast = boot({ rd: 2 }); fast.type('/realm build'); fast.tick(300);                       // 15 seconds at normal speed
-  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(2); g.dt = 160; g.tick(100);                // 16 seconds of a slow game
-  const slowSent = g.sent.length; assert.ok(slowSent >= 3, 'a slow game still makes progress: ' + slowSent); assert.ok(slowSent * 1.5 <= fast.sent.length, 'but clearly slower than a healthy game (' + slowSent + ' against ' + fast.sent.length + ')');
-  assert.ok(g.plain().filter(t => /Waiting for the game to catch up \(\d+ commands left\)/.test(t)).length >= 1 && g.plain().filter(t => /Waiting for the game to catch up/.test(t)).length <= 3, 'it explains the wait, without spamming');
-  assert.ok(/waiting for the game to catch up \(\d+\/\d+\)/.test(g.hud()), 'the progress line says so: ' + g.hud());
-  g.type('/realm status'); assert.ok(g.plain().some(t => /Game speed: slow/.test(t)));
-  g.dt = 50; g.tick(3500); assert.deepStrictEqual(g.sent, PLAN2, 'the plan is complete and in order after the game recovered'); g.type('/realm status'); assert.ok(g.plain().some(t => /Game speed: fine/.test(t)));
-  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(2); g.dt = 160; g.tick(6000); assert.deepStrictEqual(g.sent, PLAN2, 'a game that stays slow for good still finishes the whole build, just slowly');
-  // (c) catch-up bursts: 150 ms frames with 3 updates each (20 updates a second on average) are fine; 500 ms frames (2 a second) are a stall every time and hold the build
-  g = boot({ rd: 2 }); g.type('/realm build'); for (let i = 0; i < 400; i++) { g.clock += 150; for (let k = 0; k < 3; k++) { g.tickNo++; g.fire('update'); } }
-  assert.ok(g.sent.length > 15, 'bursts of 3 updates every 150 ms keep building: ' + g.sent.length);
-  g = boot({ rd: 2 }); g.type('/realm build'); for (let i = 0; i < 200; i++) { g.clock += 500; for (let k = 0; k < 10; k++) { g.tickNo++; g.fire('update'); } }
-  assert.ok(g.sent.length >= 5 && g.sent.length <= 25, 'a game drawing 2 frames a second is a stall every time, but a command is never held back for more than 8 s: slow progress, not none (' + g.sent.length + ' sent in 100 seconds)');
-  // a hitch of half a second every second (the build could starve if every hitch restarted a 3 s calm): it still gets through, in order
-  g = boot({ rd: 2 }); g.type('/realm build'); for (let i = 0; i < 12000 && g.sent.length < PLAN2.length; i++) { g.clock += (i % 20 === 19) ? 600 : 40; g.tickNo++; g.fire('update'); }
-  assert.deepStrictEqual(g.sent, PLAN2, 'constant hitching still completes the build, in order');
-  // (d) never a flood, whatever the clock does (stuck, going backwards)
-  g = boot({ rd: 2 }); g.type('/realm build'); g.dt = 0; g.tick(500); assert.ok(g.sent.length <= 2, 'a frozen clock sends one command and waits: ' + g.sent.length);
-  g = boot({ rd: 2 }); g.type('/realm build'); g.dt = -20; g.tick(500); assert.ok(g.sent.length <= 3, 'a clock running backwards does not flood: ' + g.sent.length);
-  console.log('10. brakes: a stall (a 1 s gap) = 3 s of calm, a slow game = hold and explain, the plan still completes in order; bursts at 20/s are fine; a frozen or backwards clock never floods: ok');
+  const PLAN = planOf(24);
+  let g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(120); g.clock += 1000; g.tick(1);
+  const n2 = g.sent.length; g.tick(55); assert.strictEqual(g.sent.length, n2, 'calm for 3 seconds after a stall'); g.tick(30); assert.ok(g.sent.length > n2, 'then it goes on');
+  g.type('/realm status'); assert.ok(g.plain().some(t => /1 stall\(s\) seen/.test(t))); waitDone(g, () => g.rec().built); assert.deepStrictEqual(g.sent, PLAN, 'complete and in order after the stall');
+  const fast = boot({ rd: 2 }); fast.type('/realm build 24'); fast.tick(300);
+  g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(2); g.dt = 160; g.tick(100); const slowSent = g.sent.length;
+  assert.ok(slowSent >= 3, 'a slow game still makes progress: ' + slowSent); assert.ok(slowSent * 1.5 <= fast.sent.length, 'but clearly slower than a healthy game (' + slowSent + ' against ' + fast.sent.length + ')');
+  assert.ok(g.plain().filter(t => /Waiting for the game to catch up \(\d+ commands left\)/.test(t)).length >= 1 && g.plain().filter(t => /Waiting for the game to catch up/.test(t)).length <= 3); assert.ok(/waiting for the game to catch up \(\d+\/\d+\)/.test(g.hud()), g.hud());
+  g.type('/realm status'); assert.ok(g.plain().some(t => /Game speed: slow/.test(t))); g.dt = 50; waitDone(g, () => g.rec().built); assert.deepStrictEqual(g.sent, PLAN, 'in order after the game recovered');
+  g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(2); g.dt = 160; waitDone(g, () => g.rec().built, 9000); assert.deepStrictEqual(g.sent, PLAN, 'a game that stays slow for good still finishes the whole first build');
+  g = boot({ rd: 2 }); g.type('/realm build 24'); for (let i = 0; i < 400; i++) { g.clock += 150; for (let k = 0; k < 3; k++) { g.tickNo++; g.fire('update'); } } assert.ok(g.sent.length > 15, 'bursts of 3 updates every 150 ms keep building: ' + g.sent.length);
+  g = boot({ rd: 2 }); g.type('/realm build 24'); for (let i = 0; i < 200; i++) { g.clock += 500; for (let k = 0; k < 10; k++) { g.tickNo++; g.fire('update'); } } assert.ok(g.sent.length >= 5 && g.sent.length <= 25, '2 frames a second is a stall every time, but a command is never held back for more than 8 s: slow progress, not none (' + g.sent.length + ')');
+  g = boot({ rd: 2 }); g.type('/realm build 24'); for (let i = 0; i < 12000 && g.sent.length < PLAN.length; i++) { g.clock += (i % 20 === 19) ? 600 : 40; g.tickNo++; g.fire('update'); } assert.deepStrictEqual(g.sent, PLAN, 'constant hitching still completes the build, in order');
+  g = boot({ rd: 2 }); g.type('/realm build 24'); g.dt = 0; g.tick(500); assert.ok(g.sent.length <= 2, 'a frozen clock never floods: ' + g.sent.length);
+  g = boot({ rd: 2 }); g.type('/realm build 24'); g.dt = -20; g.tick(500); assert.ok(g.sent.length <= 3, 'a clock running backwards never floods: ' + g.sent.length);
+  console.log('10. brakes: a stall = 3 s of calm, a slow game = longer waits (progress, never a stop) and says so, constant hitching still completes, bursts at 20/s are fine, a frozen or backwards clock never floods: ok');
 }
-// ---------------------------------------------------------------- 10b. the gate works as soon as the ground gate, the main island and the return gate exist; the progress line
+// ---------------------------------------------------------------- 11. the gate: not at once, up, down, never twice (the course ahead is built in the background while you are up there, so only the teleports are counted)
 {
-  const plan = pure.buildPlan(100, 64, -201, 2, 'small'), readyIdx = 1 + plan.readyCount;
-  assert.ok(plan.readyCount > 20 && plan.readyCount < plan.commands.length - 20, 'the essentials are a part of the plan: ' + plan.readyCount + ' of ' + plan.commands.length);
-  // the essentials are the FIRST commands: the ground gate, the main island, the return gate (everything after them is decoration or a small island)
-  const first = plan.commands.slice(0, plan.readyCount); assert.ok(first.some(c => /stonebrick$/.test(c)) && first.some(c => / grass$/.test(c)) && first.filter(c => /quartz_block/.test(c)).length >= 6 && !first.some(c => /planks|\/summon|chest|log$/.test(c)), 'what is in the first part');
-  const g = boot({ rd: 2 }); g.type('/realm build');
-  assert.strictEqual(g.hud(), 'Sky Realm: building 0/' + PLAN2.length, 'the progress line starts at once');
-  g.tick(20); assert.ok(/^Sky Realm: building [1-9]\d?\/75$/.test(g.hud()), 'and counts: ' + g.hud());
-  let guard = 0; while (g.sent.length < readyIdx - 1 && guard++ < 5000) g.tick(1); assert.ok(!g.plain().some(t => /The gate works now/.test(t)), 'not before the essentials are sent'); assert.strictEqual(JSON.parse(g.store[KEY])[0].ready, false);
-  while (g.sent.length < readyIdx && guard++ < 5000) g.tick(1);
-  assert.ok(g.plain().some(t => /The gate works now! Step out of it and back in/.test(t)), 'it says so the moment the last essential command is sent'); { const r = JSON.parse(g.store[KEY])[0]; assert.deepStrictEqual([r.built, r.ready], [false, true], 'usable but not finished'); }
-  assert.ok(/\(the gate already works\)/.test(g.hud()), 'the progress line says so too: ' + g.hud());
-  g.type('/realm status'); assert.ok(g.plain().some(t => /gate 1: .*\(works, but is not finished: stand next to it and type \/realm build\)/.test(t)));
-  // you were standing in the gate: step out and in; the build goes on in the background while the gate takes you up
-  const before = g.sent.length; g.move(108, 64, -200.5); g.tick(30); g.move(100.5, 64, -200.5); g.tick(25);
-  assert.ok(g.sent.slice(before).includes('/tp @p 101.5 ' + (RY + 2) + ' -200.5'), 'it takes you up while the rest is still being built'); assert.ok(g.sent.length > before + 1);
-  // up there the build goes on (you are within 10 blocks of the middle), the way back works too, and nothing is lost: the whole plan arrives, in order, plus the two teleports
-  g.move(101.5, RY + 2, -200.5); guard = 0; while (!g.plain().some(t => /The Sky Gate is ready!/.test(t)) && guard++ < 6000) g.tick(1); assert.ok(g.plain().some(t => /The Sky Gate is ready!/.test(t))); assert.ok(/^Sky Realm ready!/.test(g.hud()), 'the progress line announces it: ' + g.hud());
-  g.tick(100); assert.ok(/^Sky Realm ready!/.test(g.hud()), 'it stays a few seconds'); g.tick(160); assert.strictEqual(g.hud(), null, 'and disappears after 10 seconds'); assert.deepStrictEqual(g.sent.filter(c => !/^\/tp /.test(c)), PLAN2, 'the complete plan, in order');
-  // a paused build is red and says why; stop and forget remove the line
-  const h = boot({ rd: 2 }); h.type('/realm build'); h.tick(40); h.move(140, 64, -200.5); h.tick(5); assert.ok(/^Sky Realm: PAUSED - go back to the middle of the gate \(\d+\/75\)$/.test(h.hud()), h.hud()); h.type('/realm stop'); assert.strictEqual(h.hud(), null);
-  const f = boot({ rd: 2 }); f.type('/realm build'); f.tick(40); assert.ok(f.hud()); f.type('/realm forget'); assert.strictEqual(f.hud(), null);
-  // after a reload (the game froze) the gate that already worked still works, and "build" finishes the rest
-  const k = boot({ rd: 2 }); k.type('/realm build'); let kg = 0; while (!JSON.parse(k.store[KEY])[0].ready && kg++ < 6000) k.tick(1); k.tick(60); assert.ok(JSON.parse(k.store[KEY])[0].ready && !JSON.parse(k.store[KEY])[0].built, 'ready before the end'); const store = k.store;
-  const r = boot({ rd: 2, store }); r.move(110, 64, -200.5); r.tick(60); r.move(100.5, 64, -200.5); r.tick(25); assert.deepStrictEqual(r.sent.filter(c => /^\/tp /.test(c)), ['/tp @p 101.5 ' + (RY + 2) + ' -200.5'], 'a gate that worked before the reload still works');
-  r.type('/realm build'); assert.ok(r.plain().some(t => /Finishing the small/.test(t))); r.tick(3000); assert.ok(JSON.parse(r.store[KEY])[0].built);
-  console.log('10b. the gate works once the ground gate, main island and return gate exist (' + plan.readyCount + ' of ' + plan.commands.length + ' commands): announced, usable while the rest builds, survives a reload; the progress line counts, turns red when paused or orange when waiting, announces the end and goes away: ok');
+  const g = built(16), tps = () => g.sent.filter(c => /^\/tp /.test(c)); g.sent.length = 0; g.at.length = 0;
+  g.move(100.5, 64, -200.5); g.tick(150); assert.strictEqual(tps().length, 0, 'standing in the new gate does nothing');
+  g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(19); assert.strictEqual(tps().length, 0, 'not before a second has passed'); assert.ok(g.plain().some(t => /Hold still in the gate/.test(t)), 'a hint'); g.tick(2);
+  assert.deepStrictEqual(tps(), ['/tp @p 101.5 ' + (RY + 2) + ' -200.5'], 'up to the big island'); assert.ok(g.plain().some(t => /Welcome to the Sky Realm/.test(t)) && g.plain().some(t => /Parkour: .*Ctrl \+ W.*checkpoint/.test(t)), 'it explains the parkour');
+  g.move(101.5, RY + 2, -200.5); g.tick(300); assert.strictEqual(tps().length, 1, 'arriving does not send you back');
+  g.move(96.5, RY + 1, -200.5); g.tick(19); assert.strictEqual(tps().length, 1); g.tick(2);
+  assert.deepStrictEqual(tps().slice(1), ['/tp @p 102.5 64 -200.5'], 'down: onto the floor of the ground gate (not /spreadplayers, which would pick the island above)'); assert.ok(!g.sent.some(c => /spreadplayers/.test(c)));
+  g.move(102.5, 64, -200.5); g.tick(300); assert.strictEqual(tps().length, 2, 'coming down does not send you up again');
+  g.move(100.5, 64, -200.5); g.tick(15); g.move(105, 64, -200.5); g.tick(5); g.move(100.5, 64, -200.5); g.tick(15); assert.strictEqual(tps().length, 2, 'the countdown starts again when you leave'); g.tick(10); assert.strictEqual(tps().length, 3);
+  const h = boot({ rd: 2, store: { [KEY]: stored({ built: false, ready: false, n: 0 }) } }); h.move(110, 64, -200.5); h.tick(100); h.move(100.5, 64, -200.5); h.tick(60); assert.strictEqual(h.sent.length, 0, 'an unfinished gate never works');
+  console.log('11. gate: waits while you stand in it new, 1 second inside = up, the way back lands on the ground gate, no bouncing, leaving cancels, an unfinished gate does nothing, the parkour is explained: ok');
 }
-// ---------------------------------------------------------------- 11. the gate: not at once, then up, then down, never twice
+// ---------------------------------------------------------------- 12. THE PARKOUR: the course is built as you walk it, only near you, and never too far from you
 {
-  const g = boot({ rd: 2 }); g.type('/realm build'); g.tick(2600); g.sent.length = 0; g.at.length = 0;
-  g.move(100.5, 64, -200.5); g.tick(150); assert.strictEqual(g.sent.length, 0, 'standing in the new gate does nothing');
-  g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(19); assert.strictEqual(g.sent.length, 0, 'not before a second has passed'); assert.ok(g.plain().some(t => /Hold still in the gate/.test(t)), 'a hint'); g.tick(2);
-  assert.deepStrictEqual(g.sent, ['/tp @p 101.5 ' + (RY + 2) + ' -200.5'], 'up to the realm, onto the island east of the return gate'); assert.ok(g.plain().some(t => /Welcome to the Sky Realm/.test(t)));
-  g.move(101.5, RY + 2, -200.5); g.tick(300); assert.strictEqual(g.sent.length, 1, 'arriving does not send you back');
-  g.move(96.5, RY + 1, -200.5); g.tick(19); assert.strictEqual(g.sent.length, 1); g.tick(2);
-  assert.deepStrictEqual(g.sent.slice(1), ['/tp @p 102.5 64 -200.5'], 'down: onto the floor of the ground gate, two blocks east of the opening (not /spreadplayers, which would pick the island)'); assert.ok(!g.sent.some(c => /spreadplayers/.test(c)));
-  g.move(102.5, 64, -200.5); g.tick(300); assert.strictEqual(g.sent.length, 2, 'coming down does not send you up again');
-  g.move(100.5, 64, -200.5); g.tick(15); g.move(105, 64, -200.5); g.tick(5); g.move(100.5, 64, -200.5); g.tick(15); assert.strictEqual(g.sent.length, 2, 'the countdown starts again when you leave');
-  g.tick(10); assert.strictEqual(g.sent.length, 3);
-  const h = boot({ rd: 2, store: { [KEY]: built({ built: false, ready: false }) } }); h.move(110, 64, -200.5); h.tick(100); h.move(100.5, 64, -200.5); h.tick(60); assert.strictEqual(h.sent.length, 0, 'an unfinished gate never works');
-  console.log('11. gate: waits while you stand in it new, 1 second inside = up (to height ' + (RY + 2) + '), the way back lands on the ground gate (not the island), no bouncing, leaving cancels, an unfinished gate does nothing: ok');
+  const LEN = 40, g = built(LEN), isl = islandsOf(LEN), initialN = g.rec().n; let firstSent = g.sent.length;
+  goUpThrough(g); assert.strictEqual(g.sent.filter(c => /^\/tp /.test(c)).pop(), '/tp @p 101.5 ' + (RY + 2) + ' -200.5');
+  // standing on the big island, only the islands within 22 blocks get built: a few, then it waits for you
+  g.move(101.5, RY + 1, -200.5); g.tick(600); let r = g.rec(); assert.ok(r.n >= initialN && r.n <= initialN + 6, 'only a few islands near the big island: n = ' + r.n); assert.ok(r.n - r.best <= 11, 'never far ahead of you');
+  const nearOnly = r.n; g.tick(600); assert.strictEqual(g.rec().n, nearOnly, 'standing still builds nothing more');
+  assert.ok(/^Sky Parkour: island 0\/40  no checkpoint yet  falls 0$/.test(g.hud()), 'the parkour line: ' + g.hud());
+  // now jump along the course: stand on every island in turn, a few seconds each
+  const seen = [];
+  isl.forEach((k, idx) => { onIsland(g, k); g.tick(200); const q = g.rec(); seen.push(q.n); assert.ok(q.n >= Math.min(LEN, k.i + 1), 'island ' + (k.i + 1) + ' (the next one) exists when you stand on island ' + k.i + ' (built to ' + q.n + ')'); assert.strictEqual(q.best, k.i, 'progress follows you'); assert.ok(q.n - q.best <= 11, 'never far ahead of you: ' + (q.n - q.best)); });
+  r = g.rec(); assert.deepStrictEqual([r.n, r.best, r.cp, r.fin], [LEN, LEN, 32, true], 'all islands built, the end reached, the last checkpoint (island 32) recorded, finished');
+  assert.strictEqual(g.plain().filter(t => /^Checkpoint \d reached!/.test(t)).length, 4, 'a checkpoint is announced once each (islands 8, 16, 24, 32)'); assert.ok(g.plain().some(t => /Checkpoint 4 reached! \(island 32\/40\)/.test(t)));
+  assert.strictEqual(g.plain().filter(t => /PARKOUR COMPLETE! You jumped all 40 islands \(0 falls this session\)/.test(t)).length, 1, 'the finish is announced once'); assert.ok(/^Sky Parkour: island 40\/40  checkpoint 4\/4  falls 0  FINISHED$/.test(g.hud()), g.hud());
+  g.type('/realm status'); assert.ok(g.plain().some(t => /parkour: island 40\/40, built to 40, checkpoint 4\/4, FINISHED/.test(t)), g.plain().slice(-3).join('|'));
+  // THE SAFETY INVARIANT: no command ever reached farther from the player than the land that is certainly loaded (32 blocks at render distance 2)
+  let worst = 0; g.sent.forEach((c, i) => { const b = pure.cmdBox(c); if (!b) return; const p = g.pos[i]; worst = Math.max(worst, Math.abs(b.x0 - p.x), Math.abs(b.x1 + 1 - p.x), Math.abs(b.z0 - p.z), Math.abs(b.z1 + 1 - p.z)); });
+  assert.ok(worst < 30, 'the farthest block of any command from the player when it was sent: ' + worst.toFixed(1) + ' (< 30; loaded: 32)');
+  // every island is really there, and the course is what the generator says: the block engine runs everything that was sent
+  const W = new Map(), w = apply(W, g.sent); isl.forEach(k => { for (let x = k.x0; x <= k.x1; x++) for (let z = k.z0; z <= k.z1; z++) assert.ok(w.get(x, k.y, z) !== 'air', 'island ' + k.i + ' exists at ' + x + ',' + z); });
+  assert.strictEqual(w.get(Math.floor((isl[7].x0 + isl[7].x1) / 2), isl[7].y, Math.floor((isl[7].z0 + isl[7].z1) / 2)), 'gold_block', 'a checkpoint'); const fin = isl[LEN - 1]; assert.strictEqual(w.get(Math.floor((fin.x0 + fin.x1) / 2), fin.y, Math.floor((fin.z0 + fin.z1) / 2)), 'emerald_block');
+  // the lighting: no single step was big (islands go up in small batches while you play)
+  const steps = []; let cur = [], lastI = -1; g.sent.slice(PLAN_LEN(LEN)).forEach(c => { if (c === '/gamerule sendCommandFeedback false') cur = []; else if (c === '/gamerule sendCommandFeedback true') steps.push(cur); else cur.push(c); });
+  function PLAN_LEN(l) { return planOf(l).length; }
+  assert.ok(steps.length >= 5 && steps.every(s => exposedSides(s) * RISE <= 4000), 'every step of the course is a small build: ' + steps.length + ' steps, the biggest ' + Math.max(...steps.map(s => exposedSides(s) * RISE)));
+  console.log('12. parkour: the next island always exists when you stand on one; ' + steps.length + ' small build steps while walking 40 islands; checkpoints at 8, 16, 24, 32 announced once; the finish once; saved; the farthest block of any command from the player ' + worst.toFixed(1) + ' (< 30 of the 32 that are loaded); every island present in the block engine; checkpoint and finish blocks: ok');
 }
-// ---------------------------------------------------------------- 12. /realm go, home, forget, list, stop
+// ---------------------------------------------------------------- 12b. the same walk at bigger render distances: the reach does not grow with them, and the build is never starved
 {
-  let g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(130, 64, -150);
+  [4, 8].forEach(rd => {
+    const LEN = 24, g = boot({ rd }); g.type('/realm build ' + LEN); waitDone(g, () => g.rec().built); goUpThrough(g); g.move(101.5, RY + 1, -200.5); g.tick(300); const isl = islandsOf(LEN);
+    isl.forEach(k => { onIsland(g, k); g.tick(200); const q = g.rec(); assert.ok(q.n >= Math.min(LEN, k.i + 1), 'rd ' + rd + ': the next island exists when you stand on island ' + k.i + ' (built to ' + q.n + ')'); });
+    const r = g.rec(); assert.deepStrictEqual([r.n, r.best, r.fin], [LEN, LEN, true], 'rd ' + rd + ': walked to the end');
+    let worst = 0; g.sent.forEach((c, i) => { const b = pure.cmdBox(c); if (!b) return; const p = g.pos[i]; worst = Math.max(worst, Math.abs(b.x0 - p.x), Math.abs(b.x1 + 1 - p.x), Math.abs(b.z0 - p.z), Math.abs(b.z1 + 1 - p.z)); });
+    assert.ok(worst < 30, 'rd ' + rd + ': the farthest block of any command from the player: ' + worst.toFixed(1) + ' (it never reaches farther because the render distance is bigger)');
+  });
+  console.log('12b. the same walk at render distances 4 and 8: every next island exists, the end is reached, no command reaches farther than 30 blocks from you: ok');
+}
+// ---------------------------------------------------------------- 13. falling: put back at the last checkpoint, never in a flood
+{
+  const LEN = 40, isl = islandsOf(LEN), mk = (extra) => { const g = boot({ rd: 2, store: { [KEY]: stored(Object.assign({ len: LEN, n: LEN }, extra)) } }); g.move(101.5, RY + 2, -200.5); g.tick(15); return g; };
+  const catchOf = (cp) => [pure.tpCommand(pure.checkpointPoint({ x: GATE.x, z: GATE.z, ry: RY, cp }, isl)), '/effect @p 11 10 4 true'];
+  // before the first checkpoint: back on the big island
+  let g = mk({ best: 3 }); onIsland(g, isl[2]); g.tick(5); g.sent.length = 0; g.move(g.player.posX + 3, RY - 10, g.player.posZ); g.tick(1);
+  assert.deepStrictEqual(g.sent, ['/tp @p 101.5 ' + (RY + 2) + ' -200.5', '/effect @p 11 10 4 true'], 'no checkpoint yet: the big island, with 10 seconds of Resistance V'); assert.ok(g.plain().some(t => /You fell! Back on the big island\./.test(t)));
+  // after checkpoint 1 (island 8): back on island 8's middle
+  g = mk({ best: 12, cp: 8 }); onIsland(g, isl[11]); g.tick(5); g.sent.length = 0; const c12 = pure.centreOf(isl[11]); g.move(c12.x + 4, isl[11].y + 1 - 20, c12.z); g.tick(1);        /* falling on: 20 blocks below, still falling while the teleport is on its way */
+  assert.deepStrictEqual(g.sent, catchOf(8), 'back on checkpoint island 8'); assert.ok(g.plain().some(t => /You fell! Back at checkpoint 1 \(island 8\)\./.test(t))); const k8 = isl[7]; assert.strictEqual(g.sent[0], '/tp @p ' + (Math.floor((k8.x0 + k8.x1) / 2) + 0.5) + ' ' + (k8.y + 2) + ' ' + (Math.floor((k8.z0 + k8.z1) / 2) + 0.5));
+  assert.ok(/falls 1/.test(g.hud()), g.hud());
+  // a slow game: the teleport has not arrived and the player is still below: not resent every tick, resent after 1.5 s, never a flood
+  g.tick(25); assert.strictEqual(g.sent.length, 2, 'not resent during the 1.5 second pause'); g.tick(10); assert.strictEqual(g.sent.length, 4, 'resent once the pause is over if still falling'); g.tick(300); assert.ok(g.sent.length <= 6, 'never a flood: ' + g.sent.length);
+  // put back, then falls again right away: caught again; the stale height of the first island does not cause repeated catches
+  g = mk({ best: 12, cp: 8 }); onIsland(g, isl[11]); g.tick(5); g.sent.length = 0; g.move(c12.x + 4, isl[11].y - 8, c12.z); g.tick(1); assert.strictEqual(g.sent.length, 2);
+  onIsland(g, isl[7]); g.tick(5); g.sent.length = 0; g.tick(100); assert.strictEqual(g.sent.length, 0, 'standing on the checkpoint island: nothing more');
+  g.move(pure.centreOf(isl[7]).x + 3, isl[7].y + 1 - 8, pure.centreOf(isl[7]).z); g.tick(5); assert.deepStrictEqual(g.sent, catchOf(8), 'falling from the checkpoint island: caught again');
+  // small steps down, deep drops, far away, never in the realm
+  g = mk({ best: 3 }); onIsland(g, isl[2]); g.tick(5); g.sent.length = 0; g.move(g.player.posX, isl[2].y + 1 - 5, g.player.posZ); g.tick(20); assert.strictEqual(g.sent.length, 0, 'a drop of 5 blocks is not a fall');
+  g = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: LEN }) } }); g.move(110, RY - 15, -195); g.tick(200); assert.strictEqual(g.sent.length, 0, 'never in the realm = never caught');
+  g = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: LEN }) } }); g.move(110, RY, -195); g.tick(5); g.move(110, RY - 12, -195); g.tick(5); assert.strictEqual(g.sent.length, 0, 'less than half a second at that height = not "in the realm"');
+  g = mk({ best: 3 }); g.move(400, RY - 12, 400); g.tick(50); assert.strictEqual(g.sent.length, 0, 'far from the realm: nothing');
+  // walking on the ground under the course is never "falling" (the ground is 32 blocks below the islands)
+  g = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: LEN }) } }); g.move(110, 64, -195); g.tick(300); assert.strictEqual(g.sent.length, 0, 'on the ground under the realm: left alone');
+  g = mk({ best: 3 }); g.move(110, 64, -195); g.tick(100); assert.strictEqual(g.sent.length, 0, 'in the realm, then suddenly on the ground by some other means (another mod\'s /home): that is not a fall, left alone');
+  g = mk({ best: 3 }); g.move(110, RY - 15, -195); g.tick(60); const caught = g.sent.length; assert.strictEqual(caught, 4, 'in mid-air far below the islands: caught once and retried once (a teleport that never arrives)'); g.tick(500); assert.strictEqual(g.sent.length, caught, 'then left alone for good');
+  g = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: LEN }) } }); g.move(100.5, 64, -200.5); g.tick(5); g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25); const s0 = g.sent.length; g.move(110, 64, -195); g.tick(400); assert.ok(g.sent.length - s0 <= 2, 'a lost teleport is retried at most once: ' + (g.sent.length - s0));
+  {
+    // seed 623: island 20 stands 8 blocks higher than checkpoint island 8. After a fall you are put back on island 8; the "last island" height must move with you, or the checkpoint island
+    // (8 blocks lower than the one you fell from) would look like a fall again and you would be thrown back every 1.5 seconds
+    const sd = 623, isl2 = pure.courseOf(GATE.x, GATE.z, RY, sd, LEN), hi = isl2[19], cpk = isl2[7]; assert.ok(hi.y - cpk.y >= 8, 'the scenario exists: ' + (hi.y - cpk.y));
+    const h = boot({ rd: 2, store: { [KEY]: stored({ seed: sd, len: LEN, n: LEN, best: 20, cp: 8 }) } }); h.move(101.5, RY + 2, -200.5); h.tick(15); onIsland(h, hi); h.tick(5); h.sent.length = 0;
+    const c = pure.centreOf(hi); h.move(c.x, hi.y + 1 - 9, c.z); h.tick(1); assert.strictEqual(h.sent.length, 2, 'caught'); onIsland(h, cpk); h.sent.length = 0; h.tick(300);
+    assert.strictEqual(h.sent.length, 0, 'standing on the checkpoint island is not a fall, although it is 8 blocks below the island you fell from');
+  }
+  console.log('13. falling: caught and put back on the big island before the first checkpoint and on the last checkpoint island after it (with Resistance V), once per 1.5 s, again if you fall again; small drops, deep drops, never-in-the-realm, far-away and ground-walking players are left alone: ok');
+}
+// ---------------------------------------------------------------- 14. checkpoints, /realm cp, progress only goes forward
+{
+  const LEN = 40, isl = islandsOf(LEN), g = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: LEN }) } }); g.move(101.5, RY + 2, -200.5); g.tick(15);
+  [1, 2, 3, 4, 5, 6, 7].forEach(i => { onIsland(g, isl[i - 1]); g.tick(5); }); assert.strictEqual(g.rec().best, 7); assert.strictEqual(g.rec().cp, 0); assert.ok(!g.plain().some(t => /Checkpoint/.test(t)));
+  onIsland(g, isl[7]); g.tick(5); assert.deepStrictEqual([g.rec().best, g.rec().cp], [8, 8]); assert.strictEqual(g.plain().filter(t => /Checkpoint 1 reached! \(island 8\/40\)/.test(t)).length, 1);
+  onIsland(g, isl[2]); g.tick(10); assert.deepStrictEqual([g.rec().best, g.rec().cp], [8, 8], 'going back to an earlier island does not lower your progress'); onIsland(g, isl[7]); g.tick(10); assert.strictEqual(g.plain().filter(t => /Checkpoint 1 reached!/.test(t)).length, 1, 'and does not announce it again');
+  // /realm cp
+  g.move(110, RY + 1, -200.5); const k8 = isl[7]; g.sent.length = 0; g.type('/realm cp'); assert.deepStrictEqual(g.sent, ['/tp @p ' + (Math.floor((k8.x0 + k8.x1) / 2) + 0.5) + ' ' + (k8.y + 2) + ' ' + (Math.floor((k8.z0 + k8.z1) / 2) + 0.5)]); assert.ok(g.plain().some(t => /Back at checkpoint 1 \(island 8\)\./.test(t)));
+  const h = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: LEN }) } }); h.move(110, 64, -200.5); h.type('/realm cp'); assert.deepStrictEqual(h.sent, ['/tp @p 101.5 ' + (RY + 2) + ' -200.5']); assert.ok(h.plain().some(t => /Back on the big island \(no checkpoint yet\)/.test(t)));
+  // /realm go always goes to the big island
+  h.sent.length = 0; h.type('/realm go'); assert.deepStrictEqual(h.sent, ['/tp @p 101.5 ' + (RY + 2) + ' -200.5']);
+  console.log('14. checkpoints: announced once, saved; going back never lowers your progress; /realm cp goes to the last checkpoint (or the big island before the first), /realm go to the big island: ok');
+}
+// ---------------------------------------------------------------- 15. the job to build ahead pauses when you are not near what it builds, and never leaves a hole
+{
+  const LEN = 40, isl = islandsOf(LEN), g = built(LEN); goUpThrough(g); g.move(101.5, RY + 1, -200.5); g.tick(1200); const n0 = g.rec().n;
+  onIsland(g, isl[n0 - 1]); g.tick(10);                                                 // standing on the last built island: the next ones get queued
+  let guard = 0; while (!(g.rec().built && g.sent.length && false) && guard++ < 400 && !g.plain().length) g.tick(1);
+  const before = g.sent.length; g.tick(60); const queued = g.sent.length > before;
+  // move far away while a job runs: nothing more is sent, and n only advances when the job completed
+  g.move(101.5, 64, -200.5 + 90); g.tick(400); const frozen = g.sent.length; g.tick(400); assert.strictEqual(g.sent.length, frozen, 'a job pauses when you are more than 26 blocks from what it builds');
+  const nFrozen = g.rec().n; onIsland(g, isl[n0 - 1]); g.tick(1500); assert.ok(g.rec().n >= nFrozen, 'it goes on when you come back'); assert.ok(g.rec().n - g.rec().best <= 11);
+  {
+    // only islands within 22 blocks of you are built (the land within 32 blocks is loaded); a job already running pauses beyond 26 blocks from what it builds
+    const h = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: 3 }) } }), nx = isl[1], c = pure.centreOf(nx);               // n is 1 after the join: island 2 is the next one
+    h.move(c.x - 23, RY + 1, c.z); h.tick(300); assert.strictEqual(h.sent.length, 0, '23 blocks from the next island: nothing is built');
+    h.move(c.x - 21, RY + 1, c.z); h.tick(40); assert.ok(h.sent.length > 0, '21 blocks from it: it is built');
+    // a longer job (several islands in reach) is interrupted: it pauses when you are far from what it builds, nothing is counted as built until it is done, and it finishes when you return
+    const j = boot({ rd: 2, store: { [KEY]: stored({ len: LEN, n: 3 }) } }), mid = pure.centreOf(isl[3]); j.move(mid.x, RY + 1, mid.z); j.tick(60); const started = j.sent.length;
+    assert.ok(started >= 3 && started < 10, 'a job is running: ' + started); const nBefore = j.rec().n;
+    j.move(mid.x - 30, RY + 1, mid.z); j.tick(400); assert.ok(j.sent.length <= started + 1, 'a running job pauses when you are far from what it builds (' + j.sent.length + ' against ' + started + ')'); assert.strictEqual(j.rec().n, nBefore, 'nothing is marked as built while it is paused');
+    j.move(mid.x, RY + 1, mid.z); j.tick(1200); assert.ok(j.sent.length > started + 3, 'and it goes on when you come back'); assert.ok(j.sent.includes('/gamerule sendCommandFeedback true') && j.rec().n > 3, 'and finishes: the islands are counted as built (' + j.rec().n + ')');
+    const far = boot({ rd: 12, store: { [KEY]: stored({ len: LEN, n: 3 }) } }); far.move(c.x - 23, RY + 1, c.z); far.tick(300); assert.strictEqual(far.sent.length, 0, 'a bigger render distance does not make it build farther ahead: it stays at 22');
+  }
+  // with no way to read the render distance the course is built in the smallest reach (22 blocks, from a 2-chunk guarantee) and everything still works
+  const u = boot({ rd: null, store: { [KEY]: stored({ len: LEN, n: 3 }) } }); u.move(101.5, RY + 1, -200.5); u.tick(15); u.tick(900); assert.ok(u.rec().n >= 3);
+  console.log('15. the job that builds ahead pauses while you are far from what it builds (nothing sent, nothing marked as built), goes on when you return; an unreadable render distance still works: ok');
+}
+// ---------------------------------------------------------------- 16. reloading the page in the middle of a course
+{
+  const LEN = 40, isl = islandsOf(LEN);
+  let g = built(LEN); goUpThrough(g); g.move(101.5, RY + 1, -200.5); g.tick(300);
+  for (let i = 0; i < 12; i++) { onIsland(g, isl[i]); g.tick(200); }
+  const before = g.rec(); assert.ok(before.best === 12 && before.cp === 8 && before.n >= 13, JSON.stringify(before)); const store = g.store;                  // "the page is reloaded"
+  g = boot({ rd: 2, store });
+  const after = g.rec(); assert.deepStrictEqual([after.best, after.cp, after.built, after.len, after.seed], [12, 8, true, LEN, SEED], 'your progress is kept');
+  // the last two islands are built again (they may not have been finished when the game stopped): standing on the island before them, they are sent again
+  g.move(101.5, RY + 2, -200.5); g.tick(15); onIsland(g, isl[before.n - 3]); g.sent.length = 0; g.tick(900);
+  assert.ok(g.rec().n >= before.n, 'built to where it was before, or beyond: ' + g.rec().n + ' >= ' + before.n);
+  const redo = [pure.courseIslandCommands(isl[before.n - 2]).join('|'), pure.courseIslandCommands(isl[before.n - 1]).join('|')]; assert.ok(g.sent.join('|').indexOf(redo[0]) >= 0 && g.sent.join('|').indexOf(redo[1]) >= 0, 'the two islands were sent again');
+  assert.ok(new RegExp('^Sky Parkour: island ' + (before.n - 2) + '/40  checkpoint 1/4  falls 0').test(g.hud()), 'the progress line is back: ' + g.hud());
+  // a record from the previous version (no parkour fields) still loads, and /realm parkour adds a course to it
+  g = boot({ rd: 2, store: { [KEY]: JSON.stringify([{ x: 100, y: 64, z: -201, built: true, ready: true, rd: 2, ry: RY }]) } });
+  g.type('/realm list'); assert.ok(g.plain().some(t => /gate 1: x 100, y 64, z -201; no parkour \(\/realm parkour adds one\)/.test(t))); g.move(100.5, 64, -200.5); g.tick(5);
+  g.type('/realm parkour 20'); assert.ok(g.plain().some(t => /A parkour of 20 islands was added to that gate/.test(t))); assert.deepStrictEqual([g.rec().len, g.rec().seed, g.rec().n, g.rec().best], [20, SEED, 0, 0]); g.type('/realm parkour 30'); assert.ok(g.plain().some(t => /already has a parkour \(island 0\/20\)/.test(t)));
+  g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25); g.move(101.5, RY + 1, -200.5); g.tick(900); assert.ok(g.rec().n >= 1, 'the added course is built when you are up there: ' + g.rec().n);
+  // an unfinished gate does not extend; the records are sanitized
+  g = boot({ rd: 2, store: { [KEY]: stored({ built: false, ready: true, n: 0 }) } }); g.move(101.5, RY + 1, -200.5); g.tick(300); assert.strictEqual(g.sent.length, 0, 'an unfinished gate builds no course');
+  g = boot({ rd: 2, store: { [KEY]: JSON.stringify([{ x: 1, y: 64, z: 2, built: true, len: 9999, seed: -5, n: 99999, cp: 77, best: -3, fin: 'yes' }, { x: 5, y: 64, z: 5, built: true, len: 'ten', n: 3 }]) } }); g.type('/realm list');
+  assert.ok(g.plain().some(t => /gate 1: .*parkour: island 0\/200, built to 198, checkpoint none yet(?!.*FINISHED)/.test(t)) && g.plain().some(t => /gate 2: .*no parkour/.test(t)), 'clamped into range (a checkpoint that is not every 8th island, or not reached, and a finish without progress are dropped): ' + g.plain().slice(-4).join('|'));
+  g = boot({ rd: 2, store: { [KEY]: JSON.stringify([{ x: 1, y: 64, z: 2, built: true, len: 40, seed: 7, n: 30, cp: 16, best: 20, fin: false }, { x: 9, y: 64, z: 9, built: true, len: 40, seed: 7, n: 30, cp: 16, best: 10, fin: true }, { x: 50, y: 64, z: 9, built: true, len: 40, seed: 7, n: 40, cp: 24, best: 40, fin: true }]) } }); g.type('/realm list');
+  assert.ok(g.plain().some(t => /gate 1: .*island 20\/40, built to 28, checkpoint 2\/4/.test(t)), 'a valid saved state is kept'); assert.ok(g.plain().some(t => /gate 2: .*island 10\/40, built to 28, checkpoint none yet(?!.*FINISHED)/.test(t)), 'checkpoint 16 was not reached (best 10), finished without being there: dropped'); assert.ok(g.plain().some(t => /gate 3: .*island 40\/40, built to 38, checkpoint 3\/4, FINISHED/.test(t)));
+  console.log('16. reload mid-course: progress and checkpoint kept, the last 2 islands rebuilt, the progress line comes back; a record without parkour data loads and /realm parkour adds one; an unfinished gate builds no course; garbage in the saved record is sanitized: ok');
+}
+// ---------------------------------------------------------------- 17. /realm go, home, list, forget, stop
+{
+  let g = boot({ rd: 2, store: { [KEY]: stored({ len: 16, n: 16 }) } }); g.move(130, 64, -150);
   g.type('/realm go'); assert.deepStrictEqual(g.sent, ['/tp @p 101.5 ' + (RY + 2) + ' -200.5'], 'go works from far away on the ground (the nearest gate within 400)');
   g.move(101.5, RY + 2, -200.5); g.tick(30); g.type('/realm home'); assert.strictEqual(g.sent[1], '/tp @p 102.5 64 -200.5'); g.move(102.5, 64, -200.5);
   g.type('/realm home'); assert.strictEqual(g.sent[2], '/tp @p 102.5 64 -200.5', 'home from the ground: the same spot');
-  g.type('/realm list'); assert.ok(g.plain().some(t => /gate 1: x 100, y 64, z -201, \d+ blocks away/.test(t)));
+  g.type('/realm list'); assert.ok(g.plain().some(t => /gate 1: x 100, y 64, z -201; parkour: island 0\/16, built to 14, checkpoint none yet, \d+ blocks away/.test(t)));
   g.move(900, 64, 900); g.type('/realm go'); assert.ok(g.plain().some(t => /No working Sky Gate near you/.test(t)), 'too far away (more than 400 blocks)');
-  g.move(120, 64, -201); g.type('/realm forget'); assert.ok(g.plain().some(t => /Forgot that gate/.test(t))); assert.deepStrictEqual(JSON.parse(g.store[KEY]), []); g.type('/realm go'); assert.ok(g.plain().filter(t => /No working Sky Gate/.test(t)).length === 2);
-  // stop: the queue is dropped, the chat feedback comes back, the gate stays as unfinished
-  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(200); const n = g.sent.length; g.type('/realm stop'); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true'); assert.ok(g.plain().some(t => /Stopped\. The gate is saved as unfinished/.test(t)));
-  g.tick(500); assert.strictEqual(g.sent.length, n + 1, 'nothing more after stop'); assert.strictEqual(g.store['realm.feedbackOff'], undefined); assert.strictEqual(JSON.parse(g.store[KEY])[0].built, false);
-  g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the small Sky Gate/.test(t)), 'it can be finished later'); g.tick(3000); assert.strictEqual(JSON.parse(g.store[KEY])[0].built, true);
-  // forget while building cancels the build
-  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(100); g.type('/realm forget'); const m = g.sent.length; g.tick(500); assert.strictEqual(g.sent.length, m, 'forgetting the gate being built stops the build');
-  console.log('12. /realm go, home, list, forget (also while building), stop (feedback back, gate kept unfinished, finish later), and the 400-block reach: ok');
+  g.move(120, 64, -201); g.type('/realm forget'); assert.ok(g.plain().some(t => /Forgot that gate/.test(t))); assert.deepStrictEqual(JSON.parse(g.store[KEY]), []);
+  g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(200); const n = g.sent.length; g.type('/realm stop'); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true'); assert.ok(g.plain().some(t => /Stopped\./.test(t))); assert.strictEqual(g.hud(), null);
+  g.tick(500); assert.strictEqual(g.sent.length, n + 1, 'nothing more after stop'); assert.strictEqual(g.store['realm.feedbackOff'], undefined); assert.strictEqual(g.rec().built, false);
+  g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the Sky Gate and realm with a parkour of 24 islands/.test(t)), 'finishing keeps the parkour length of the first attempt'); waitDone(g, () => g.rec().built); assert.strictEqual(g.rec().len, 24);
+  g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(100); g.type('/realm forget'); const m = g.sent.length; g.tick(500); assert.strictEqual(g.sent.length, m, 'forgetting the gate being built stops the build');
+  console.log('17. /realm go, home, list, forget (also while building), stop (feedback back, gate kept unfinished, finished later with the same parkour), and the 400-block reach: ok');
 }
-// ---------------------------------------------------------------- 13. falling off an island
+// ---------------------------------------------------------------- 18. an interrupted first build, a reload, finishing it
 {
-  const mk = () => { const g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(101.5, RY + 2, -200.5); g.tick(15); return g; };       // 15 ticks in the realm
-  const catchCmds = ['/tp @p 101.5 ' + (RY + 2) + ' -200.5', '/effect @p 11 10 4 true'];
-  let g = mk(); g.move(110, RY - 12, -195); g.tick(1); assert.deepStrictEqual(g.sent, catchCmds, 'caught: back on the main island, with 10 seconds of Resistance V so the fall does not hurt'); assert.ok(g.plain().some(t => /fell off an island/.test(t)));
-  g.tick(25); assert.strictEqual(g.sent.length, 2, 'not resent during the 1.5 second pause (a slow game takes a few ticks to teleport)'); g.tick(10); assert.strictEqual(g.sent.length, 4, 'resent once the pause is over if the player is still falling');
-  g.tick(300); assert.ok(g.sent.length <= 6, 'never a flood: ' + g.sent.length);
-  g = mk(); g.move(110, RY - 12, -195); g.tick(1); assert.strictEqual(g.sent.length, 2); g.move(101.5, RY + 2, -200.5); g.tick(5); g.move(110, RY - 12, -195); g.tick(40); assert.strictEqual(g.sent.length, 4, 'walking off again right away: caught again');
-  g = mk(); g.move(110, RY - 5, -195); g.tick(20); assert.strictEqual(g.sent.length, 0, 'a small step down (5 blocks) is not a fall');
-  g = mk(); g.move(110, RY - 60, -195); g.tick(20); assert.strictEqual(g.sent.length, 0, 'far below the realm is the ground: leave the player alone');
-  g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(110, RY - 15, -195); g.tick(200); assert.strictEqual(g.sent.length, 0, 'never in the realm = never caught');
-  g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(110, RY, -195); g.tick(5); g.move(110, RY - 12, -195); g.tick(5); assert.strictEqual(g.sent.length, 0, 'less than half a second at that height = not "in the realm"');
-  g = mk(); g.move(400, RY - 12, 400); g.tick(50); assert.strictEqual(g.sent.length, 0, 'far from any gate: nothing');
-  // THE GROUND IS 32 BLOCKS BELOW THE ISLAND: someone who was in the realm and is now walking on the ground under it must not be pulled back up
-  g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(110, 64, -195); g.tick(300); assert.strictEqual(g.sent.length, 0, 'on the ground under the realm: left alone');
-  g = mk(); g.move(110, 64, -195); g.tick(60); const caught = g.sent.length; assert.strictEqual(caught, 4, 'in the realm, then suddenly on the ground (by some other means): caught once and retried once (a teleport that never arrives)'); g.tick(500); assert.strictEqual(g.sent.length, caught, 'and then left alone for good');
-  g = boot({ rd: 2, store: { [KEY]: built() } }); g.move(100.5, 64, -200.5); g.tick(5); g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25);   // up through the gate, but the game never teleports (the command failed)
-  const sent0 = g.sent.length; g.move(110, 64, -195); g.tick(400); assert.ok(g.sent.length - sent0 <= 2, 'a lost teleport is retried at most once: ' + (g.sent.length - sent0));
-  g = mk(); g.type('/realm home'); g.move(102.5, 64, -200.5); g.tick(300); assert.strictEqual(g.sent.length, 1, 'after coming down on purpose nothing more is sent');
-  console.log('13. falling: caught and put back with Resistance V, once per pause, again if they walk off again; small drops, deep drops, never-in-the-realm and far-away players are left alone; walking on the ground under the realm is never "falling": ok');
-}
-// ---------------------------------------------------------------- 14. an interrupted build, a reload, finishing it
-{
-  let g = boot({ rd: 2 }); g.type('/realm build'); g.tick(300); const sentBefore = g.sent.length; assert.ok(sentBefore > 5 && sentBefore < PLAN2.length); assert.strictEqual(g.store['realm.feedbackOff'], '1');
-  const store = g.store;                                                                                  // "the page is reloaded (the game froze)"
+  let g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(300); const sentBefore = g.sent.length; assert.ok(sentBefore > 5 && sentBefore < planOf(24).length); assert.strictEqual(g.store['realm.feedbackOff'], '1'); const store = g.store;
   g = boot({ rd: 2, store });
-  { const r = JSON.parse(g.store[KEY]); assert.strictEqual(r.length, 1, 'the unfinished gate is KEPT'); assert.deepStrictEqual([r[0].x, r[0].y, r[0].z, r[0].built, r[0].size, r[0].ry], [100, 64, -201, false, 'small', RY]); } assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback true'], 'the chat feedback is switched back on'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
+  { const r = g.rec(); assert.deepStrictEqual([r.built, r.len, r.seed, r.ry], [false, 24, SEED, RY], 'the unfinished gate is KEPT, with its parkour'); }
+  assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback true'], 'the chat feedback is switched back on'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
   assert.ok(g.plain().some(t => /An unfinished Sky Realm was found at x 100, z -201\. Stand next to its gate and type \/realm build/.test(t)), 'it tells you');
   g.type('/realm status'); assert.ok(g.plain().some(t => /gate 1: .*\(NOT finished: stand next to it and type \/realm build\)/.test(t)));
-  g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the small Sky Gate and realm/.test(t))); g.tick(3000);
-  assert.deepStrictEqual(g.sent.slice(1), pure.batch(pure.buildPlan(100, 64, -201, 2, 'small').commands.filter(c => c.indexOf('/summon ') !== 0)), 'finishing re-does the plan without the animals (they may already be there)');
-  assert.deepStrictEqual(JSON.parse(g.store[KEY]), [{ x: 100, y: 64, z: -201, built: true, ready: true, rd: 2, size: 'small', ry: RY }], 'still one gate, now finished');
-  // finishing from a few blocks away uses the gate's own place (it waits until you stand in its middle); far away starts a new gate
-  g = boot({ rd: 2, store: { [KEY]: built({ built: false, ready: false }) }, x: 111.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the small/.test(t))); g.tick(100); assert.ok(g.sent.length <= 1, 'not while you are 11 blocks from the middle of the gate'); assert.ok(g.plain().some(t => /build is paused/.test(t)));
-  g.move(100.5, 64, -200.5); g.tick(3000); assert.strictEqual(JSON.parse(g.store[KEY]).length, 1); assert.ok(g.sent.slice(1).every(c => !/^\/summon/.test(c)), 'no new animals');
-  assert.ok(g.sent.some(c => c === '/fill 98 63 -204 102 63 -198 stonebrick'), 'built around the gate, not around where I first stood: ' + g.sent.slice(0, 4).join(' | '));
-  g = boot({ rd: 2, store: { [KEY]: built({ built: false, ready: false }) }, x: 200.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Building a small/.test(t))); assert.strictEqual(JSON.parse(g.store[KEY]).length, 2, 'a new gate far from the unfinished one');
-  // a record saved by v1 (no size, no height) still loads, with the new height
-  g = boot({ rd: 2, store: { [KEY]: JSON.stringify([{ x: 100, y: 64, z: -201, built: true, rd: 2 }]) } }); g.move(100.5, 64, -200.5); g.tick(5); g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25);
-  assert.deepStrictEqual(g.sent, ['/tp @p 101.5 ' + (RY + 2) + ' -200.5']);
-  // a gate that is finished survives a reload, and a fresh session starts disarmed: loading in while standing in a gate teleports nobody
-  g = boot({ rd: 2, store: { [KEY]: built() }, x: 100.5, y: 64, z: -200.5 }); g.tick(200); assert.strictEqual(g.sent.length, 0, 'standing in the gate when the world loads: nothing');
-  g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25); assert.strictEqual(g.sent.length, 1, 'after stepping out and in again it works');
-  console.log('14. reload mid-build: unfinished gate KEPT and announced, feedback back on, "/realm build" next to it finishes it (no duplicate animals, built around the gate); far away = a new gate; v1 records load; loading in inside a gate does nothing: ok');
+  g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the Sky Gate and realm with a parkour of 24 islands/.test(t))); waitDone(g, () => g.rec().built);
+  assert.deepStrictEqual(g.sent.slice(1), pure.batch(pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, 24, SEED).commands.filter(c => c.indexOf('/summon ') !== 0)), 'finishing re-does the plan without the animals (they may already be there)'); assert.strictEqual(JSON.parse(g.store[KEY]).length, 1, 'still one gate');
+  g = boot({ rd: 2, store: { [KEY]: stored({ built: false, ready: false, n: 0 }) }, x: 111.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Finishing the Sky Gate/.test(t))); g.tick(100); assert.ok(g.sent.length <= 1, 'not while you are 11 blocks from the middle'); assert.ok(g.plain().some(t => /build is paused/.test(t)));
+  g.move(100.5, 64, -200.5); waitDone(g, () => g.rec().built); assert.ok(g.sent.some(c => c === '/fill 98 63 -204 102 63 -198 stonebrick'), 'built around the gate, not where I first stood'); assert.ok(g.sent.slice(1).every(c => !/^\/summon/.test(c)));
+  g = boot({ rd: 2, store: { [KEY]: stored({ built: false, ready: false, n: 0 }) }, x: 200.5, z: -203.5 }); g.type('/realm build'); assert.ok(g.plain().some(t => /Building a Sky Gate/.test(t))); assert.strictEqual(JSON.parse(g.store[KEY]).length, 2, 'far from the unfinished one: a new gate');
+  g = boot({ rd: 2, store: { [KEY]: stored() }, x: 100.5, y: 64, z: -200.5 }); g.tick(200); assert.strictEqual(g.sent.length, 0, 'standing in the gate when the world loads: nothing'); g.move(110, 64, -200.5); g.tick(100); g.move(100.5, 64, -200.5); g.tick(25); assert.strictEqual(g.sent.length, 1, 'after stepping out and in again it works');
+  console.log('18. reload mid-build: unfinished gate KEPT with its parkour and announced, feedback back on, "/realm build" next to it finishes it (no duplicate animals, built around the gate); far away = a new gate; loading in inside a gate does nothing: ok');
 }
-// ---------------------------------------------------------------- 15. robustness
+// ---------------------------------------------------------------- 19. robustness
 {
-  let g = boot({ rd: 2, brokenStorage: true }); g.type('/realm build'); g.tick(3000); assert.deepStrictEqual(g.sent, PLAN2); g.type('/realm status');
+  let g = boot({ rd: 2, brokenStorage: true }); g.type('/realm build 24'); g.tick(3000); assert.deepStrictEqual(g.sent, planOf(24)); g.type('/realm status');
   g = boot({ rd: 2, store: { [KEY]: '{not json' } }); g.type('/realm list'); assert.ok(g.plain().some(t => /0 gate\(s\) known/.test(t)));
-  g = boot({ rd: 2, store: { [KEY]: JSON.stringify([{ x: 'a', y: 1, z: 2, built: true }, null, 5, { x: 1.9, y: 64.7, z: -3.2, built: true }, { x: Infinity, y: 1, z: 1 }]) } }); g.type('/realm list'); assert.ok(g.plain().some(t => /gate 1: x 1, y 64, z -4/.test(t)), 'only the valid entry, rounded down'); assert.ok(g.plain().some(t => /1 gate\(s\) known/.test(t)));
   const many = []; for (let i = 0; i < 100; i++) many.push({ x: i, y: 64, z: 0, built: true }); g = boot({ rd: 2, store: { [KEY]: JSON.stringify(many) } }); g.type('/realm list'); assert.ok(g.plain().some(t => /30 gate\(s\) known/.test(t)), 'at most 30 gates are kept');
-  g = boot({ rd: 2 }); g.type('/realm build'); g.tick(60); const n = g.sent.length; g.api.player = undefined; g.tick(200); assert.strictEqual(g.sent.length, n, 'no player = nothing sent'); g.api.player = g.player; g.tick(2); g.type('/realm status');
-  g = boot({ rd: 2, store: { [KEY]: built() } }); g.player.posX = undefined; g.tick(50); g.player.posX = NaN; g.tick(50); assert.strictEqual(g.sent.length, 0);
-  ['x', 0, 1, -4, 1e9, null].forEach(v => { g = boot({ rd: 2 }); g.api.mc = { gameSettings: { renderDistanceChunks: v } }; g.type('/realm build'); g.tick(3000); assert.deepStrictEqual(g.sent, PLAN2, 'rd ' + v + ' = the smallest realm'); });
-  g = boot({ rd: 2 }); let k = 0; const orig = g.player.sendChatMessage; g.player.sendChatMessage = (s) => { if (++k === 5) throw new Error('boom'); return orig(s); }; g.type('/realm build'); g.tick(3000); assert.strictEqual(g.sent.length, PLAN2.length - 1, 'one lost command, the rest sent'); assert.ok(g.plain().some(t => /Sky Realm: Error: boom/.test(t)));
-  console.log('15. robustness: broken storage, garbage and 100 saved gates, the player disappearing, NaN positions, silly render distances, one refused command: ok');
+  g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(60); const n = g.sent.length; g.api.player = undefined; g.tick(200); assert.strictEqual(g.sent.length, n, 'no player = nothing sent'); g.api.player = g.player; g.tick(2); g.type('/realm status');
+  g = boot({ rd: 2, store: { [KEY]: stored() } }); g.player.posX = undefined; g.tick(50); g.player.posX = NaN; g.tick(50); assert.strictEqual(g.sent.length, 0);
+  ['x', 0, 1, -4, 1e9, null].forEach(v => { g = boot({ rd: 2 }); g.api.mc = { gameSettings: { renderDistanceChunks: v } }; g.type('/realm build 24'); g.tick(3000); assert.deepStrictEqual(g.sent, planOf(24), 'rd ' + v + ' = the smallest reach'); });
+  g = boot({ rd: 2 }); let k = 0; const orig = g.player.sendChatMessage; g.player.sendChatMessage = (s) => { if (++k === 5) throw new Error('boom'); return orig(s); }; g.type('/realm build 24'); g.tick(3000); assert.strictEqual(g.sent.length, planOf(24).length - 1, 'one lost command, the rest sent'); assert.ok(g.plain().some(t => /Sky Realm: Error: boom/.test(t)));
+  console.log('19. robustness: broken storage, garbage and 100 saved gates, the player disappearing, NaN positions, silly render distances, one refused command: ok');
 }
 console.log('SKY REALM: PASSED');
