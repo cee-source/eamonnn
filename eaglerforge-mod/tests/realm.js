@@ -1,4 +1,4 @@
-// Sky Realm v4 (realm.js): a parkour course of floating islands that is built as you go.
+// Sky Realm v5 (realm.js): a parkour course of floating islands that is built as you go.
 // Part A tests the pure code (the jump physics, the course generator, the commands, the lighting-cost model) with a tiny Minecraft 1.8 block engine.
 // Part B runs the mod against a mock ModAPI with a controllable clock: building, the gate, walking the course, falling, checkpoints, reloads, the safety brakes.
 const assert = require('assert'), path = require('path');
@@ -9,6 +9,7 @@ const RISE = pure.RISE;
 
 // ---------------------------------------------------------------- a tiny block world
 const K = (x, y, z) => x + ',' + y + ',' + z;
+const BLOCK_IDS = { air: 0, stone: 1, flowing_lava: 10, lava: 11, iron_block: 42, stained_glass: 95, redstone_block: 152 };      // the 1.8 ids of the blocks the portal looks at
 function apply(W, cmds) {
   const get = (x, y, z) => W.get(K(x, y, z)) || 'air';
   const put = (x, y, z, name, data) => { if (name === 'air') W.delete(K(x, y, z)); else W.set(K(x, y, z), name + (data !== undefined ? ':' + data : '')); };
@@ -21,7 +22,8 @@ function apply(W, cmds) {
       assert.ok((n[3] - n[0] + 1) * (n[4] - n[1] + 1) * (n[5] - n[2] + 1) <= 32768, 'a fill may touch at most 32768 blocks: ' + c);
       assert.ok(n[1] >= 0 && n[4] <= 255, 'inside the height limit: ' + c);
       const mode = rest.find(w => /^(keep|replace|destroy|hollow|outline)$/.test(w)) || 'replace', data = rest.find(w => /^\d+$/.test(w));
-      for (let x = n[0]; x <= n[3]; x++) for (let y = n[1]; y <= n[4]; y++) for (let z = n[2]; z <= n[5]; z++) { if (mode === 'keep' && get(x, y, z) !== 'air') continue; put(x, y, z, name, data); }
+      const ri = rest.indexOf('replace'), only = ri >= 0 && rest[ri + 1] ? rest[ri + 1] : null;                  // /fill ... air 0 replace lava: only lava is replaced
+      for (let x = n[0]; x <= n[3]; x++) for (let y = n[1]; y <= n[4]; y++) for (let z = n[2]; z <= n[5]; z++) { if (mode === 'keep' && get(x, y, z) !== 'air') continue; if (only && get(x, y, z).split(':')[0] !== only) continue; put(x, y, z, name, data); }
     } else if (t[0] === '/setblock') { assert.ok([1, 2, 3].every(i => Number.isInteger(Number(t[i]))), c); assert.ok(Number(t[2]) >= 0 && Number(t[2]) <= 255, c); put(Number(t[1]), Number(t[2]), Number(t[3]), t[4], t[5]); }
     else if (t[0] === '/replaceitem') stats.items.push(c);
     else if (t[0] === '/summon') stats.summons.push(c);
@@ -165,15 +167,22 @@ function jumpInfo(A, B) {
 // ================================================================ PART B: the mod against a mock ModAPI (with a controllable clock: Date.now is real time, an update is one tick)
 function boot(o) {
   o = o || {};
-  const R = { chat: [], sent: [], at: [], atMs: [], pos: [], listeners: {}, banners: [], store: Object.assign({}, o.store), required: [], tickNo: 0, clock: 1000000, dt: 50, els: [] };
+  const R = { chat: [], sent: [], at: [], atMs: [], pos: [], listeners: {}, banners: [], store: Object.assign(o.safe ? {} : { 'realm.safe': '0' }, o.store), required: [],      /* safe mode is on by default; the older tests count commands, so they run with it off */ tickNo: 0, clock: 1000000, dt: 50, els: [] };
   const playerObj = { posX: o.x !== undefined ? o.x : 100.4, posY: o.y !== undefined ? o.y : 64, posZ: o.z !== undefined ? o.z : -200.6,
-    sendChatMessage: s => { R.sent.push(s); R.at.push(R.tickNo); R.atMs.push(R.clock); R.pos.push({ x: playerObj.posX, y: playerObj.posY, z: playerObj.posZ }); } };
+    inventory: { mainInventory: new Array(36).fill(null), currentItem: 0 },
+    sendChatMessage: s => { R.sent.push(s); R.at.push(R.tickNo); R.atMs.push(R.clock); R.pos.push({ x: playerObj.posX, y: playerObj.posY, z: playerObj.posZ }); if (o.world) apply(o.world, [s]); } };
   const worldObj = {};
-  const api = { flavour: 'injector', meta: { title() {}, description() {}, credits() {} }, util: { str: s => s, unstr: s => s },
+  const api = { flavour: 'injector', meta: { title() {}, description() {}, credits() {} }, util: { str: s => s, unstr: s => s, wrap: x => x, getIdFromBlock: b => b.id },
     require(name) { R.required.push(name); if (name === 'player') api.player = playerObj; if (name === 'world') api.world = worldObj; },
     displayToChat: t => R.chat.push(t), addEventListener: (n, f) => { (R.listeners[n] = R.listeners[n] || []).push(f); } };
   if (o.rd !== null) api.mc = { gameSettings: { renderDistanceChunks: o.rd || 2 } };
-  R.api = api; R.player = playerObj;
+  R.api = api; R.player = playerObj; R.reads = 0;
+  if (o.world && !o.noReading) {                                                    // the client world can be read the way villagetown.js reads it
+    const posObj = (x, y, z) => ({ getX: () => x, getY: () => y, getZ: () => z, __pos: [x, y, z] });
+    worldObj.getChunkFromBlockCoords = (p) => ({ isEmpty: () => !!(o.unloaded && o.unloaded(p.__pos[0], p.__pos[2])) });
+    worldObj.getBlockState = (p) => { R.reads++; const nm = (o.world.get(p.__pos.join(',')) || 'air').split(':')[0]; return { getBlock: () => ({ id: BLOCK_IDS[nm] !== undefined ? BLOCK_IDS[nm] : 1 }) }; };
+    api.reflect = { getClassById: id => id === 'net.minecraft.util.BlockPos' ? { constructors: [(a, b, c) => posObj(a, b, c)] } : null };
+  }
   Date.now = () => R.clock;
   global.ModAPI = api;
   global.localStorage = o.brokenStorage ? { getItem() { throw new Error('no storage'); }, setItem() { throw new Error('no storage'); }, removeItem() { throw new Error('no storage'); } }
@@ -186,6 +195,7 @@ function boot(o) {
   R.type = (s) => { const ev = { message: s, preventDefault: false }; R.fire('sendchatmessage', ev); return ev; };
   R.plain = () => R.chat.map(t => t.replace(/§./g, ''));
   R.move = (x, y, z) => { playerObj.posX = x; playerObj.posY = y; playerObj.posZ = z; };
+  R.hold = (name) => { playerObj.inventory.mainInventory[0] = name ? { getDisplayName: () => name } : null; };
   R.rec = () => JSON.parse(R.store['realm.gates2'] || '[]')[0];
   if (!o.noJoin) R.tick(2);                                   // the world is joined on the first game tick
   return R;
@@ -205,14 +215,14 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 // ---------------------------------------------------------------- 6. start-up, help, other commands left alone
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v4 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v5 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
   const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build \[islands\]/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('6. start-up: green box v4, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('6. start-up: green box v5, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
 // ---------------------------------------------------------------- 7. refusals and the number of islands
 {
@@ -478,5 +488,199 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
   ['x', 0, 1, -4, 1e9, null].forEach(v => { g = boot({ rd: 2 }); g.api.mc = { gameSettings: { renderDistanceChunks: v } }; g.type('/realm build 24'); g.tick(3000); assert.deepStrictEqual(g.sent, planOf(24), 'rd ' + v + ' = the smallest reach'); });
   g = boot({ rd: 2 }); let k = 0; const orig = g.player.sendChatMessage; g.player.sendChatMessage = (s) => { if (++k === 5) throw new Error('boom'); return orig(s); }; g.type('/realm build 24'); g.tick(3000); assert.strictEqual(g.sent.length, planOf(24).length - 1, 'one lost command, the rest sent'); assert.ok(g.plain().some(t => /Sky Realm: Error: boom/.test(t)));
   console.log('19. robustness: broken storage, garbage and 100 saved gates, the player disappearing, NaN positions, silly render distances, one refused command: ok');
+}
+// ================================================================ THE REDSTEEL PORTAL
+const readerOf = (W) => (x, y, z) => { const nm = (W.get(K(x, y, z)) || 'air').split(':')[0]; return BLOCK_IDS[nm] !== undefined ? BLOCK_IDS[nm] : 1; };
+const frameIn = (W, P, o) => { const c = pure.portalCells(P); c.frame.forEach(q => W.set(K(q[0], q[1], q[2]), (o && o.block) || 'redstone_block')); if (o && o.corners) c.corners.forEach(q => W.set(K(q[0], q[1], q[2]), 'redstone_block')); return c; };
+const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) W.set(K(x, y, z), 'stone'); };
+// ---------------------------------------------------------------- 20. the portal: geometry
+{
+  [{ axis: 'x', x0: 10, y0: 64, z0: 20 }, { axis: 'z', x0: -7, y0: 70, z0: -33 }].forEach(P => {
+    const c = pure.portalCells(P), key = q => q.join(','), all = new Set([...c.frame, ...c.corners, ...c.interior].map(key));
+    assert.deepStrictEqual([c.frame.length, c.corners.length, c.interior.length, all.size], [10, 4, 6, 20], 'ten frame blocks, four free corners, a hole of six: twenty different cells');
+    // together they are exactly the 4 x 5 rectangle in the plane
+    const along = P.axis === 'x' ? 0 : 2, fixed = P.axis === 'x' ? 2 : 0; for (let u = 0; u < 4; u++) for (let v = 0; v < 5; v++) { const q = P.axis === 'x' ? [P.x0 + u, P.y0 + v, P.z0] : [P.x0, P.y0 + v, P.z0 + u]; assert.ok(all.has(key(q)), 'the rectangle is covered at ' + u + ',' + v); }
+    c.interior.forEach(q => { assert.ok(q[1] >= P.y0 + 1 && q[1] <= P.y0 + 3 && q[along] >= (P.axis === 'x' ? P.x0 : P.z0) + 1 && q[along] <= (P.axis === 'x' ? P.x0 : P.z0) + 2 && q[fixed] === (P.axis === 'x' ? P.z0 : P.x0), 'the hole is the middle 2 x 3'); });
+    const ctr = pure.portalCentre(P); assert.ok(c.interior.some(q => q[0] === ctr.x && q[2] === ctr.z), 'the centre column of the realm is a column of the hole');
+    assert.strictEqual(pure.portalKey(P), P.axis + ',' + P.x0 + ',' + P.y0 + ',' + P.z0);
+    // the zone: in the hole, and within 1.3 blocks of the plane on either side (the glass is solid: you stand against it)
+    const mid = { u: (P.axis === 'x' ? P.x0 : P.z0) + 2, w: P.axis === 'x' ? P.z0 : P.x0 }, at = (u, w, y) => P.axis === 'x' ? pure.inPortalZone(P, u, y, w) : pure.inPortalZone(P, w, y, u);
+    assert.ok(at(mid.u, mid.w + 0.5, P.y0 + 1) && at(mid.u, mid.w - 0.3, P.y0 + 1) && at(mid.u, mid.w + 1.6, P.y0 + 1) && at(mid.u, mid.w - 1.2, P.y0 + 2), 'at the blue, either side');
+    assert.ok(!at(mid.u, mid.w + 2.6, P.y0 + 1) && !at(mid.u, mid.w - 1.5, P.y0 + 1) && !at(mid.u + 3, mid.w + 0.5, P.y0 + 1) && !at(mid.u, mid.w + 0.5, P.y0 + 4.5) && !at(mid.u, mid.w + 0.5, P.y0 - 1), 'beside, behind, above and below: not');
+    [-1, 1].forEach(side => { const h = pure.portalHome(P, side); assert.ok(!pure.inPortalZone(P, h.x + 0.5, h.y, h.z + 0.5), 'you come out OUTSIDE the zone (side ' + side + '), so you are not sent up again'); assert.strictEqual(pure.portalSide(P, h.x + 0.5, h.z + 0.5), side, 'on the side you came from'); assert.strictEqual(h.y, P.y0 + 1); });
+    assert.deepStrictEqual(pure.homePoint({ portal: P, side: -1, x: 0, y: 0, z: 0 }), pure.portalHome(P, -1)); assert.deepStrictEqual(pure.homePoint({ portal: P, x: 0, y: 0, z: 0 }), pure.portalHome(P, 1), 'no side saved: the front'); assert.deepStrictEqual(pure.homePoint({ x: 5, y: 64, z: 6 }), { x: 7, y: 64, z: 6 }, 'a quartz gate is unchanged');
+  });
+  console.log('20. portal geometry (both directions): ten frame blocks + four free corners + a hole of six = the 4 x 5 rectangle; the hole is the middle 2 x 3; the zone at the blue; you come out outside the zone, on the side you came from: ok');
+}
+// ---------------------------------------------------------------- 21. the portal: the commands that light it (block engine)
+{
+  [{ axis: 'x', x0: 100, y0: 64, z0: -201 }, { axis: 'z', x0: 100, y0: 64, z0: -201 }].forEach(P => {
+    const W = new Map(); groundOf(W, 90, 112, -212, -190, 63); const c = frameIn(W, P, { corners: true }); const lavaAt = c.interior[2];
+    W.set(K(lavaAt[0], lavaAt[1], lavaAt[2]), 'lava');                                                                     // the lava you poured
+    const nrm = P.axis === 'x' ? [0, 1] : [1, 0], i0 = c.interior[0];                                                        // the normal of the portal's plane: the lava runs out in front of it and behind it
+    const leak = [[i0[0] + nrm[0], i0[1], i0[2] + nrm[1]], [i0[0] - nrm[0], i0[1], i0[2] - nrm[1]], [i0[0] + 2 * nrm[0], P.y0, i0[2] + 2 * nrm[1]]];
+    leak.forEach(q => W.set(K(q[0], q[1], q[2]), 'flowing_lava')); W.set(K(95, 70, -200), 'lava');                                                           // a lava block far away (outside the cleanup box) stays
+    const decoy = [104, 64, -203]; W.set(K(decoy[0], decoy[1], decoy[2]), 'stone'); const cmds = pure.portalLightCommands(P); pure.checkCommands(cmds); assert.strictEqual(cmds.length, 3);
+    const w = apply(W, cmds);
+    c.interior.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'stained_glass:3', 'the whole hole turns light blue'));
+    c.frame.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'redstone_block', 'the frame is untouched')); c.corners.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'redstone_block'));
+    leak.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'air', 'the lava that leaked out is gone')); assert.strictEqual(w.get(95, 70, -200), 'lava', 'lava far away is not touched'); assert.strictEqual(w.get(decoy[0], decoy[1], decoy[2]), 'stone', 'other blocks near the portal are not touched');
+    assert.strictEqual(w.get(100, 63, -201), 'stone', 'nor the ground'); cmds.forEach(cm => assert.ok(cm.length <= 100));
+    assert.ok(/^\/fill .* air 0 replace lava$/.test(cmds[1]) && /^\/fill .* air 0 replace flowing_lava$/.test(cmds[2]), 'the cleanup only replaces lava');
+  });
+  console.log('21. lighting commands in the block engine (both directions): the whole hole becomes light-blue glass, lava that leaked out near the portal is removed, the frame, the ground and every other block stay, lava far away stays: ok');
+}
+// ---------------------------------------------------------------- 22. the portal: finding a frame with lava in it
+{
+  const P0 = { axis: 'x', x0: 100, y0: 64, z0: -201 }, Pz = { axis: 'z', x0: 100, y0: 64, z0: -201 };
+  const world = (P, mut) => { const W = new Map(); groundOf(W, 90, 112, -212, -190, 63); frameIn(W, P); if (mut) mut(W, pure.portalCells(P)); return W; };
+  const find = (W, bx, bz, by) => pure.findPortals(readerOf(W), bx === undefined ? 101 : bx, by === undefined ? 65 : by, bz === undefined ? -199 : bz, 5, -2, 5);
+  // lava in any one of the six cells of the hole, in either direction: the portal is found, once, and it is the one that was built
+  [P0, Pz].forEach(P => { for (let i = 0; i < 6; i++) ['lava', 'flowing_lava'].forEach(kind => {
+    const W = world(P, (W2, c) => W2.set(K(c.interior[i][0], c.interior[i][1], c.interior[i][2]), kind)), got = find(W, P.axis === 'x' ? 101 : 99, -199);
+    assert.strictEqual(got.length, 1, P.axis + ' cell ' + i + ' ' + kind + ': exactly one portal'); assert.deepStrictEqual(got[0].P, P); assert.strictEqual(got[0].info.lava, 1);
+  }); });
+  const six = world(P0, (W2, c) => c.interior.forEach(q => W2.set(K(q[0], q[1], q[2]), 'lava'))); assert.strictEqual(find(six).length, 1, 'six lava cells: still one portal'); assert.strictEqual(find(six)[0].info.lava, 6);
+  // frame blocks missing, one at a time: not a portal; a missing corner does not matter; corners may be anything
+  const roles = pure.portalCells(P0).frame; roles.forEach((q, i) => { const W = world(P0, (W2, c) => { W2.set(K(c.interior[0][0], c.interior[0][1], c.interior[0][2]), 'lava'); W2.delete(K(q[0], q[1], q[2])); }); assert.strictEqual(find(W).length, 0, 'frame block ' + i + ' missing: no portal'); });
+  assert.strictEqual(find(world(P0, (W2, c) => { c.interior.forEach(q => W2.set(K(q[0], q[1], q[2]), 'air')); W2.set(K(c.interior[0][0], c.interior[0][1], c.interior[0][2]), 'lava'); c.corners.forEach(q => W2.set(K(q[0], q[1], q[2]), 'stone')); })).length, 1, 'corners of any kind are fine');
+  // the wrong things
+  const lava0 = (W2, c) => W2.set(K(c.interior[0][0], c.interior[0][1], c.interior[0][2]), 'lava');
+  assert.strictEqual(find(world(P0, (W2, c) => { lava0(W2, c); c.frame.forEach(q => W2.set(K(q[0], q[1], q[2]), 'iron_block')); })).length, 0, 'a frame of iron blocks is not a redsteel portal');
+  assert.strictEqual(find(world(P0, (W2, c) => { lava0(W2, c); W2.set(K(c.interior[3][0], c.interior[3][1], c.interior[3][2]), 'stone'); })).length, 0, 'a stone block in the hole: not a portal');
+  assert.strictEqual(find(world(P0, (W2, c) => { W2.set(K(101, 66, -200), 'lava'); })).length, 0, 'lava NEXT to the hole is not lava in it');
+  assert.strictEqual(find(world(P0)).length, 0, 'a complete frame without lava is not lit'); assert.strictEqual(find(world(P0, (W2, c) => c.interior.forEach(q => W2.set(K(q[0], q[1], q[2]), 'stained_glass:3')))).length, 0, 'a portal that is already blue has no lava');
+  // not readable: nothing is guessed
+  const cut = world(P0, lava0), rd = readerOf(cut); assert.strictEqual(pure.findPortals((x, y, z) => (x === 102 && y === 66 ? null : rd(x, y, z)), 101, 65, -199, 5, -2, 5).length, 0, 'a part of the hole that cannot be read: no portal');
+  assert.strictEqual(pure.findPortals((x, y, z) => null, 101, 65, -199, 5, -2, 5).length, 0);
+  // the search box: lava 8 blocks away is not looked at; two portals: the nearest first
+  assert.strictEqual(pure.findPortals(readerOf(world(P0, lava0)), 101, 65, -190, 5, -2, 5).length, 0, 'lava farther than 5 blocks sideways is not looked for');
+  const two = world(P0, lava0); const Q = { axis: 'x', x0: 104, y0: 64, z0: -207 }; frameIn(two, Q); const cq = pure.portalCells(Q); two.set(K(cq.interior[0][0], cq.interior[0][1], cq.interior[0][2]), 'lava');
+  const both = pure.findPortals(readerOf(two), 105, 65, -205, 5, -2, 5); assert.strictEqual(both.length, 2); assert.ok(both[0].d < both[1].d); assert.deepStrictEqual(both[0].P, Q, 'the nearest first');
+  // what is missing, for the message
+  const part = world(P0, (W2, c) => { [0, 1, 2].forEach(i => W2.delete(K(c.frame[i][0], c.frame[i][1], c.frame[i][2]))); }), pp = pure.bestPartialPortal(readerOf(part), 101, 65, -199, 5, -2, 5);
+  assert.deepStrictEqual([pp.best.info.frame, pp.best.info.missing.length, pp.redstone], [7, 3, 7], 'seven of ten frame blocks in place'); assert.deepStrictEqual(pp.best.P, P0);
+  assert.strictEqual(pure.bestPartialPortal(readerOf(new Map()), 101, 65, -199, 5, -2, 5).best, null, 'no redstone near: nothing to report');
+  console.log('22. finding a portal: lava in each of the 6 cells of the hole, either kind of lava, either direction, found once and as the portal that was built; any missing frame block, a frame of iron, a stone in the hole, lava beside the hole, no lava, an unreadable cell: none; corners free; nearest first; the search box; the partial frame report: ok');
+}
+// ---------------------------------------------------------------- 23. the portal plan: no quartz gate on the ground, the blue first
+{
+  const P = { axis: 'x', x0: 100, y0: 64, z0: -201 }, ctr = pure.portalCentre(P), gy = P.y0 + 1, seed = pure.seedOf(ctr.x, gy, ctr.z), plan = pure.buildPlan(ctr.x, gy, ctr.z, 2, 24, seed, P), light = pure.portalLightCommands(P);
+  assert.deepStrictEqual(plan.commands.slice(0, 3), light, 'the first commands light the portal: the lava turns blue at once'); assert.strictEqual(plan.readyCount, 3 + 11 + 12, 'the blue, the main island and the return gate come first');
+  assert.ok(!plan.commands.some(c => /stonebrick$/.test(c) && /^\/fill 9\d 63/.test(c)), 'no quartz gate is built on the ground'); assert.deepStrictEqual(plan.gate, { x: ctr.x, y: gy, z: ctr.z }); assert.strictEqual(plan.ry, gy + RISE);
+  const quartz = pure.buildPlan(ctr.x, gy, ctr.z, 2, 24, seed); assert.strictEqual(quartz.commands.length - plan.commands.length, 12 - 3, 'the portal build has the 3 lighting commands instead of the 12 of the quartz gate'); assert.deepStrictEqual(plan.commands.slice(3), quartz.commands.slice(12), 'everything above is the same realm');
+  pure.checkCommands(pure.batch(plan.commands)); assert.ok(plan.extent + 10 <= 32, 'it fits the loaded land: ' + plan.extent);
+  console.log('23. the portal build: the three lighting commands first, then the same realm as the quartz gate builds (26 commands before the portal works), no quartz gate on the ground: ok');
+}
+// ---------------------------------------------------------------- 24. THE PORTAL, end to end: build the frame, pour lava, it turns blue, the realm is built, walk in, come back
+{
+  const P = { axis: 'x', x0: 100, y0: 64, z0: -201 }, ctr = pure.portalCentre(P), GY = P.y0 + 1, PSEED = pure.seedOf(ctr.x, GY, ctr.z), PRY = GY + RISE, W = new Map();
+  groundOf(W, 85, 120, -220, -180, 63); frameIn(W, P);
+  const g = boot({ rd: 2, world: W, x: 101.5, y: 65, z: -199.5 });
+  // before there is lava: nothing happens, and (nothing in your hand) nothing is even read
+  g.tick(200); assert.strictEqual(g.sent.length, 0); assert.strictEqual(g.reads, 0, 'no bucket in your hand: no block is read at all');
+  g.hold('Lava Bucket'); g.tick(60); assert.strictEqual(g.sent.length, 0, 'holding a lava bucket, but no lava in the frame yet: nothing'); assert.ok(g.reads > 0, 'the scan is on');
+  // you pour: the lava source in the hole, a little flowing out in front of the portal
+  W.set(K(101, 65, -201), 'lava'); W.set(K(101, 65, -200), 'flowing_lava'); W.set(K(102, 65, -200), 'flowing_lava'); g.hold('Bucket'); g.tick(15);
+  assert.ok(g.plain().some(t => /The redsteel portal lights up! The lava turns blue and the Sky Realm is built above it, with a parkour of 40 islands \(\d+ commands for the first part, about \d+ seconds\)\. Stay near the portal\. When it works, walk up to the blue/.test(t)), g.plain().join('|'));
+  const r0 = g.rec(); assert.deepStrictEqual([r0.x, r0.y, r0.z, r0.ry, r0.len, r0.seed, r0.side, r0.built, r0.ready], [ctr.x, GY, ctr.z, PRY, 40, PSEED, 1, false, false]); assert.deepStrictEqual(r0.portal, P);
+  g.tick(60); assert.deepStrictEqual(g.sent.slice(0, 2), ['/gamerule sendCommandFeedback false', '/fill 101 65 -201 102 67 -201 stained_glass 3'], 'the first thing that happens is the lava turning blue');
+  for (let x = 101; x <= 102; x++) for (let y = 65; y <= 67; y++) assert.strictEqual(W.get(K(x, y, -201)), 'stained_glass:3', 'blue at ' + x + ',' + y);
+  waitDone(g, () => g.rec().built);
+  assert.deepStrictEqual(g.sent, pure.batch(pure.buildPlan(ctr.x, GY, ctr.z, 2, 40, PSEED, P).commands), 'exactly the planned commands, in order'); assert.ok(g.plain().some(t => /The portal works now! Step back, then walk up to the blue/.test(t)) && g.plain().some(t => /The Sky Realm is ready! Step back, then walk up to the blue/.test(t)));
+  assert.strictEqual(W.get(K(101, 65, -200)) || 'air', 'air', 'the lava that ran out is gone'); assert.strictEqual(W.get(K(102, 65, -200)) || 'air', 'air'); [[100, 64], [103, 64], [100, 66], [103, 66], [101, 69]].forEach(([x, y]) => assert.ok(/^(redstone_block|air)/.test(W.get(K(x, y, -201)) || 'air')));
+  P && pure.portalCells(P).frame.forEach(q => assert.strictEqual(W.get(K(q[0], q[1], q[2])), 'redstone_block', 'the frame stands')); assert.ok(/^grass/.test(W.get(K(ctr.x, PRY, ctr.z))), 'the big island is above the portal'); assert.ok(!W.has(K(ctr.x, 63 + 0, ctr.z)) || W.get(K(ctr.x, 63, ctr.z)) === 'stone', 'the ground is whole; there is no quartz gate');
+  assert.ok(!g.sent.some(c => /quartz_block/.test(c) && /^\/fill 10\d 6[4-9]/.test(c)), 'no quartz gate on the ground');
+  // walk in: the player stood at the blue when it became ready, so step back first; then hold still at the blue for a second
+  g.sent.length = 0; const tps = () => g.sent.filter(c => /^\/tp /.test(c));
+  g.move(101.5, 65, -199.9); g.tick(60); assert.strictEqual(tps().length, 0, 'still standing at the blue when it opened: it waits until you have stepped away');
+  g.move(101.5, 65, -195); g.tick(100); g.move(101.5, 65, -199.9); g.tick(19); assert.strictEqual(tps().length, 0, 'not before a second'); assert.ok(g.plain().some(t => /Hold still at the blue for a second/.test(t))); g.tick(3);
+  assert.deepStrictEqual(tps(), ['/tp @p ' + (ctr.x + 1.5) + ' ' + (PRY + 2) + ' -200.5'], 'up to the big island above the portal'); assert.strictEqual(g.rec().side, 1, 'it remembers which side you went in from');
+  // come back through the return gate: you come out two blocks in front of the portal, on that side
+  g.move(ctr.x + 1.5, PRY + 2, -200.5); g.tick(150); g.move(98.5, PRY + 1, -200.5); g.tick(25); assert.deepStrictEqual(tps().slice(1), ['/tp @p 101.5 65 -198.5'], 'back in front of the portal'); g.move(101.5, 65, -198.5); g.tick(300); assert.strictEqual(tps().length, 2, 'and you are not sent up again');
+  // from the other side (behind the portal) you come out behind it
+  g.move(101.5, 65, -195); g.tick(100); g.move(101.5, 65, -202.0); g.tick(25); assert.strictEqual(tps().length, 3, 'also from behind the portal'); assert.strictEqual(g.rec().side, -1);
+  g.move(ctr.x + 1.5, PRY + 2, -200.5); g.tick(150); g.move(98.5, PRY + 1, -200.5); g.tick(25); assert.strictEqual(tps()[3], '/tp @p 101.5 65 -202.5', 'and back out behind it');
+  // /realm go and /realm home work for it like for any gate, and the list says what it is
+  g.sent.length = 0; g.type('/realm home'); assert.strictEqual(g.sent[0], '/tp @p 101.5 65 -202.5'); g.type('/realm list'); assert.ok(g.plain().some(t => /gate 1: x 102, y 65, z -201 \(redsteel portal\); parkour: island 0\/40/.test(t)), g.plain().slice(-3).join('|'));
+  console.log('24. the portal end to end: nothing read until a bucket is in your hand; lava poured in a complete frame: the hole turns blue first, the leaked lava is removed, the realm is built above (exactly the planned commands, no quartz gate); step back, hold still at the blue for a second: up; the return gate: out in front of the portal, on the side you came from; from behind: out behind; no bouncing: ok');
+}
+// ---------------------------------------------------------------- 25. a portal that was lit before: the blue comes back, nothing is built again
+{
+  const P = { axis: 'z', x0: 100, y0: 64, z0: -201 }, ctr = pure.portalCentre(P), W = new Map(); groundOf(W, 85, 120, -220, -180, 63); frameIn(W, P);
+  const g = boot({ rd: 2, world: W, x: 98.5, y: 65, z: -199.5 }); g.hold('Lava Bucket'); const c = pure.portalCells(P); W.set(K(c.interior[1][0], c.interior[1][1], c.interior[1][2]), 'lava'); g.tick(20); waitDone(g, () => g.rec().built);
+  c.interior.forEach(q => assert.strictEqual(W.get(K(q[0], q[1], q[2])), 'stained_glass:3', 'lit (the other direction too)')); assert.deepStrictEqual(g.rec().portal, P);
+  c.interior.forEach(q => W.set(K(q[0], q[1], q[2]), 'air')); const lit = g.sent.length; const gates = JSON.parse(g.store[KEY]).length;                              // the glass is broken
+  W.set(K(c.interior[4][0], c.interior[4][1], c.interior[4][2]), 'lava'); g.hold('Lava Bucket'); g.tick(40); waitDone(g, () => g.sent.length > lit && g.sent[g.sent.length - 1] === '/gamerule sendCommandFeedback true', 600);
+  assert.deepStrictEqual(g.sent.slice(lit), ['/gamerule sendCommandFeedback false'].concat(pure.portalLightCommands(P), ['/gamerule sendCommandFeedback true']), 'only the three lighting commands'); assert.ok(g.plain().some(t => /The portal glows blue again/.test(t)));
+  c.interior.forEach(q => assert.strictEqual(W.get(K(q[0], q[1], q[2])), 'stained_glass:3', 'blue again')); assert.strictEqual(JSON.parse(g.store[KEY]).length, gates, 'no second gate, no second realm'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
+  console.log('25. a portal lit before: new lava turns it blue again with just the three lighting commands, no second realm: ok');
+}
+// ---------------------------------------------------------------- 26. what goes wrong, and what you are told
+{
+  const mk = (mut, o) => { const P = { axis: 'x', x0: 100, y0: 64, z0: -201 }, W = new Map(); groundOf(W, 85, 120, -220, -180, 63); frameIn(W, P); if (mut) mut(W, pure.portalCells(P)); return { W, P, g: boot(Object.assign({ rd: 2, world: W, x: 101.5, y: 65, z: -199.5 }, o || {})) }; };
+  const lava = (W) => W.set(K(101, 65, -201), 'lava');
+  // an incomplete frame with lava, bucket in hand: nothing is built, and /realm portal says what is missing
+  let t = mk((W, c) => { lava(W); W.delete(K(c.frame[2][0], c.frame[2][1], c.frame[2][2])); }); t.g.hold('Lava Bucket'); t.g.tick(100); assert.strictEqual(t.g.sent.length, 0); assert.strictEqual(JSON.parse(t.g.store[KEY] || '[]').length, 0);
+  t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /Portal: 9 of the 10 frame blocks are in place\. Missing: 102 64 -201\. \(4 wide and 5 tall; the 4 corners are free\.\)/.test(m)), t.g.plain().join('|')); assert.strictEqual(t.g.sent.length, 0);
+  // a complete frame and lava, but no bucket in your hand: nothing by itself (and nothing read), /realm portal lights it
+  t = mk(lava); t.g.tick(200); assert.strictEqual(t.g.sent.length, 0); assert.strictEqual(t.g.reads, 0); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /The redsteel portal lights up!/.test(m))); t.g.tick(40); assert.ok(t.g.sent.includes('/fill 101 65 -201 102 67 -201 stained_glass 3'));
+  t = mk(lava); t.g.type('/realm portal 120'); assert.ok(t.g.plain().some(m => /parkour of 120 islands/.test(m)), 'the number of islands can be given'); assert.strictEqual(t.g.rec().len, 120);
+  // nothing near / a complete frame without lava / lava in a frame with something in the hole / already blue
+  t = mk(null); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /Portal: the frame is complete\. Now pour lava into the hole \(hold a lava bucket\) and it will light\./.test(m)));
+  t = mk((W, c) => { lava(W); W.set(K(c.interior[4][0], c.interior[4][1], c.interior[4][2]), 'stone'); }); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /the frame is complete, but the hole is not empty: 1 block\(s\) in it are not air or lava \(first at 102 66 -201\)/.test(m)), t.g.plain().join('|')); assert.strictEqual(t.g.sent.length, 0);
+  t = mk((W, c) => c.interior.forEach(q => W.set(K(q[0], q[1], q[2]), 'stained_glass:3'))); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /the frame is complete and already blue \(it is lit\)/.test(m)));
+  t = mk((W, c) => c.frame.forEach(q => W.delete(K(q[0], q[1], q[2])))); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /I see no redstone \(Redsteel\) blocks within 5 blocks of you\. Build a frame like a nether portal's/.test(m)));
+  t = mk((W, c) => { c.frame.forEach(q => W.delete(K(q[0], q[1], q[2]))); W.set(K(101, 64, -201), 'redstone_block'); W.set(K(103, 66, -201), 'redstone_block'); }); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /I see 2 redstone block\(s\) but no frame yet\. A frame is 4 wide and 5 tall/.test(m)), t.g.plain().slice(-2).join('|'));
+  t = mk((W, c) => { lava(W); c.frame.forEach(q => W.set(K(q[0], q[1], q[2]), 'iron_block')); }); t.g.hold('Lava Bucket'); t.g.tick(100); assert.strictEqual(t.g.sent.length, 0, 'a frame of iron blocks is not a redsteel portal');
+  // a part of the world that has not arrived yet (unloaded): no guessing
+  t = mk(lava, { unloaded: (x, z) => x >= 100 && x < 104 }); t.g.hold('Lava Bucket'); t.g.tick(100); assert.strictEqual(t.g.sent.length, 0, 'an unloaded chunk is unreadable: nothing is lit');
+  // too high: the realm would not fit
+  const hi = { axis: 'x', x0: 100, y0: 130, z0: -201 }, Wh = new Map(); groundOf(Wh, 85, 120, -220, -180, 129); frameIn(Wh, hi); const hc = pure.portalCells(hi); Wh.set(K(hc.interior[0][0], hc.interior[0][1], hc.interior[0][2]), 'lava');
+  const gh = boot({ rd: 2, world: Wh, x: 101.5, y: 131, z: -199.5 }); gh.type('/realm portal'); assert.ok(gh.plain().some(m => /A portal must be built on the ground \(height 5 to 120\)/.test(m))); assert.strictEqual(gh.sent.length, 0);
+  // a build is running: the portal waits
+  t = mk(lava); t.g.type('/realm build'); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /ready to light, but a build is running/.test(m)));
+  // blocks cannot be read at all in this game: it says so (once by itself, every time you ask), and the quartz gate still works
+  t = mk(lava, { noReading: true }); t.g.hold('Lava Bucket'); t.g.tick(300); assert.strictEqual(t.g.plain().filter(m => /I cannot read blocks in this game/.test(m)).length, 1, 'only once by itself'); assert.strictEqual(t.g.sent.length, 0);
+  t.g.type('/realm portal'); assert.strictEqual(t.g.plain().filter(m => /I cannot read blocks in this game/.test(m)).length, 2); assert.ok(t.g.plain().some(m => /The quartz gate still works: type \/realm build/.test(m)));
+  t.g.move(101.5, 65, -199.5); t.g.type('/realm build 12'); assert.ok(t.g.plain().some(m => /Building a Sky Gate and realm with a parkour of 12 islands/.test(m)), 'the quartz gate does not need to read blocks');
+  console.log('26. what goes wrong: an incomplete frame (and which block is missing), no bucket in hand (nothing read, nothing lit; /realm portal lights it, also with a number of islands), no lava, something in the hole, already blue, no redstone near, redstone but no frame, a frame of iron, an unloaded part of the world, too high, a build running, blocks that cannot be read at all (said once, quartz gate still works): ok');
+}
+// ---------------------------------------------------------------- 27. the portal must not slow your game down: nothing is read until a bucket is in your hand
+{
+  const P = { axis: 'x', x0: 100, y0: 64, z0: -201 }, W = new Map(); groundOf(W, 85, 120, -220, -180, 63); frameIn(W, P);
+  const g = boot({ rd: 2, world: W, x: 101.5, y: 65, z: -199.5 }); g.tick(1000); assert.strictEqual(g.reads, 0, 'a full minute near a frame: not one block read');
+  g.hold('Lava Bucket'); g.tick(100); const armed = g.reads; assert.ok(armed > 0 && armed <= 11 * 11 * 8 * 11, 'five seconds with a bucket in hand: at most about 11 scans of 968 blocks (' + armed + ')');
+  g.hold(null); g.tick(250); const after = g.reads; g.tick(300); assert.strictEqual(g.reads, after, 'about 8 seconds after you put the bucket away the scan stops for good');
+  const perScan = (() => { const h = boot({ rd: 2, world: W, x: 101.5, y: 65, z: -199.5 }); h.hold('Lava Bucket'); h.tick(12); return h.reads; })(); assert.ok(perScan <= 968 + 1, 'one scan reads at most 11 x 11 x 8 = 968 blocks, plus the one under your feet that proves reading works (' + perScan + ')');
+  console.log('27. cost: not one block is read until a bucket is in your hand; then at most 2 scans a second of at most 968 blocks; it stops by itself 8 seconds after you put the bucket away: ok');
+}
+// ---------------------------------------------------------------- 28. safe mode: nothing can hurt you in the realm
+{
+  const batch4 = ['/gamerule sendCommandFeedback false', '/effect @p 11 90 4 true', '/effect @p 23 90 0 true', '/gamerule sendCommandFeedback true'];
+  const mk = (extra, o) => boot(Object.assign({ rd: 2, safe: true, store: { [KEY]: stored(extra || { len: 16, n: 16 }) } }, o));
+  const g = mk(); assert.ok(g.plain().every(t => !/safe/i.test(t))); g.tick(2400); assert.strictEqual(g.sent.length, 0, 'on the ground: no effects, however long');
+  g.type('/realm go'); g.tick(5); assert.deepStrictEqual(g.sent.filter(c => !/^\/tp /.test(c)), batch4, 'on arrival: Resistance V and Saturation for 90 s, with the chat messages of the two commands switched off'); assert.strictEqual(g.plain().filter(t => /You cannot be hurt up here \(safe mode: Resistance V and Saturation\)\. Type \/realm safe off/.test(t)).length, 1);
+  g.move(101.5, RY + 1, -200.5); g.tick(1100); assert.strictEqual(g.sent.filter(c => c === '/effect @p 11 90 4 true').length, 1, 'not again before a minute is over'); g.tick(150); assert.strictEqual(g.sent.filter(c => c === '/effect @p 11 90 4 true').length, 2, 'renewed after a minute'); assert.strictEqual(g.plain().filter(t => /You cannot be hurt up here/.test(t)).length, 1, 'and quietly');
+  g.type('/realm safe'); assert.ok(g.plain().some(t => /Safe mode .*: on/.test(t)));
+  // off: no more, saved; on again: applied again at once
+  g.type('/realm safe off'); assert.strictEqual(g.store['realm.safe'], '0'); const n0 = g.sent.length; g.tick(2600); assert.strictEqual(g.sent.length, n0, 'safe mode off: nothing is sent'); g.type('/realm safe on'); assert.strictEqual(g.store['realm.safe'], '1'); g.tick(5); assert.ok(g.sent.length > n0 && g.sent[g.sent.length - 2] === '/effect @p 23 90 0 true', 'on again: at once'); assert.strictEqual(g.plain().filter(t => /You cannot be hurt up here/.test(t)).length, 2);
+  // leaving and coming back: applied again, announced again
+  g.type('/realm home'); g.move(102.5, 64, -200.5); g.tick(300); const left = g.sent.length; g.tick(1300); assert.strictEqual(g.sent.length, left, 'back on the ground: nothing'); g.type('/realm go'); g.tick(5); assert.strictEqual(g.plain().filter(t => /You cannot be hurt up here/.test(t)).length, 3, 'announced on the first visit, when you switch it on again, and on every new visit');
+  // during a build the chat messages are already switched off (and must NOT be switched back on in the middle of it): only the two effects
+  const h = mk({ built: false, ready: true, n: 0, len: 16 }, { x: 101.5, y: RY + 1, z: -200.5 }); h.type('/realm build'); h.tick(30); assert.ok(h.sent.includes('/effect @p 11 90 4 true') && h.sent.includes('/effect @p 23 90 0 true'), 'effects while a build runs: ' + h.sent.join(' | ').slice(0, 200));
+  assert.strictEqual(h.sent.filter(c => c === '/gamerule sendCommandFeedback true').length, 0, 'the chat messages stay off until the build is over'); assert.strictEqual(h.sent.filter(c => c === '/gamerule sendCommandFeedback false').length, 1);
+  // the older tests ran with it off: that is the stored switch, nothing else
+  assert.strictEqual(boot({ rd: 2, store: { [KEY]: stored() } }).store['realm.safe'], '0');
+  console.log('28. safe mode: nothing on the ground; Resistance V + Saturation (quietly) the moment you are up there, renewed every minute, announced once per visit; /realm safe off|on (saved); never switches the chat messages back on in the middle of a build: ok');
+}
+// ---------------------------------------------------------------- 29. saved portals, help
+{
+  const base = { x: 102, y: 65, z: -201, built: true, ready: true, rd: 2, ry: RY, len: 16, seed: SEED, n: 16 };
+  const g = boot({ rd: 2, store: { [KEY]: JSON.stringify([Object.assign({ portal: { axis: 'x', x0: 100.9, y0: 64.2, z0: -201 }, side: -5 }, base), Object.assign({ portal: { axis: 'y', x0: 1, y0: 2, z0: 3 } }, base), Object.assign({ portal: { axis: 'z', x0: 'a', y0: 2, z0: 3 } }, base), Object.assign({ portal: 'yes' }, base), base]) } });
+  g.type('/realm list'); assert.strictEqual(g.plain().filter(t => /\(redsteel portal\)/.test(t)).length, 1, 'only the valid portal record is a portal'); assert.strictEqual(g.plain().filter(t => /gate \d: /.test(t)).length, 5);
+  g.type('/realm'); assert.ok(g.plain().some(t => /\/realm portal \(a redsteel portal: a frame of redsteel blocks with lava in it\).*\/realm safe/.test(t))); assert.ok(g.plain().some(t => /Safe mode: (on|off)/.test(t)));
+  g.move(104, 65, -199.9); g.type('/realm go'); assert.ok(g.sent.length >= 1);
+  console.log('29. saved portals: coordinates are rounded, a wrong axis, a non-number or a non-object is not a portal, the side is -1 or 1; the help mentions the portal and safe mode: ok');
 }
 console.log('SKY REALM: PASSED');

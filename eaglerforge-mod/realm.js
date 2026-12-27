@@ -1,5 +1,5 @@
 /*
- * Sky Realm v4 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v5 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -8,7 +8,15 @@
  *   The course is built AS YOU GO: only the islands near you exist; the next ones appear ahead of you while you jump. That is why it can be long (up to 200 islands)
  *   without the game having to light up a huge floating structure in one go (v1 froze the game that way).
  *
+ * THE REDSTEEL PORTAL (another way in, instead of the quartz gate): build a frame like a nether portal's, 4 wide and 5 tall (the 4 corners are free) out of Redsteel Blocks, and pour LAVA
+ *   into the 2 x 3 hole. The lava turns blue (light-blue glass), the Sky Realm is built above the portal, and when it is ready you walk up to the blue and hold still for a second.
+ *   A PLACED Redsteel Block is an ordinary Block of Redstone (a mod cannot keep a block's name), so the frame is made of redstone blocks; Redsteel Blocks are redstone blocks once placed.
+ *   It needs to READ blocks to see the frame and the lava (UNVERIFIED in the real game: /realm portal says whether it works; if not, /realm build still works).
+ *   SAFE MODE (on by default, /realm safe off): up in the realm you get Resistance V and Saturation, so a fall, a monster or hunger cannot hurt you.
+ *
  * COMMANDS (typed in chat, never sent to the server):
+ *   /realm portal        look for a redsteel portal frame near you (and light it if lava is in it); says what is missing, or that blocks cannot be read
+ *   /realm safe [on|off] you cannot be damaged in the realm (default on)
  *   /realm build [n]     build a Sky Gate and realm where you stand (stay in the middle of the gate until it says it is done); a course of n islands (8-200, default 40)
  *   /realm parkour [n]   add a parkour course to the nearest finished gate that has none (a realm built by v3)
  *   /realm go / home     go up to the main island / back down to the ground
@@ -29,7 +37,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v4";
+  var VERSION = "v5";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -44,7 +52,9 @@
   var LOAD_R = 22, PAUSE_R = 26;                           /* the course is built ahead only within LOAD_R of you; a build pauses when you are farther than PAUSE_R from what it builds (the land within 32 blocks of you is loaded) */
   var AHEAD = 6;                                           /* islands built ahead of the one you stand on, at most */
   var CP_EVERY = 8, LEN_DEFAULT = 40, LEN_MIN = 8, LEN_MAX = 200, ZMAX = 30, Y_LO = -3, Y_HI = 10;
-  var GATES_KEY = "realm.gates2", FLAG_KEY = "realm.feedbackOff";
+  var GATES_KEY = "realm.gates2", FLAG_KEY = "realm.feedbackOff", SAFE_KEY = "realm.safe";
+  var ID_AIR = 0, ID_FLOWING_LAVA = 10, ID_LAVA = 11, ID_STAINED_GLASS = 95, ID_REDSTONE_BLOCK = 152;      /* the 1.8 block ids the portal looks for */
+  var SAFE_EVERY_MS = 60000, SCAN_EVERY_MS = 500, ARM_MS = 8000;
 
   /* ---------------------------------------------------------------- pure part: physics, the course, the commands (exported for tests) ---------- */
   function scaleFor(chunks) {
@@ -198,12 +208,90 @@
   function arrivalPoint(cx, cz, ry) { return { x: cx + 1, y: ry + 2, z: cz }; }
   /** A teleport to the middle of a block position (x, z are block numbers; the centre of block -201 is -200.5, so this must be arithmetic, not "text + .5"). */
   function tpCommand(pt) { return "/tp @p " + (pt.x + 0.5) + " " + pt.y + " " + (pt.z + 0.5); }
-  function homePoint(g) { return { x: g.x + 2, y: g.y, z: g.z }; }
+  function homePoint(g) { return g.portal ? portalHome(g.portal, g.side || 1) : { x: g.x + 2, y: g.y, z: g.z }; }
   /** Where a fall puts you back: the checkpoint island (its middle block, one block above the surface so that you drop onto it) or, before the first checkpoint, the main island. */
   function checkpointPoint(g, isl) {
     if (!g.cp || !isl[g.cp - 1]) return { x: g.x + 1, y: g.ry + 2, z: g.z, top: g.ry };
     var k = isl[g.cp - 1];
     return { x: Math.floor((k.x0 + k.x1) / 2), y: k.y + 2, z: Math.floor((k.z0 + k.z1) / 2), top: k.y };
+  }
+
+  /* ---------------------------------------------------------------- the redsteel portal (pure) ---------- */
+  /** A portal frame is 4 wide and 5 tall, like a nether portal's. P = { axis: "x" | "z", x0, y0, z0 } is its lower corner. axis "x": the frame stands in the plane z = z0 and spans x0..x0+3;
+   *  axis "z": it stands in the plane x = x0 and spans z0..z0+3. The 10 blocks that must be redstone blocks are the 2 at the bottom, the 2 at the top and the 3 on each side; the 4 corners are free.
+   *  The hole is 2 wide and 3 tall. */
+  function portalCells(P) {
+    var frame = [], corners = [], inner = [], i, j, at = function (u, v) { return P.axis === "x" ? [P.x0 + u, P.y0 + v, P.z0] : [P.x0, P.y0 + v, P.z0 + u]; };
+    for (i = 1; i <= 2; i++) { frame.push(at(i, 0)); frame.push(at(i, 4)); }
+    for (j = 1; j <= 3; j++) { frame.push(at(0, j)); frame.push(at(3, j)); }
+    [[0, 0], [3, 0], [0, 4], [3, 4]].forEach(function (c) { corners.push(at(c[0], c[1])); });
+    for (i = 1; i <= 2; i++) for (j = 1; j <= 3; j++) inner.push(at(i, j));
+    return { frame: frame, corners: corners, interior: inner };
+  }
+  /** The column the Sky Realm is built above, and the floor level of the portal (where your feet are when you walk in). */
+  function portalCentre(P) { return P.axis === "x" ? { x: P.x0 + 2, z: P.z0 } : { x: P.x0, z: P.z0 + 2 }; }
+  function portalKey(P) { return P.axis + "," + P.x0 + "," + P.y0 + "," + P.z0; }
+  function portalSide(P, px, pz) { var w = P.axis === "x" ? pz : px, w0 = P.axis === "x" ? P.z0 : P.x0; return w < w0 + 0.5 ? -1 : 1; }
+  /** Are you at the blue (inside the hole, or within 1.3 blocks of it on either side)? The glass is solid, so you stand against it. */
+  function inPortalZone(P, px, py, pz) {
+    var x = P.axis === "x", u = x ? px : pz, w = x ? pz : px, u0 = x ? P.x0 : P.z0, w0 = x ? P.z0 : P.x0;
+    return u >= u0 + 1 - 0.3 && u <= u0 + 3 + 0.3 && w >= w0 - 1.3 && w <= w0 + 2.3 && py >= P.y0 + 1 - 0.3 && py < P.y0 + 4;
+  }
+  /** Where you come back out: two blocks in front of the portal, on the side you went in from (outside the zone, so you are not sent up again). */
+  function portalHome(P, side) {
+    var d = side < 0 ? -2 : 2;
+    return P.axis === "x" ? { x: P.x0 + 1, y: P.y0 + 1, z: P.z0 + d } : { x: P.x0 + d, y: P.y0 + 1, z: P.z0 + 1 };
+  }
+  /** The commands that light a portal: the whole hole becomes light-blue glass, then any lava that leaked out near the portal is removed (only lava: the frame is not touched). */
+  function portalLightCommands(P) {
+    var c = portalCells(P).interior, ix0 = 1e9, iy0 = 1e9, iz0 = 1e9, ix1 = -1e9, iy1 = -1e9, iz1 = -1e9, ctr = portalCentre(P);
+    c.forEach(function (q) { ix0 = Math.min(ix0, q[0]); ix1 = Math.max(ix1, q[0]); iy0 = Math.min(iy0, q[1]); iy1 = Math.max(iy1, q[1]); iz0 = Math.min(iz0, q[2]); iz1 = Math.max(iz1, q[2]); });
+    var x0 = ctr.x - 3, x1 = ctr.x + 3, z0 = ctr.z - 3, z1 = ctr.z + 3, y0 = P.y0 - 1, y1 = P.y0 + 4;
+    return [fill(ix0, iy0, iz0, ix1, iy1, iz1, "stained_glass", "3"), fill(x0, y0, z0, x1, y1, z1, "air", "0 replace lava"), fill(x0, y0, z0, x1, y1, z1, "air", "0 replace flowing_lava")];
+  }
+  /** What is there? read(x, y, z) -> a block id, or null when it cannot be read. */
+  function inspectPortal(P, read) {
+    var cells = portalCells(P), r = { frame: 0, missing: [], lava: 0, glass: 0, air: 0, other: [], unreadable: 0 };
+    cells.frame.forEach(function (q) { var id = read(q[0], q[1], q[2]); if (id === null) r.unreadable++; else if (id === ID_REDSTONE_BLOCK) r.frame++; else r.missing.push({ x: q[0], y: q[1], z: q[2], id: id }); });
+    cells.interior.forEach(function (q) {
+      var id = read(q[0], q[1], q[2]);
+      if (id === null) r.unreadable++; else if (id === ID_AIR) r.air++; else if (id === ID_LAVA || id === ID_FLOWING_LAVA) r.lava++; else if (id === ID_STAINED_GLASS) r.glass++; else r.other.push({ x: q[0], y: q[1], z: q[2], id: id });
+    });
+    r.complete = r.frame === 10 && r.unreadable === 0 && r.other.length === 0;
+    return r;
+  }
+  /** Every complete portal frame with lava in its hole around (bx, by, bz): the lava cells are looked for in a box of R blocks each way sideways and dyLo..dyHi in height, and each lava cell is tried
+   *  as every one of the 6 cells of the hole, in both directions. Nearest first. */
+  function findPortals(read, bx, by, bz, R, dyLo, dyHi) {
+    var cache = {}, rd = function (x, y, z) { var k = x + "," + y + "," + z; if (!(k in cache)) cache[k] = read(x, y, z); return cache[k]; }, seen = {}, out = [], x, y, z, i, j;
+    var tryP = function (P) {
+      var k = portalKey(P); if (seen[k]) return; seen[k] = 1;
+      var r = inspectPortal(P, rd);
+      if (r.complete && r.lava > 0) { var c = portalCentre(P); out.push({ P: P, info: r, d: Math.max(Math.abs(c.x + 0.5 - bx), Math.abs(c.z + 0.5 - bz)) }); }
+    };
+    for (x = bx - R; x <= bx + R; x++) for (z = bz - R; z <= bz + R; z++) for (y = by + dyLo; y <= by + dyHi; y++) {
+      var id = rd(x, y, z);
+      if (id !== ID_LAVA && id !== ID_FLOWING_LAVA) continue;
+      for (i = 1; i <= 2; i++) for (j = 1; j <= 3; j++) { tryP({ axis: "x", x0: x - i, y0: y - j, z0: z }); tryP({ axis: "z", x0: x, y0: y - j, z0: z - i }); }
+    }
+    out.sort(function (a, b) { return a.d - b.d; });
+    return out;
+  }
+  /** For a helpful message: the frame that is closest to being complete around (bx, by, bz), anchored on the redstone blocks there. */
+  function bestPartialPortal(read, bx, by, bz, R, dyLo, dyHi) {
+    var cache = {}, rd = function (x, y, z) { var k = x + "," + y + "," + z; if (!(k in cache)) cache[k] = read(x, y, z); return cache[k]; }, seen = {}, best = null, roles = [[1, 0], [2, 0], [1, 4], [2, 4], [0, 1], [0, 2], [0, 3], [3, 1], [3, 2], [3, 3]], x, y, z, n = 0;
+    for (x = bx - R; x <= bx + R; x++) for (z = bz - R; z <= bz + R; z++) for (y = by + dyLo; y <= by + dyHi; y++) {
+      if (rd(x, y, z) !== ID_REDSTONE_BLOCK) continue;
+      n++;
+      roles.forEach(function (r) {
+        [{ axis: "x", x0: x - r[0], y0: y - r[1], z0: z }, { axis: "z", x0: x, y0: y - r[1], z0: z - r[0] }].forEach(function (P) {
+          var k = portalKey(P); if (seen[k]) return; seen[k] = 1;
+          var info = inspectPortal(P, rd), d = Math.max(Math.abs(portalCentre(P).x + 0.5 - bx), Math.abs(portalCentre(P).z + 0.5 - bz));
+          if (!best || info.frame > best.info.frame || (info.frame === best.info.frame && d < best.d)) best = { P: P, info: info, d: d };
+        });
+      });
+    }
+    return { redstone: n, best: best };
   }
 
   /** The main island and what stands on it (the first 35 commands of a build, with the ground gate, are all the gate needs to work). */
@@ -231,8 +319,8 @@
     return b;
   }
   /** Everything for one /realm build at the player's block (px, py, pz): the ground gate, the main island with the return gate, and the course islands close enough to belong to the first build. */
-  function buildPlan(px, py, pz, chunks, len, seed) {
-    var sc = scaleFor(chunks), ry = py + RISE, ground = gateCommands(px, py, pz), cmds = ground.concat(realmCommands(px, pz, ry)), rg = realmReturnGate(px, pz, ry);
+  function buildPlan(px, py, pz, chunks, len, seed, portal) {
+    var sc = scaleFor(chunks), ry = py + RISE, ground = portal ? portalLightCommands(portal) : gateCommands(px, py, pz), cmds = ground.concat(realmCommands(px, pz, ry)), rg = realmReturnGate(px, pz, ry);
     var ready = ground.length + islandCommands(px, ry, pz, MAIN_R).length + gateCommands(rg.x, rg.y, rg.z).length, n = 0, isl = len > 0 ? courseOf(px, pz, ry, seed, len) : [], ext = 0;
     while (n < isl.length) {
       var c = centreOf(isl[n]);
@@ -269,7 +357,8 @@
   var api = { scaleFor: scaleFor, jumpReach: jumpReach, maxGap: maxGap, gapLimit: gapLimit, mulberry32: mulberry32, seedOf: seedOf, courseOf: courseOf, centreOf: centreOf, courseBounds: courseBounds,
     courseIslandCommands: courseIslandCommands, islandCommands: islandCommands, treeCommands: treeCommands, gateCommands: gateCommands, realmCommands: realmCommands, buildPlan: buildPlan,
     batch: batch, checkCommands: checkCommands, cmdBox: cmdBox, blocksOf: blocksOf, waitFor: waitFor, inOpening: inOpening, realmReturnGate: realmReturnGate, arrivalPoint: arrivalPoint,
-    homePoint: homePoint, checkpointPoint: checkpointPoint, tpCommand: tpCommand, parseLen: parseLen, RISE: RISE, MAIN_R: MAIN_R, CP_EVERY: CP_EVERY, ZMAX: ZMAX, Y_LO: Y_LO, Y_HI: Y_HI, INIT_R: INIT_R,
+    homePoint: homePoint, checkpointPoint: checkpointPoint, tpCommand: tpCommand, portalCells: portalCells, portalCentre: portalCentre, portalKey: portalKey, portalSide: portalSide, inPortalZone: inPortalZone,
+    portalHome: portalHome, portalLightCommands: portalLightCommands, inspectPortal: inspectPortal, findPortals: findPortals, bestPartialPortal: bestPartialPortal, parseLen: parseLen, RISE: RISE, MAIN_R: MAIN_R, CP_EVERY: CP_EVERY, ZMAX: ZMAX, Y_LO: Y_LO, Y_HI: Y_HI, INIT_R: INIT_R,
     LOAD_R: LOAD_R, PAUSE_R: PAUSE_R, AHEAD: AHEAD, ZONES: ZONES, VERSION: VERSION };
   if (typeof module === "object" && module && module.exports) module.exports = api;
 
@@ -303,9 +392,12 @@
 
     var st = { gates: [], queue: [], building: null, ticks: 0, wasIn: false, sent: 0, feedbackOff: false, inGate: 0, armed: false, cooldown: 0, inRealm: null, paused: false,
       inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0, hudEl: null, hudText: "", hudUntil: 0,
-      lastTop: 0, falls: 0, hudPlay: false };
+      lastTop: 0, falls: 0, hudPlay: false, armedUntil: 0, scanAt: 0, readerNote: false, safeAt: 0, safe: true, portalAt: 0 };
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     function int(v, lo, hi, dflt) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : dflt; }
+    function cleanPortal(P) {
+      return P && (P.axis === "x" || P.axis === "z") && [P.x0, P.y0, P.z0].every(function (v) { return typeof v === "number" && isFinite(v); }) ? { axis: P.axis, x0: Math.floor(P.x0), y0: Math.floor(P.y0), z0: Math.floor(P.z0) } : null;
+    }
     function loadGates() {
       try {
         var a = JSON.parse(store(GATES_KEY) || "[]"), out = [];
@@ -316,7 +408,7 @@
             if (cp % CP_EVERY !== 0 || cp >= len || cp > best) cp = 0;                  /* a checkpoint is every 8th island, never the last one, and one you have reached */
             out.push({ x: Math.floor(g.x), y: y, z: Math.floor(g.z), built: !!g.built, ready: !!g.built || !!g.ready, rd: typeof g.rd === "number" ? g.rd : 2,
               ry: typeof g.ry === "number" && isFinite(g.ry) ? Math.floor(g.ry) : y + RISE, len: len, seed: int(g.seed, 0, 4294967295, 0), n: int(g.n, 0, len, 0),
-              cp: cp, best: best, fin: !!g.fin && len > 0 && best === len });
+              cp: cp, best: best, fin: !!g.fin && len > 0 && best === len, portal: cleanPortal(g.portal), side: g.side < 0 ? -1 : 1 });
           }
         });
         return out;
@@ -324,6 +416,7 @@
     }
     function saveGates() { store(GATES_KEY, JSON.stringify(st.gates)); }
     st.gates = loadGates();
+    st.safe = store(SAFE_KEY) !== "0";
 
     var courseCache = {}, courseKeys = 0;
     function courseFor(g) {
@@ -356,6 +449,53 @@
       st.gates.forEach(function (g) { var d = Math.hypot(p.x - g.x, p.z - g.z); if (d < bd && d <= (maxDist || 1e9)) { bd = d; best = g; } });
       return best;
     }
+    function rawOf(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
+    function jstr(x) { try { if (x == null) return ""; var r = rawOf(x); return typeof r === "string" ? r : String(ModAPI.util.unstr(r)); } catch (e) { return ""; } }
+    var bpCtor = null;
+    /** BlockPos(int,int,int) through the reflect constructors; each candidate is tried once (getX/getY/getZ must come back). Same approach as villagetown.js. */
+    function blockPosCtor() {
+      if (bpCtor) return bpCtor;
+      var ids = ModAPI.is_1_12 ? ["net.minecraft.util.math.BlockPos", "net.minecraft.util.BlockPos"] : ["net.minecraft.util.BlockPos", "net.minecraft.util.math.BlockPos"], i, j, cls, list;
+      for (i = 0; i < ids.length && !bpCtor; i++) {
+        cls = null;
+        try { cls = ModAPI.reflect.getClassById(ids[i]); } catch (e) { cls = null; }
+        list = (cls && cls.constructors) || [];
+        for (j = 0; j < list.length && !bpCtor; j++) {
+          if (list[j].length !== 3) continue;
+          try { var t = ModAPI.util.wrap(list[j](1, 2, 3)); if (t.getX() === 1 && t.getY() === 2 && t.getZ() === 3) bpCtor = list[j]; } catch (e) { /* next constructor */ }
+        }
+      }
+      return bpCtor;
+    }
+    /** A reader for ONE scan: read(x, y, z) -> the block id in the CLIENT world, or null when it cannot be read (no world, a chunk that has not arrived, the API is missing).
+     *  UNVERIFIED in the real game: world.getBlockState, state.getBlock, util.getIdFromBlock, getChunkFromBlockCoords(..).isEmpty are vanilla 1.8 methods (villagetown.js reads blocks the same way). */
+    function makeReader() {
+      var ctor = null;
+      try { ctor = blockPosCtor(); } catch (e) { ctor = null; }
+      if (!ctor || !inWorld() || typeof ModAPI.world.getBlockState !== "function") return null;
+      var chunks = {};
+      return function (x, y, z) {
+        try {
+          if (y < 0 || y > 255) return null;
+          var pos = ctor(x, y, z), ck = (x >> 4) + "," + (z >> 4);
+          if (!(ck in chunks)) { var empty = false; try { var ch = ModAPI.world.getChunkFromBlockCoords(pos); empty = !!(ch && ch.isEmpty()); } catch (e) { empty = false; } chunks[ck] = empty; }
+          if (chunks[ck]) return null;
+          var bs = ModAPI.world.getBlockState(pos);
+          if (!bs) return null;
+          var id = ModAPI.util.getIdFromBlock(rawOf(bs.getBlock()));
+          return typeof id === "number" && isFinite(id) ? id : null;
+        } catch (e) { return null; }
+      };
+    }
+    /** Is a bucket in your hand (a lava bucket, or the empty one right after you poured it)? The portal is only looked for while one is. */
+    function heldBucket() {
+      try {
+        var inv = ModAPI.player.inventory, i = inv.currentItem;
+        if (typeof i !== "number") i = inv.getCorrective().currentItem;
+        var stk = inv.mainInventory[i];
+        return !!stk && /bucket/i.test(jstr(stk.getDisplayName()).replace(/\u00a7./g, ""));
+      } catch (e) { return false; }
+    }
     /** The progress line at the top of the screen (below the green version box). null = remove it. Only touches the page when the text changes. */
     function hud(text, color, until) {
       try {
@@ -376,6 +516,23 @@
     function endFeedback() { if (st.feedbackOff) { st.feedbackOff = false; store(FLAG_KEY, null); } }
     function cpCount(g) { return Math.floor(g.len / CP_EVERY) - (g.len % CP_EVERY === 0 ? 1 : 0); }   /* the last island is the finish, not a checkpoint */
 
+    /** Queue the first build of a gate (a quartz gate or a portal): the commands go out one at a time, paced; the progress line and the messages follow. */
+    function launchBuild(gate, plan, resume, intro) {
+      var list = plan.commands, cmds, ms = 0;
+      if (resume) list = list.filter(function (c) { return c.indexOf("/summon ") !== 0; });        /* the animals of the first attempt may already be there */
+      try { cmds = checkCommands(batch(list)); } catch (e) { say(S + "cCould not prepare the build: " + e); return false; }
+      cmds.forEach(function (c) { ms += waitFor(c); });
+      gate.built = false; gate.rd = plan.scale.rd; gate.ry = plan.ry; gate.len = plan.len; gate.seed = plan.seed; gate.n = 0; gate.cp = 0; gate.best = 0; gate.fin = false;
+      if (st.gates.indexOf(gate) < 0) st.gates.push(gate);
+      saveGates();
+      st.building = { gate: gate, kind: "init", total: cmds.length, done: 0, readyIdx: 1 + plan.readyCount, courseN: plan.courseN,
+        pts: [{ x: plan.gate.x + 0.5, z: plan.gate.z + 0.5 }], maxDist: Math.max(NEAR_MIN, plan.scale.safe - plan.extent) };
+      cmds.forEach(function (c) { st.queue.push(c); });
+      st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0;
+      hud("Sky Realm: building 0/" + cmds.length, "#37474f", 0);
+      say(intro(cmds.length, Math.ceil(ms / 1000)) + (renderChunks() === null ? " (I cannot read your render distance, so I count it as the smallest.)" : ""));
+      return true;
+    }
     function startBuild(arg) {
       var p = posf();
       if (!inWorld() || !p) { say(S + "cJoin a world first (I cannot read your position)."); return; }
@@ -385,24 +542,66 @@
       var near = nearestGate({ x: px, z: pz }, 12);
       if (near && near.built) { say(S + "cThere is already a Sky Gate " + Math.round(Math.hypot(px - near.x, pz - near.z)) + " blocks from here. Use /realm go." + (near.len ? "" : " It has no parkour yet: type /realm parkour to add one.")); return; }
       var len = near && near.len ? near.len : parseLen(arg), seed;
-      if (near) { px = near.x; py = near.y; pz = near.z; }                        /* an unfinished one: finish it where it is */
+      if (near) { px = near.x; py = near.y; pz = near.z; }                        /* an unfinished one: finish it where it is (a portal is rebuilt with its own frame) */
       seed = near && near.seed ? near.seed : seedOf(px, py, pz);
-      var plan = buildPlan(px, py, pz, renderChunks(), len, seed), list = plan.commands, cmds, ms = 0;
-      if (near) list = list.filter(function (c) { return c.indexOf("/summon ") !== 0; });        /* the animals of the first attempt may already be there */
-      try { cmds = checkCommands(batch(list)); } catch (e) { say(S + "cCould not prepare the build: " + e); return; }
-      cmds.forEach(function (c) { ms += waitFor(c); });
-      var gate = near || { x: px, y: py, z: pz, ready: false };
-      gate.built = false; gate.rd = plan.scale.rd; gate.ry = plan.ry; gate.len = len; gate.seed = seed; gate.n = 0; gate.cp = 0; gate.best = 0; gate.fin = false;
-      if (!near) st.gates.push(gate);
-      saveGates();
-      st.building = { gate: gate, kind: "init", total: cmds.length, done: 0, readyIdx: 1 + plan.readyCount, courseN: plan.courseN,
-        pts: [{ x: px + 0.5, z: pz + 0.5 }], maxDist: Math.max(NEAR_MIN, plan.scale.safe - plan.extent) };
-      cmds.forEach(function (c) { st.queue.push(c); });
-      st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0;
-      hud("Sky Realm: building 0/" + cmds.length, "#37474f", 0);
-      say(S + "b" + (near ? "Finishing the " : "Building a ") + "Sky Gate and realm with a parkour of " + len + " islands (" + cmds.length + " commands for the first part, about " + Math.ceil(ms / 1000) + " seconds). " +
-        S + "eStay in the middle of the gate until it says it is done. " + S + "7The game may stutter now and then (it re-lights the sky). The rest of the course is built while you jump along it. This needs cheats ON." +
-        (renderChunks() === null ? " (I cannot read your render distance, so I count it as the smallest.)" : ""));
+      var plan = buildPlan(px, py, pz, renderChunks(), len, seed, near && near.portal ? near.portal : null), gate = near || { x: px, y: py, z: pz, ready: false };
+      launchBuild(gate, plan, !!near, function (n, secs) {
+        return S + "b" + (near ? "Finishing the " : "Building a ") + (gate.portal ? "Sky Realm above the redsteel portal" : "Sky Gate and realm") + " with a parkour of " + len + " islands (" + n + " commands for the first part, about " + secs + " seconds). " +
+          S + "eStay in the middle of the gate until it says it is done. " + S + "7The game may stutter now and then (it re-lights the sky). The rest of the course is built while you jump along it. This needs cheats ON.";
+      });
+    }
+    /* ---------------------------------------------------------------- the redsteel portal (runtime) ---------- */
+    function portalGate(P) { return st.gates.filter(function (g) { return g.portal && portalKey(g.portal) === portalKey(P); })[0] || null; }
+    /** A frame with lava in its hole was found: light it. The hole turns blue at once, the realm is built above it (or, for a portal that was lit before, only the glass is put back). */
+    function lightPortal(P, p, lenArg) {
+      var ex = portalGate(P), ctr = portalCentre(P), gy = P.y0 + 1;
+      if (st.building || st.queue.length) { if (!ex) say(S + "eThe portal is ready to light, but a build is running: wait until it is done."); return false; }
+      if (ex && ex.built) {
+        var cmds = checkCommands(batch(portalLightCommands(P)));
+        st.building = { gate: ex, kind: "ext", total: cmds.length, done: 0, readyIdx: 1e9, upTo: 0, pts: [{ x: ctr.x + 0.5, z: ctr.z + 0.5 }], maxDist: 12 };
+        cmds.forEach(function (c) { st.queue.push(c); }); st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0;
+        say(S + "bThe portal glows blue again."); return true;
+      }
+      if (gy > 120 || gy < 5) { say(S + "cA portal must be built on the ground (height 5 to 120), because the realm floats " + RISE + " blocks above it."); return false; }
+      var len = ex && ex.len ? ex.len : parseLen(lenArg), seed = ex && ex.seed ? ex.seed : seedOf(ctr.x, gy, ctr.z);
+      var gate = ex || { x: ctr.x, y: gy, z: ctr.z, ready: false, portal: P, side: p ? portalSide(P, p.x, p.z) : 1 };
+      var plan = buildPlan(ctr.x, gy, ctr.z, renderChunks(), len, seed, P);
+      return launchBuild(gate, plan, !!ex, function (n, secs) {
+        return S + "bThe redsteel portal lights up! " + S + "7The lava turns blue and the Sky Realm is built above it, with a parkour of " + len + " islands (" + n + " commands for the first part, about " + secs + " seconds). " +
+          S + "eStay near the portal. " + S + "7When it works, walk up to the blue and hold still for a second. This needs cheats ON.";
+      });
+    }
+    /** Look around you for a portal frame with lava in it. manual = typed by you: it explains what it sees. */
+    function scanPortal(p, manual, lenArg) {
+      var rd = makeReader(), bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+      if (!rd || typeof rd(bx, by - 1, bz) !== "number") {
+        if (manual || !st.readerNote) { st.readerNote = true; say(S + "cPortal: I cannot read blocks in this game (the world's block API did not answer), so a portal cannot light by itself. The quartz gate still works: type /realm build."); }
+        return false;
+      }
+      var found = findPortals(rd, bx, by, bz, 5, -2, 5);
+      if (found.length) { return lightPortal(found[0].P, p, lenArg); }
+      if (!manual) return false;
+      var part = bestPartialPortal(rd, bx, by, bz, 5, -2, 5), b = part.best;
+      if (!part.redstone) say(S + "ePortal: I see no redstone (Redsteel) blocks within 5 blocks of you. Build a frame like a nether portal's: 4 wide and 5 tall (the corners are free), then pour lava into the 2 x 3 hole. Redsteel Blocks become redstone blocks when placed, so that is what I look for.");
+      else if (b && b.info.frame === 10 && b.info.other.length) say(S + "ePortal: the frame is complete, but the hole is not empty: " + b.info.other.length + " block(s) in it are not air or lava (first at " + b.info.other[0].x + " " + b.info.other[0].y + " " + b.info.other[0].z + ").");
+      else if (b && b.info.frame === 10 && b.info.unreadable) say(S + "ePortal: the frame is complete, but part of it is not loaded yet: stand closer.");
+      else if (b && b.info.frame === 10) say(S + "aPortal: the frame is complete" + (b.info.glass ? " and already blue (it is lit)." : ". Now pour lava into the hole (hold a lava bucket) and it will light.") );
+      else if (b && b.info.frame >= 4) say(S + "ePortal: " + b.info.frame + " of the 10 frame blocks are in place. Missing: " + b.info.missing.slice(0, 3).map(function (m) { return m.x + " " + m.y + " " + m.z; }).join(", ") + (b.info.missing.length > 3 ? ", ..." : "") + ". (4 wide and 5 tall; the 4 corners are free.)");
+      else say(S + "ePortal: I see " + part.redstone + " redstone block(s) but no frame yet. A frame is 4 wide and 5 tall (like a nether portal's); the 4 corners are free; the hole in the middle is 2 wide and 3 tall.");
+      return false;
+    }
+    /** Safe mode: Resistance V (nothing hurts, a fall included) and Saturation (no hunger) for 90 seconds, renewed every minute while you are up there. The chat messages of the two /effect
+     *  commands are switched off around them (unless a build is running: its own commands already did that). It is NOT undone when you leave: it runs out by itself (and removing Resistance
+     *  would also remove the one the Redsteel armour gives). */
+    function applySafe(now) {
+      var first = st.safeAt === 0;
+      st.safeAt = now;
+      try {
+        if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback false");
+        sendCmd("/effect @p 11 90 4 true"); sendCmd("/effect @p 23 90 0 true");
+        if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback true");
+        if (first) say(S + "bYou cannot be hurt up here (safe mode: Resistance V and Saturation). " + S + "7Type /realm safe off to turn that off.");
+      } catch (e) { /* ignore */ }
     }
     function goUp(g) {
       var a = arrivalPoint(g.x, g.z, g.ry);
@@ -426,18 +625,28 @@
       var p = posf(), slow = st.ema > EMA_SLOW_MS;
       return [S + "6Sky Realm " + VERSION + S + "7: " + st.gates.length + " gate(s) known" + (st.building ? ", BUILDING: " + st.queue.length + " commands left" + (st.paused ? " (paused: stay near what is being built)" : "") : "") +
         (st.inRealm ? ", you are in the realm" : "") + ", sent " + st.sent + " commands",
-        S + "7render distance: " + (renderChunks() === null ? "unknown (counted as 2 chunks)" : renderChunks() + " chunks") + ". Game speed: " + (slow ? S + "cslow" + S + "7" : "fine") + " (" + Math.round(st.ema) + " ms per update, " + st.stalls + " stall(s) seen)"]
+        S + "7render distance: " + (renderChunks() === null ? "unknown (counted as 2 chunks)" : renderChunks() + " chunks") + ". Safe mode: " + (st.safe ? "on" : "off") + ". Game speed: " + (slow ? S + "cslow" + S + "7" : "fine") + " (" + Math.round(st.ema) + " ms per update, " + st.stalls + " stall(s) seen)"]
         .concat(st.gates.map(function (g, i) {
-          return S + "7  gate " + (i + 1) + ": x " + g.x + ", y " + g.y + ", z " + g.z + (g.built ? "" : g.ready ? " (works, but is not finished: stand next to it and type /realm build)" : " (NOT finished: stand next to it and type /realm build)") +
+          return S + "7  gate " + (i + 1) + ": x " + g.x + ", y " + g.y + ", z " + g.z + (g.portal ? " (redsteel portal)" : "") + (g.built ? "" : g.ready ? " (works, but is not finished: stand next to it and type /realm build)" : " (NOT finished: stand next to it and type /realm build)") +
             (g.len ? "; parkour: island " + g.best + "/" + g.len + ", built to " + g.n + ", checkpoint " + (g.cp ? Math.floor(g.cp / CP_EVERY) + "/" + cpCount(g) : "none yet") + (g.fin ? ", FINISHED" : "") : "; no parkour (/realm parkour adds one)") +
             (p ? ", " + Math.round(Math.hypot(p.x - g.x, p.z - g.z)) + " blocks away" : "");
         }));
     }
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
-      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm go, /realm cp (your checkpoint), /realm home, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
+      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of redsteel blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
       if (sub === "status" || sub === "list") { statusLines().forEach(say); return; }
       if (sub === "build") { startBuild(args[1]); return; }
+      if (sub === "portal") {
+        if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
+        scanPortal(p, true, args[1]); return;
+      }
+      if (sub === "safe") {
+        var sa = String(args[1] || "").toLowerCase();
+        if (sa === "on" || sa === "off") { st.safe = sa === "on"; store(SAFE_KEY, st.safe ? "1" : "0"); st.safeAt = 0; }
+        say(S + "7Safe mode (nothing can hurt you in the realm: Resistance V and Saturation while you are up there): " + (st.safe ? S + "aon" : S + "coff") + S + "7. Type /realm safe off or /realm safe on.");
+        return;
+      }
       if (sub === "parkour") {
         if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
         var pg = nearestGate(p, 400);
@@ -569,7 +778,8 @@
               st.nextAt = now + waitFor(cmd) * factor;
               if (!g0.ready && b.done >= b.readyIdx) {               /* the ground gate, the main island and the return gate exist: the gate works now */
                 g0.ready = true; saveGates(); st.armed = false;
-                say(S + "aThe gate works now! Step out of it and back in, and hold still, to go up. " + S + "7The trees, the chest and the first islands are still being built: stay near the gate.");
+                say(g0.portal ? S + "aThe portal works now! Step back, then walk up to the blue and hold still for a second to go up. " + S + "7The trees, the chest and the first islands are still being built: stay near the portal."
+                  : S + "aThe gate works now! Step out of it and back in, and hold still, to go up. " + S + "7The trees, the chest and the first islands are still being built: stay near the gate.");
               }
             } else if (slow || calm) {
               holding = true;
@@ -580,8 +790,9 @@
             st.building = null; st.paused = false; endFeedback();
             if (b.kind === "init") {
               g0.built = true; g0.ready = true; g0.n = b.courseN; saveGates(); st.armed = false;     /* you may still be standing in the gate: it arms when you step out */
-              say(S + "aThe Sky Gate is ready! Step out of it, then walk back in and hold still for a second." + (g0.len ? " The parkour starts at the east edge of the big island." : ""));
-              hud("Sky Realm ready! Step out of the gate, then walk back in and hold still.", "#2e7d32", now + HUD_DONE_MS);
+              say(g0.portal ? S + "aThe Sky Realm is ready! Step back, then walk up to the blue and hold still for a second." + (g0.len ? " The parkour starts at the east edge of the big island." : "")
+                : S + "aThe Sky Gate is ready! Step out of it, then walk back in and hold still for a second." + (g0.len ? " The parkour starts at the east edge of the big island." : ""));
+              hud(g0.portal ? "Sky Realm ready! Step back, then walk up to the blue and hold still." : "Sky Realm ready! Step out of the gate, then walk back in and hold still.", "#2e7d32", now + HUD_DONE_MS);
             } else { g0.n = Math.max(g0.n, b.upTo); saveGates(); }
           } else if (b.kind === "init") {
             if (st.paused) hud("Sky Realm: PAUSED - go back to the middle of the gate (" + b.done + "/" + b.total + ")", "#b71c1c");
@@ -592,18 +803,24 @@
         if (!p) return;
         if (st.cooldown > 0) st.cooldown--;
         if (st.catchCd > 0) st.catchCd--;
-        /* ---- the gates on the ground and the return gate in the realm ---- */
+        /* ---- a redsteel portal: only looked for while a bucket is in your hand (and for a few seconds after), a few times a second ---- */
+        if (st.ticks % 5 === 0 && heldBucket()) st.armedUntil = now + ARM_MS;
+        if (!st.building && !st.queue.length && now < st.armedUntil && now - st.scanAt >= SCAN_EVERY_MS) { st.scanAt = now; scanPortal(p, false); }
+        /* ---- the gates on the ground (a quartz gate, or the blue of a redsteel portal) and the return gate in the realm ---- */
         var inAny = null, up = false;
         st.gates.forEach(function (g) {
           if (!g.ready) return;
-          if (inOpening(g, p.x, p.y, p.z)) { inAny = g; up = true; }
+          if (g.portal ? inPortalZone(g.portal, p.x, p.y, p.z) : inOpening(g, p.x, p.y, p.z)) { inAny = g; up = true; }
           else { var rg = realmReturnGate(g.x, g.z, g.ry); if (inOpening(rg, p.x, p.y, p.z)) { inAny = g; up = false; } }
         });
         if (inAny) {
           if (st.cooldown <= 0 && st.armed) {
             st.inGate++;
-            if (st.inGate === 1 && st.ticks - st.lastHint > 200) { st.lastHint = st.ticks; say(S + "7Hold still in the gate for a second..."); }
-            if (st.inGate >= GATE_TICKS) { st.inGate = 0; if (up) goUp(inAny); else goDown(inAny); }
+            if (st.inGate === 1 && st.ticks - st.lastHint > 200) { st.lastHint = st.ticks; say(S + (inAny.portal && up ? "7Hold still at the blue for a second..." : "7Hold still in the gate for a second...")); }
+            if (st.inGate >= GATE_TICKS) {
+              st.inGate = 0;
+              if (up) { if (inAny.portal) { inAny.side = portalSide(inAny.portal, p.x, p.z); saveGates(); } goUp(inAny); } else goDown(inAny);
+            }
           }
         } else { st.inGate = 0; if (!st.armed && st.cooldown <= 0) st.armed = true; }
         /* ---- in the realm: progress along the course, building ahead, and catching a fall. "In the realm" = at least half a second at island height inside the realm's area (or sent up by a gate);
@@ -618,6 +835,7 @@
           var ry = gR.ry;
           if (p.y >= ry - 6 && p.y <= ry + 45) { st.inRealmTicks++; if (st.inRealmTicks >= 10 && st.inRealm !== gR) { st.inRealm = gR; st.lastTop = Math.floor(p.y + 0.01); st.belowTicks = 0; } } else st.inRealmTicks = 0;
           if (st.inRealm === gR) {
+            if (st.safe && now - st.safeAt >= SAFE_EVERY_MS) applySafe(now);
             if (gR.len && gR.built) trackProgress(gR, p);
             if (p.y < st.lastTop - FALL_DROP) {
               st.belowTicks++;
@@ -635,8 +853,8 @@
             } else st.belowTicks = 0;
             if (st.inRealm === gR && st.ticks % 10 === 0) maybeExtend(gR, p, now);
             if (st.inRealm === gR && gR.len && gR.built && (!st.building || st.building.kind === "ext")) playHud(gR);
-          } else if (st.hudPlay) hud(null);
-        } else { st.inRealmTicks = 0; st.belowTicks = 0; st.inRealm = null; if (st.hudPlay) hud(null); }
+          } else { st.safeAt = 0; if (st.hudPlay) hud(null); }
+        } else { st.inRealmTicks = 0; st.belowTicks = 0; st.inRealm = null; st.safeAt = 0; if (st.hudPlay) hud(null); }
       } catch (e) { /* never break the game loop */ }
     });
 
