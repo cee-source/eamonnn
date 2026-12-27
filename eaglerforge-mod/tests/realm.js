@@ -1,4 +1,4 @@
-// Sky Realm v5 (realm.js): a parkour course of floating islands that is built as you go.
+// Sky Realm v6 (realm.js): a parkour course of floating islands that is built as you go.
 // Part A tests the pure code (the jump physics, the course generator, the commands, the lighting-cost model) with a tiny Minecraft 1.8 block engine.
 // Part B runs the mod against a mock ModAPI with a controllable clock: building, the gate, walking the course, falling, checkpoints, reloads, the safety brakes.
 const assert = require('assert'), path = require('path');
@@ -9,7 +9,7 @@ const RISE = pure.RISE;
 
 // ---------------------------------------------------------------- a tiny block world
 const K = (x, y, z) => x + ',' + y + ',' + z;
-const BLOCK_IDS = { air: 0, stone: 1, flowing_lava: 10, lava: 11, iron_block: 42, stained_glass: 95, redstone_block: 152 };      // the 1.8 ids of the blocks the portal looks at
+const BLOCK_IDS = { air: 0, stone: 1, flowing_lava: 10, lava: 11, iron_block: 42, stained_glass: 95, redstone_block: 152, red_sandstone: 179 };      // the 1.8 ids of the blocks the portal looks at (a Redsteel Block is red sandstone; plain redstone does not count)
 function apply(W, cmds) {
   const get = (x, y, z) => W.get(K(x, y, z)) || 'air';
   const put = (x, y, z, name, data) => { if (name === 'air') W.delete(K(x, y, z)); else W.set(K(x, y, z), name + (data !== undefined ? ':' + data : '')); };
@@ -215,14 +215,14 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 // ---------------------------------------------------------------- 6. start-up, help, other commands left alone
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v5 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v6 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
   const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build \[islands\]/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('6. start-up: green box v5, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('6. start-up: green box v6, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
 // ---------------------------------------------------------------- 7. refusals and the number of islands
 {
@@ -491,7 +491,7 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 }
 // ================================================================ THE REDSTEEL PORTAL
 const readerOf = (W) => (x, y, z) => { const nm = (W.get(K(x, y, z)) || 'air').split(':')[0]; return BLOCK_IDS[nm] !== undefined ? BLOCK_IDS[nm] : 1; };
-const frameIn = (W, P, o) => { const c = pure.portalCells(P); c.frame.forEach(q => W.set(K(q[0], q[1], q[2]), (o && o.block) || 'redstone_block')); if (o && o.corners) c.corners.forEach(q => W.set(K(q[0], q[1], q[2]), 'redstone_block')); return c; };
+const frameIn = (W, P, o) => { const c = pure.portalCells(P); c.frame.forEach(q => W.set(K(q[0], q[1], q[2]), (o && o.block) || 'red_sandstone')); if (o && o.corners) c.corners.forEach(q => W.set(K(q[0], q[1], q[2]), 'red_sandstone')); return c; };
 const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) W.set(K(x, y, z), 'stone'); };
 // ---------------------------------------------------------------- 20. the portal: geometry
 {
@@ -523,7 +523,7 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
     const decoy = [104, 64, -203]; W.set(K(decoy[0], decoy[1], decoy[2]), 'stone'); const cmds = pure.portalLightCommands(P); pure.checkCommands(cmds); assert.strictEqual(cmds.length, 3);
     const w = apply(W, cmds);
     c.interior.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'stained_glass:3', 'the whole hole turns light blue'));
-    c.frame.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'redstone_block', 'the frame is untouched')); c.corners.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'redstone_block'));
+    c.frame.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'red_sandstone', 'the frame is untouched')); c.corners.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'red_sandstone'));
     leak.forEach(q => assert.strictEqual(w.get(q[0], q[1], q[2]), 'air', 'the lava that leaked out is gone')); assert.strictEqual(w.get(95, 70, -200), 'lava', 'lava far away is not touched'); assert.strictEqual(w.get(decoy[0], decoy[1], decoy[2]), 'stone', 'other blocks near the portal are not touched');
     assert.strictEqual(w.get(100, 63, -201), 'stone', 'nor the ground'); cmds.forEach(cm => assert.ok(cm.length <= 100));
     assert.ok(/^\/fill .* air 0 replace lava$/.test(cmds[1]) && /^\/fill .* air 0 replace flowing_lava$/.test(cmds[2]), 'the cleanup only replaces lava');
@@ -547,6 +547,11 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
   // the wrong things
   const lava0 = (W2, c) => W2.set(K(c.interior[0][0], c.interior[0][1], c.interior[0][2]), 'lava');
   assert.strictEqual(find(world(P0, (W2, c) => { lava0(W2, c); c.frame.forEach(q => W2.set(K(q[0], q[1], q[2]), 'iron_block')); })).length, 0, 'a frame of iron blocks is not a redsteel portal');
+  // THE POINT OF v6: plain redstone blocks are not Redsteel. A complete frame of them with lava in the hole is not a portal; a frame of 9 Redsteel Blocks and 1 plain one is not; plain blocks in the free corners do not matter
+  assert.strictEqual(find(world(P0, (W2, c) => { lava0(W2, c); c.frame.forEach(q => W2.set(K(q[0], q[1], q[2]), 'redstone_block')); })).length, 0, 'a frame of plain redstone blocks is NOT a redsteel portal');
+  assert.strictEqual(find(world(P0, (W2, c) => { lava0(W2, c); W2.set(K(c.frame[4][0], c.frame[4][1], c.frame[4][2]), 'redstone_block'); })).length, 0, '9 Redsteel Blocks and 1 plain redstone block: not a portal');
+  assert.strictEqual(find(world(P0, (W2, c) => { lava0(W2, c); c.corners.forEach(q => W2.set(K(q[0], q[1], q[2]), 'redstone_block')); })).length, 1, 'plain redstone in the free corners: still a portal');
+  { const W2 = world(P0, (W3, c) => { lava0(W3, c); W3.set(K(c.frame[4][0], c.frame[4][1], c.frame[4][2]), 'redstone_block'); }), r = pure.inspectPortal(P0, readerOf(W2)); assert.deepStrictEqual([r.frame, r.plain, r.missing.length], [9, 1, 1], 'nine Redsteel, one plain: it is counted and reported as the missing one'); }
   assert.strictEqual(find(world(P0, (W2, c) => { lava0(W2, c); W2.set(K(c.interior[3][0], c.interior[3][1], c.interior[3][2]), 'stone'); })).length, 0, 'a stone block in the hole: not a portal');
   assert.strictEqual(find(world(P0, (W2, c) => { W2.set(K(101, 66, -200), 'lava'); })).length, 0, 'lava NEXT to the hole is not lava in it');
   assert.strictEqual(find(world(P0)).length, 0, 'a complete frame without lava is not lit'); assert.strictEqual(find(world(P0, (W2, c) => c.interior.forEach(q => W2.set(K(q[0], q[1], q[2]), 'stained_glass:3')))).length, 0, 'a portal that is already blue has no lava');
@@ -559,8 +564,9 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
   const both = pure.findPortals(readerOf(two), 105, 65, -205, 5, -2, 5); assert.strictEqual(both.length, 2); assert.ok(both[0].d < both[1].d); assert.deepStrictEqual(both[0].P, Q, 'the nearest first');
   // what is missing, for the message
   const part = world(P0, (W2, c) => { [0, 1, 2].forEach(i => W2.delete(K(c.frame[i][0], c.frame[i][1], c.frame[i][2]))); }), pp = pure.bestPartialPortal(readerOf(part), 101, 65, -199, 5, -2, 5);
-  assert.deepStrictEqual([pp.best.info.frame, pp.best.info.missing.length, pp.redstone], [7, 3, 7], 'seven of ten frame blocks in place'); assert.deepStrictEqual(pp.best.P, P0);
-  assert.strictEqual(pure.bestPartialPortal(readerOf(new Map()), 101, 65, -199, 5, -2, 5).best, null, 'no redstone near: nothing to report');
+  assert.deepStrictEqual([pp.best.info.frame, pp.best.info.missing.length, pp.redsteel], [7, 3, 7], 'seven of ten frame blocks in place'); assert.deepStrictEqual(pp.best.P, P0);
+  assert.strictEqual(pure.bestPartialPortal(readerOf(new Map()), 101, 65, -199, 5, -2, 5).best, null, 'no Redsteel near: nothing to report');
+  { const pl = pure.bestPartialPortal(readerOf(world(P0, (W2, c) => c.frame.forEach(q => W2.set(K(q[0], q[1], q[2]), 'redstone_block')))), 101, 65, -199, 5, -2, 5); assert.deepStrictEqual([pl.redsteel, pl.plain, pl.best.info.frame, pl.best.info.plain], [0, 10, 0, 10], 'a frame of plain redstone is recognised as such'); }
   console.log('22. finding a portal: lava in each of the 6 cells of the hole, either kind of lava, either direction, found once and as the portal that was built; any missing frame block, a frame of iron, a stone in the hole, lava beside the hole, no lava, an unreadable cell: none; corners free; nearest first; the search box; the partial frame report: ok');
 }
 // ---------------------------------------------------------------- 23. the portal plan: no quartz gate on the ground, the blue first
@@ -588,8 +594,8 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
   for (let x = 101; x <= 102; x++) for (let y = 65; y <= 67; y++) assert.strictEqual(W.get(K(x, y, -201)), 'stained_glass:3', 'blue at ' + x + ',' + y);
   waitDone(g, () => g.rec().built);
   assert.deepStrictEqual(g.sent, pure.batch(pure.buildPlan(ctr.x, GY, ctr.z, 2, 40, PSEED, P).commands), 'exactly the planned commands, in order'); assert.ok(g.plain().some(t => /The portal works now! Step back, then walk up to the blue/.test(t)) && g.plain().some(t => /The Sky Realm is ready! Step back, then walk up to the blue/.test(t)));
-  assert.strictEqual(W.get(K(101, 65, -200)) || 'air', 'air', 'the lava that ran out is gone'); assert.strictEqual(W.get(K(102, 65, -200)) || 'air', 'air'); [[100, 64], [103, 64], [100, 66], [103, 66], [101, 69]].forEach(([x, y]) => assert.ok(/^(redstone_block|air)/.test(W.get(K(x, y, -201)) || 'air')));
-  P && pure.portalCells(P).frame.forEach(q => assert.strictEqual(W.get(K(q[0], q[1], q[2])), 'redstone_block', 'the frame stands')); assert.ok(/^grass/.test(W.get(K(ctr.x, PRY, ctr.z))), 'the big island is above the portal'); assert.ok(!W.has(K(ctr.x, 63 + 0, ctr.z)) || W.get(K(ctr.x, 63, ctr.z)) === 'stone', 'the ground is whole; there is no quartz gate');
+  assert.strictEqual(W.get(K(101, 65, -200)) || 'air', 'air', 'the lava that ran out is gone'); assert.strictEqual(W.get(K(102, 65, -200)) || 'air', 'air'); [[100, 64], [103, 64], [100, 66], [103, 66], [101, 69]].forEach(([x, y]) => assert.ok(/^(red_sandstone|air)/.test(W.get(K(x, y, -201)) || 'air')));
+  P && pure.portalCells(P).frame.forEach(q => assert.strictEqual(W.get(K(q[0], q[1], q[2])), 'red_sandstone', 'the frame stands')); assert.ok(/^grass/.test(W.get(K(ctr.x, PRY, ctr.z))), 'the big island is above the portal'); assert.ok(!W.has(K(ctr.x, 63 + 0, ctr.z)) || W.get(K(ctr.x, 63, ctr.z)) === 'stone', 'the ground is whole; there is no quartz gate');
   assert.ok(!g.sent.some(c => /quartz_block/.test(c) && /^\/fill 10\d 6[4-9]/.test(c)), 'no quartz gate on the ground');
   // walk in: the player stood at the blue when it became ready, so step back first; then hold still at the blue for a second
   g.sent.length = 0; const tps = () => g.sent.filter(c => /^\/tp /.test(c));
@@ -622,7 +628,7 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
   const lava = (W) => W.set(K(101, 65, -201), 'lava');
   // an incomplete frame with lava, bucket in hand: nothing is built, and /realm portal says what is missing
   let t = mk((W, c) => { lava(W); W.delete(K(c.frame[2][0], c.frame[2][1], c.frame[2][2])); }); t.g.hold('Lava Bucket'); t.g.tick(100); assert.strictEqual(t.g.sent.length, 0); assert.strictEqual(JSON.parse(t.g.store[KEY] || '[]').length, 0);
-  t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /Portal: 9 of the 10 frame blocks are in place\. Missing: 102 64 -201\. \(4 wide and 5 tall; the 4 corners are free\.\)/.test(m)), t.g.plain().join('|')); assert.strictEqual(t.g.sent.length, 0);
+  t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /Portal: 9 of the 10 frame blocks are Redsteel Blocks\. Missing: 102 64 -201\. \(4 wide and 5 tall; the 4 corners are free\.\)/.test(m)), t.g.plain().join('|')); assert.strictEqual(t.g.sent.length, 0);
   // a complete frame and lava, but no bucket in your hand: nothing by itself (and nothing read), /realm portal lights it
   t = mk(lava); t.g.tick(200); assert.strictEqual(t.g.sent.length, 0); assert.strictEqual(t.g.reads, 0); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /The redsteel portal lights up!/.test(m))); t.g.tick(40); assert.ok(t.g.sent.includes('/fill 101 65 -201 102 67 -201 stained_glass 3'));
   t = mk(lava); t.g.type('/realm portal 120'); assert.ok(t.g.plain().some(m => /parkour of 120 islands/.test(m)), 'the number of islands can be given'); assert.strictEqual(t.g.rec().len, 120);
@@ -630,9 +636,16 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
   t = mk(null); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /Portal: the frame is complete\. Now pour lava into the hole \(hold a lava bucket\) and it will light\./.test(m)));
   t = mk((W, c) => { lava(W); W.set(K(c.interior[4][0], c.interior[4][1], c.interior[4][2]), 'stone'); }); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /the frame is complete, but the hole is not empty: 1 block\(s\) in it are not air or lava \(first at 102 66 -201\)/.test(m)), t.g.plain().join('|')); assert.strictEqual(t.g.sent.length, 0);
   t = mk((W, c) => c.interior.forEach(q => W.set(K(q[0], q[1], q[2]), 'stained_glass:3'))); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /the frame is complete and already blue \(it is lit\)/.test(m)));
-  t = mk((W, c) => c.frame.forEach(q => W.delete(K(q[0], q[1], q[2])))); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /I see no redstone \(Redsteel\) blocks within 5 blocks of you\. Build a frame like a nether portal's/.test(m)));
-  t = mk((W, c) => { c.frame.forEach(q => W.delete(K(q[0], q[1], q[2]))); W.set(K(101, 64, -201), 'redstone_block'); W.set(K(103, 66, -201), 'redstone_block'); }); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /I see 2 redstone block\(s\) but no frame yet\. A frame is 4 wide and 5 tall/.test(m)), t.g.plain().slice(-2).join('|'));
+  t = mk((W, c) => c.frame.forEach(q => W.delete(K(q[0], q[1], q[2])))); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /I see no Redsteel Blocks within 5 blocks of you\. Build a frame like a nether portal's: 4 wide and 5 tall \(the corners are free\) out of Redsteel Blocks \(craft them with \/forge block\)/.test(m)));
+  t = mk((W, c) => { c.frame.forEach(q => W.delete(K(q[0], q[1], q[2]))); W.set(K(101, 64, -201), 'red_sandstone'); W.set(K(103, 66, -201), 'red_sandstone'); }); t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /I see 2 Redsteel Block\(s\) but no frame yet\. A frame is 4 wide and 5 tall/.test(m)), t.g.plain().slice(-2).join('|'));
   t = mk((W, c) => { lava(W); c.frame.forEach(q => W.set(K(q[0], q[1], q[2]), 'iron_block')); }); t.g.hold('Lava Bucket'); t.g.tick(100); assert.strictEqual(t.g.sent.length, 0, 'a frame of iron blocks is not a redsteel portal');
+  // THE POINT OF v6: plain redstone does not light it, and you are told why; Redsteel with a plain block among them neither; plain redstone in the free corners is fine
+  t = mk((W, c) => { lava(W); c.frame.forEach(q => W.set(K(q[0], q[1], q[2]), 'redstone_block')); }); t.g.hold('Lava Bucket'); t.g.tick(150); assert.strictEqual(t.g.sent.length, 0, 'plain redstone blocks do not make a portal'); assert.strictEqual(JSON.parse(t.g.store[KEY] || '[]').length, 0);
+  t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /Portal: 10 block\(s\) of the frame are plain redstone blocks, and 0 are Redsteel Blocks\. Only Redsteel Blocks count: craft them with \/forge block and place them instead/.test(m)), t.g.plain().join('|')); assert.strictEqual(t.g.sent.length, 0);
+  t = mk((W, c) => { lava(W); W.set(K(c.frame[4][0], c.frame[4][1], c.frame[4][2]), 'redstone_block'); }); t.g.hold('Lava Bucket'); t.g.tick(150); assert.strictEqual(t.g.sent.length, 0, '9 Redsteel Blocks and 1 plain redstone block: nothing');
+  t.g.type('/realm portal'); assert.ok(t.g.plain().some(m => /Portal: 1 block\(s\) of the frame are plain redstone blocks, and 9 are Redsteel Blocks\./.test(m)), t.g.plain().join('|'));
+  t = mk((W, c) => { lava(W); c.corners.forEach(q => W.set(K(q[0], q[1], q[2]), 'redstone_block')); }); t.g.hold('Lava Bucket'); t.g.tick(40); assert.ok(t.g.sent.includes('/fill 101 65 -201 102 67 -201 stained_glass 3'), 'plain redstone in the free corners: it lights');
+
   // a part of the world that has not arrived yet (unloaded): no guessing
   t = mk(lava, { unloaded: (x, z) => x >= 100 && x < 104 }); t.g.hold('Lava Bucket'); t.g.tick(100); assert.strictEqual(t.g.sent.length, 0, 'an unloaded chunk is unreadable: nothing is lit');
   // too high: the realm would not fit
@@ -679,7 +692,7 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
   const base = { x: 102, y: 65, z: -201, built: true, ready: true, rd: 2, ry: RY, len: 16, seed: SEED, n: 16 };
   const g = boot({ rd: 2, store: { [KEY]: JSON.stringify([Object.assign({ portal: { axis: 'x', x0: 100.9, y0: 64.2, z0: -201 }, side: -5 }, base), Object.assign({ portal: { axis: 'y', x0: 1, y0: 2, z0: 3 } }, base), Object.assign({ portal: { axis: 'z', x0: 'a', y0: 2, z0: 3 } }, base), Object.assign({ portal: 'yes' }, base), base]) } });
   g.type('/realm list'); assert.strictEqual(g.plain().filter(t => /\(redsteel portal\)/.test(t)).length, 1, 'only the valid portal record is a portal'); assert.strictEqual(g.plain().filter(t => /gate \d: /.test(t)).length, 5);
-  g.type('/realm'); assert.ok(g.plain().some(t => /\/realm portal \(a redsteel portal: a frame of redsteel blocks with lava in it\).*\/realm safe/.test(t))); assert.ok(g.plain().some(t => /Safe mode: (on|off)/.test(t)));
+  g.type('/realm'); assert.ok(g.plain().some(t => /\/realm portal \(a redsteel portal: a frame of Redsteel Blocks with lava in it\).*\/realm safe/.test(t))); assert.ok(g.plain().some(t => /Safe mode: (on|off)/.test(t)));
   g.move(104, 65, -199.9); g.type('/realm go'); assert.ok(g.sent.length >= 1);
   console.log('29. saved portals: coordinates are rounded, a wrong axis, a non-number or a non-object is not a portal, the side is -1 or 1; the help mentions the portal and safe mode: ok');
 }

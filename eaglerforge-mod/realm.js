@@ -1,5 +1,5 @@
 /*
- * Sky Realm v5 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v6 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -10,8 +10,9 @@
  *
  * THE REDSTEEL PORTAL (another way in, instead of the quartz gate): build a frame like a nether portal's, 4 wide and 5 tall (the 4 corners are free) out of Redsteel Blocks, and pour LAVA
  *   into the 2 x 3 hole. The lava turns blue (light-blue glass), the Sky Realm is built above the portal, and when it is ready you walk up to the blue and hold still for a second.
- *   A PLACED Redsteel Block is an ordinary Block of Redstone (a mod cannot keep a block's name), so the frame is made of redstone blocks; Redsteel Blocks are redstone blocks once placed.
- *   It needs to READ blocks to see the frame and the lava (UNVERIFIED in the real game: /realm portal says whether it works; if not, /realm build still works).
+ *   ONLY Redsteel Blocks count: a Redsteel Block (redsteel.js, /forge block) is a block of SMOOTH RED SANDSTONE (block id 179), because a mod cannot keep a block's name once it is placed, so
+ *   the only way to tell a Redsteel Block in the world from an ordinary block is that it is a block nothing else makes. (v5 used the Block of Redstone for it, and plain redstone worked too.)
+ *   It needs to READ blocks to see the frame and the lava (this works in the real game: it lit a frame in testing; /realm portal says what it sees).
  *   SAFE MODE (on by default, /realm safe off): up in the realm you get Resistance V and Saturation, so a fall, a monster or hunger cannot hurt you.
  *
  * COMMANDS (typed in chat, never sent to the server):
@@ -37,7 +38,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v5";
+  var VERSION = "v6";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -53,7 +54,7 @@
   var AHEAD = 6;                                           /* islands built ahead of the one you stand on, at most */
   var CP_EVERY = 8, LEN_DEFAULT = 40, LEN_MIN = 8, LEN_MAX = 200, ZMAX = 30, Y_LO = -3, Y_HI = 10;
   var GATES_KEY = "realm.gates2", FLAG_KEY = "realm.feedbackOff", SAFE_KEY = "realm.safe";
-  var ID_AIR = 0, ID_FLOWING_LAVA = 10, ID_LAVA = 11, ID_STAINED_GLASS = 95, ID_REDSTONE_BLOCK = 152;      /* the 1.8 block ids the portal looks for */
+  var ID_AIR = 0, ID_FLOWING_LAVA = 10, ID_LAVA = 11, ID_STAINED_GLASS = 95, ID_REDSTONE_BLOCK = 152, ID_REDSTEEL = 179;      /* the 1.8 block ids the portal looks at: 179 = red sandstone (a Redsteel Block), 152 = plain redstone (does NOT count) */
   var SAFE_EVERY_MS = 60000, SCAN_EVERY_MS = 500, ARM_MS = 8000;
 
   /* ---------------------------------------------------------------- pure part: physics, the course, the commands (exported for tests) ---------- */
@@ -218,7 +219,7 @@
 
   /* ---------------------------------------------------------------- the redsteel portal (pure) ---------- */
   /** A portal frame is 4 wide and 5 tall, like a nether portal's. P = { axis: "x" | "z", x0, y0, z0 } is its lower corner. axis "x": the frame stands in the plane z = z0 and spans x0..x0+3;
-   *  axis "z": it stands in the plane x = x0 and spans z0..z0+3. The 10 blocks that must be redstone blocks are the 2 at the bottom, the 2 at the top and the 3 on each side; the 4 corners are free.
+   *  axis "z": it stands in the plane x = x0 and spans z0..z0+3. The 10 blocks that must be Redsteel Blocks are the 2 at the bottom, the 2 at the top and the 3 on each side; the 4 corners are free.
    *  The hole is 2 wide and 3 tall. */
   function portalCells(P) {
     var frame = [], corners = [], inner = [], i, j, at = function (u, v) { return P.axis === "x" ? [P.x0 + u, P.y0 + v, P.z0] : [P.x0, P.y0 + v, P.z0 + u]; };
@@ -251,8 +252,12 @@
   }
   /** What is there? read(x, y, z) -> a block id, or null when it cannot be read. */
   function inspectPortal(P, read) {
-    var cells = portalCells(P), r = { frame: 0, missing: [], lava: 0, glass: 0, air: 0, other: [], unreadable: 0 };
-    cells.frame.forEach(function (q) { var id = read(q[0], q[1], q[2]); if (id === null) r.unreadable++; else if (id === ID_REDSTONE_BLOCK) r.frame++; else r.missing.push({ x: q[0], y: q[1], z: q[2], id: id }); });
+    var cells = portalCells(P), r = { frame: 0, plain: 0, missing: [], lava: 0, glass: 0, air: 0, other: [], unreadable: 0 };
+    cells.frame.forEach(function (q) {
+      var id = read(q[0], q[1], q[2]);
+      if (id === null) r.unreadable++; else if (id === ID_REDSTEEL) r.frame++;
+      else { if (id === ID_REDSTONE_BLOCK) r.plain++; r.missing.push({ x: q[0], y: q[1], z: q[2], id: id }); }          /* a plain redstone block is a block of the wrong kind: it counts as missing */
+    });
     cells.interior.forEach(function (q) {
       var id = read(q[0], q[1], q[2]);
       if (id === null) r.unreadable++; else if (id === ID_AIR) r.air++; else if (id === ID_LAVA || id === ID_FLOWING_LAVA) r.lava++; else if (id === ID_STAINED_GLASS) r.glass++; else r.other.push({ x: q[0], y: q[1], z: q[2], id: id });
@@ -277,21 +282,23 @@
     out.sort(function (a, b) { return a.d - b.d; });
     return out;
   }
-  /** For a helpful message: the frame that is closest to being complete around (bx, by, bz), anchored on the redstone blocks there. */
+  /** For a helpful message: the frame that is closest to being complete around (bx, by, bz), anchored on the Redsteel blocks (and on plain redstone blocks, so that a frame of plain
+   *  redstone can be recognised and explained). best.info.frame = Redsteel blocks in place, best.info.plain = plain redstone blocks where Redsteel ones belong. */
   function bestPartialPortal(read, bx, by, bz, R, dyLo, dyHi) {
-    var cache = {}, rd = function (x, y, z) { var k = x + "," + y + "," + z; if (!(k in cache)) cache[k] = read(x, y, z); return cache[k]; }, seen = {}, best = null, roles = [[1, 0], [2, 0], [1, 4], [2, 4], [0, 1], [0, 2], [0, 3], [3, 1], [3, 2], [3, 3]], x, y, z, n = 0;
+    var cache = {}, rd = function (x, y, z) { var k = x + "," + y + "," + z; if (!(k in cache)) cache[k] = read(x, y, z); return cache[k]; }, seen = {}, best = null, roles = [[1, 0], [2, 0], [1, 4], [2, 4], [0, 1], [0, 2], [0, 3], [3, 1], [3, 2], [3, 3]], x, y, z, nR = 0, nP = 0;
     for (x = bx - R; x <= bx + R; x++) for (z = bz - R; z <= bz + R; z++) for (y = by + dyLo; y <= by + dyHi; y++) {
-      if (rd(x, y, z) !== ID_REDSTONE_BLOCK) continue;
-      n++;
+      var id = rd(x, y, z);
+      if (id !== ID_REDSTEEL && id !== ID_REDSTONE_BLOCK) continue;
+      if (id === ID_REDSTEEL) nR++; else nP++;
       roles.forEach(function (r) {
         [{ axis: "x", x0: x - r[0], y0: y - r[1], z0: z }, { axis: "z", x0: x, y0: y - r[1], z0: z - r[0] }].forEach(function (P) {
           var k = portalKey(P); if (seen[k]) return; seen[k] = 1;
-          var info = inspectPortal(P, rd), d = Math.max(Math.abs(portalCentre(P).x + 0.5 - bx), Math.abs(portalCentre(P).z + 0.5 - bz));
-          if (!best || info.frame > best.info.frame || (info.frame === best.info.frame && d < best.d)) best = { P: P, info: info, d: d };
+          var info = inspectPortal(P, rd), d = Math.max(Math.abs(portalCentre(P).x + 0.5 - bx), Math.abs(portalCentre(P).z + 0.5 - bz)), score = info.frame * 2 + info.plain;
+          if (!best || score > best.score || (score === best.score && d < best.d)) best = { P: P, info: info, d: d, score: score };
         });
       });
     }
-    return { redstone: n, best: best };
+    return { redsteel: nR, plain: nP, best: best };
   }
 
   /** The main island and what stands on it (the first 35 commands of a build, with the ground gate, are all the gate needs to work). */
@@ -582,12 +589,13 @@
       if (found.length) { return lightPortal(found[0].P, p, lenArg); }
       if (!manual) return false;
       var part = bestPartialPortal(rd, bx, by, bz, 5, -2, 5), b = part.best;
-      if (!part.redstone) say(S + "ePortal: I see no redstone (Redsteel) blocks within 5 blocks of you. Build a frame like a nether portal's: 4 wide and 5 tall (the corners are free), then pour lava into the 2 x 3 hole. Redsteel Blocks become redstone blocks when placed, so that is what I look for.");
+      if (!part.redsteel && !part.plain) say(S + "ePortal: I see no Redsteel Blocks within 5 blocks of you. Build a frame like a nether portal's: 4 wide and 5 tall (the corners are free) out of Redsteel Blocks (craft them with /forge block), then pour lava into the 2 x 3 hole.");
       else if (b && b.info.frame === 10 && b.info.other.length) say(S + "ePortal: the frame is complete, but the hole is not empty: " + b.info.other.length + " block(s) in it are not air or lava (first at " + b.info.other[0].x + " " + b.info.other[0].y + " " + b.info.other[0].z + ").");
       else if (b && b.info.frame === 10 && b.info.unreadable) say(S + "ePortal: the frame is complete, but part of it is not loaded yet: stand closer.");
-      else if (b && b.info.frame === 10) say(S + "aPortal: the frame is complete" + (b.info.glass ? " and already blue (it is lit)." : ". Now pour lava into the hole (hold a lava bucket) and it will light.") );
-      else if (b && b.info.frame >= 4) say(S + "ePortal: " + b.info.frame + " of the 10 frame blocks are in place. Missing: " + b.info.missing.slice(0, 3).map(function (m) { return m.x + " " + m.y + " " + m.z; }).join(", ") + (b.info.missing.length > 3 ? ", ..." : "") + ". (4 wide and 5 tall; the 4 corners are free.)");
-      else say(S + "ePortal: I see " + part.redstone + " redstone block(s) but no frame yet. A frame is 4 wide and 5 tall (like a nether portal's); the 4 corners are free; the hole in the middle is 2 wide and 3 tall.");
+      else if (b && b.info.frame === 10) say(S + "aPortal: the frame is complete" + (b.info.glass ? " and already blue (it is lit)." : ". Now pour lava into the hole (hold a lava bucket) and it will light."));
+      else if (b && b.info.plain > 0) say(S + "ePortal: " + b.info.plain + " block(s) of the frame are plain redstone blocks, and " + b.info.frame + " are Redsteel Blocks. Only Redsteel Blocks count: craft them with /forge block and place them instead (a placed redstone block is just redstone).");
+      else if (b && b.info.frame >= 4) say(S + "ePortal: " + b.info.frame + " of the 10 frame blocks are Redsteel Blocks. Missing: " + b.info.missing.slice(0, 3).map(function (m) { return m.x + " " + m.y + " " + m.z; }).join(", ") + (b.info.missing.length > 3 ? ", ..." : "") + ". (4 wide and 5 tall; the 4 corners are free.)");
+      else say(S + "ePortal: I see " + part.redsteel + " Redsteel Block(s) but no frame yet. A frame is 4 wide and 5 tall (like a nether portal's); the 4 corners are free; the hole in the middle is 2 wide and 3 tall.");
       return false;
     }
     /** Safe mode: Resistance V (nothing hurts, a fall included) and Saturation (no hunger) for 90 seconds, renewed every minute while you are up there. The chat messages of the two /effect
@@ -634,7 +642,7 @@
     }
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
-      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of redsteel blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
+      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
       if (sub === "status" || sub === "list") { statusLines().forEach(say); return; }
       if (sub === "build") { startBuild(args[1]); return; }
       if (sub === "portal") {

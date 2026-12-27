@@ -9,8 +9,9 @@
  *   Then tools / armor with the normal vanilla shapes, ingots instead of planks/iron (see RECIPES below).
  *   The Redsteel Sword is RED (texture pack), deals 50 damage with NO enchantments (attack modifier +49, base 1), unbreakable.
  *   Its name is exactly "Redsteel Sword": warrior-diary.js (Over Blade, keys G then H) looks for that name.
- *   The REDSTEEL BLOCK (9 ingots, full 3x3) is built on the Block of Redstone: red with no texture pack. A mod cannot add a block with its own
- *   picture, so once PLACED it is an ordinary Block of Redstone (red, and it gives off redstone power); broken, it drops a plain one.
+ *   The REDSTEEL BLOCK (9 ingots, full 3x3) is built on a block of SMOOTH RED SANDSTONE (v14 used the Block of Redstone: once placed, a Redsteel Block was then
+ *   indistinguishable from a plain redstone block, so the redsteel portal in realm.js would have accepted plain redstone). A mod cannot add a block with its own
+ *   picture, so once PLACED it is an ordinary smooth red sandstone block; broken, it drops a plain one. The item is painted red in your inventory and hand.
  *
  * COMMANDS (typed in chat, never sent to the server):
  *   /forge                 list the recipes and how many ingots you have
@@ -42,7 +43,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v14";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v15";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -91,17 +92,19 @@
       out: { base: "iron_boots", name: "Redsteel Boots", color: "c", unb: 1,
         attrs: [{ attr: "generic.maxHealth", amount: 100, op: 0, uuid: [1380189304, 1413563704] },
           { attr: "generic.movementSpeed", amount: 0.02, op: 0, uuid: [1380189304, 1413563714] }] } },
-    /* THE BLOCK: 9 ingots in a full 3x3 grid. Built on the Block of Redstone (id 152), which is red by itself (no tint, no texture pack needed). A hidden marker tag
-       (RedsteelBlock:1b) tells it apart from a plain Block of Redstone, so /forge unblock can take back exactly these. There is NO reverse crafting recipe: vanilla
-       already turns a redstone block into 9 redstone dust, and a recipe would also accept plain redstone blocks (recipes ignore NBT). */
+    /* THE BLOCK: 9 ingots in a full 3x3 grid. Built on SMOOTH RED SANDSTONE (block id 179, damage 2): a block that nothing else in this game makes, so the redsteel portal in
+       realm.js can ask for it and plain redstone blocks no longer count (v14 used the Block of Redstone, which a placed Redsteel Block cannot be told apart from). A hidden marker
+       tag (RedsteelBlock:1b) tells a Redsteel Block from a plain red sandstone item, so /forge unblock can take back exactly these. There is NO reverse crafting recipe: recipes
+       ignore NBT, so any red sandstone would be accepted. */
     { key: "block", rows: ["III", "III", "III"], ing: { I: "@ingot" },
-      out: { base: "redstone_block", name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } }
+      out: { base: "red_sandstone", meta: 2, name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } }
   ];
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
   var ITEM_IDS = { netherbrick: 405, golden_sword: 283, iron_shovel: 256, iron_axe: 258, iron_hoe: 292,
-    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, redstone_block: 152 };
+    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, red_sandstone: 179, redstone_block: 152 };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
   var BLOCK_MARKER = "RedsteelBlock";   // the hidden tag on a Redsteel Block
+  var LEGACY_BLOCK = "redstone_block";   // what a Redsteel Block was built on in v14: those can still be turned back into ingots
   var MAX_CMD = 100;                 // chat and commands are cut at 100 characters
   var JOB_TIMEOUT_TICKS = 60, VERIFY_TICKS = 30, PROBE_DELAY_TICKS = 80, PROBE_WAIT_MS = 4000;
 
@@ -150,6 +153,7 @@
       if (o.hide) out.hide = o.hide;
       if (o.dye != null) out.dye = o.dye;
       if (o.marker) out.marker = o.marker;
+      if (o.meta) out.meta = o.meta;
       return { key: r.key, rows: r.rows, ing: ing, out: out };
     });
   }
@@ -175,7 +179,7 @@
       }
       if (parts.unb && o.unb) tag.push("Unbreakable:1");
       if (parts.hide && o.hide) tag.push("HideFlags:1");
-      return "/give @p " + id + " " + count + " 0 {" + tag.join(",") + "}";
+      return "/give @p " + id + " " + count + " " + (o.meta || 0) + " {" + tag.join(",") + "}";
     }
     var H = "hidden enchantment text";
     var stages = [
@@ -362,7 +366,7 @@
     }
     /** def: { base, name, color, count, atk, ench, unb, dye }. Returns the finished ItemStack (proxy). */
     function buildProduct(def) {
-      var stack = makeStack(def.base, def.count || 1, 0);
+      var stack = makeStack(def.base, def.count || 1, def.meta || 0);
       var tag = newNbt("net.minecraft.nbt.NBTTagCompound");
       var disp = newNbt("net.minecraft.nbt.NBTTagCompound");
       setS(disp, "Name", (def.color ? SEC + def.color : "") + def.name);
@@ -682,7 +686,7 @@
            that colours dyed leather armour; for our items it answers red.
        Ours = a golden sword or Nether brick that carries NBT (only this mod makes those), or a stack named Redsteel Sword / Over Blade /
        Redsteel Ingot. "/forge tint all" paints EVERY item red for a test: if everything turns red the hooks work. UNVERIFIED in the game. */
-    var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel (Sword|Ingot|Pickaxe|Axe|Shovel|Hoe|Bow|Helmet|Chestplate|Leggings|Boots)|Over Blade/, tintOn = true, tintAll = false;
+    var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel (Sword|Ingot|Block|Pickaxe|Axe|Shovel|Hoe|Bow|Helmet|Chestplate|Leggings|Boots)|Over Blade/, tintOn = true, tintAll = false;
     var tintInfo = { state: "not tried", hooked: [], hits: 0, errors: 0, seen: 0, ours: 0, calls: {}, sig: "" };
     var tintCache = typeof WeakMap === "function" ? new WeakMap() : null;
     var goldRaw, brickRaw, refTries = 0;
@@ -981,20 +985,24 @@
       try { var t = st.getTagCompound(); return !!(t && t.hasKey(ModAPI.util.str(BLOCK_MARKER), 1)); }
       catch (e) { try { return /^Redsteel Block$/.test(kit.jstr(kit.wrap(st).getDisplayName()).replace(/\u00a7./g, "")); } catch (e2) { return false; } }
     }
-    /** How many Redsteel Blocks the player carries (slots 0-35), or -1 if the inventory cannot be read. */
-    function markedBlocks() {
+    /** The Redsteel Blocks (carrying the marker tag) the player carries in slots 0-35: { now } built on red sandstone, { old } built on the Block of Redstone (v14); null if unreadable. */
+    function markedCounts() {
       try {
-        var arr = ModAPI.player.inventory.mainInventory, it = kit.itemRaw("redstone_block"), n = 0;
-        if (!arr) return -1;
-        for (var i = 0; i < 36; i++) {
-          var st = arr[i];
+        var arr = ModAPI.player.inventory.mainInventory, itNow = kit.itemRaw("red_sandstone"), itOld = kit.itemRaw(LEGACY_BLOCK), c = { now: 0, old: 0 }, i, st, it;
+        if (!arr) return null;
+        for (i = 0; i < 36; i++) {
+          st = arr[i];
           if (!st) continue;
-          if (raw(st.getItem()) !== it) continue;
-          if (isMarked(st)) n += stackCount(st);
+          it = raw(st.getItem());
+          if (it !== itNow && it !== itOld) continue;
+          if (!isMarked(st)) continue;
+          if (it === itNow) c.now += stackCount(st); else c.old += stackCount(st);
         }
-        return n;
-      } catch (e) { return -1; }
+        return c;
+      } catch (e) { return null; }
     }
+    /** How many Redsteel Blocks the player carries in all, or -1 if the inventory cannot be read. */
+    function markedBlocks() { var c = markedCounts(); return c ? c.now + c.old : -1; }
     function inv() { return ModAPI.player.inventory; }
     function selectedSlot() {
       var i = inv(), n = i.currentItem;
@@ -1112,7 +1120,7 @@
         var c = costOf(r), parts = Object.keys(c).map(function (k) { return c[k] + " " + (k === INGOT_ITEM ? "ingot" : k); });
         say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
       });
-      say(S + "7Redsteel Block: 9 ingots (a full 3x3), red with no texture pack. It is built on a Block of Redstone, so placed it is one (it gives off redstone power); broken, it drops a plain one. /forge unblock [n] gives 9 ingots per block back.");
+      say(S + "7Redsteel Block: 9 ingots (a full 3x3). It is a block of smooth red sandstone (painted red in your hand): the redsteel portal in realm.js needs exactly these, plain redstone blocks do not work. /forge unblock [n] gives 9 ingots per block back.");
       say(S + "7Tools and bow: red, no enchantments (no shimmer). Holding a pickaxe, axe, shovel or hoe gives Haste. The bow shoots like any bow (Power would be an enchantment). Iron cannot mine obsidian.");
       say(S + "7Armour: iron model, no enchantments (no shimmer), +100 max health per piece (420 in all). All four worn = Resistance V + Regeneration III + Water Breathing. /forge bonus off, /forge heal.");
       say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
@@ -1144,10 +1152,15 @@
       }
       if (free) { say(S + "7Free mode: giving the ingots without taking a block."); giveIngotsFor(n, false); return; }
       if ((isCreative() ? 1 : readGameMode()) === 3) { say(S + "cYou are in Spectator mode: switch to Survival or Creative first (nothing was taken)."); return; }     /* the ingots could not be given there */
-      var have = markedBlocks();
-      if (have < 0) { say(S + "cCannot read your inventory, so I cannot look for Redsteel Blocks. Use /forge free to skip the check."); return; }
-      if (have < n) { say(S + "cYou carry " + have + " Redsteel Block(s), not " + n + ". A block you placed and broke again is a plain Block of Redstone, which cannot be turned into ingots."); return; }
-      try { sendCmd("/clear @p redstone_block 0 " + n + " {" + BLOCK_MARKER + ":1b}"); } catch (e) { say(S + "cCould not take the block(s): " + (e && e.message || e)); return; }
+      var cnt = markedCounts();
+      if (!cnt) { say(S + "cCannot read your inventory, so I cannot look for Redsteel Blocks. Use /forge free to skip the check."); return; }
+      var have = cnt.now + cnt.old;
+      if (have < n) { say(S + "cYou carry " + have + " Redsteel Block(s), not " + n + ". A block you placed and broke again is a plain red sandstone block, which cannot be turned into ingots."); return; }
+      var takeNow = Math.min(n, cnt.now), takeOld = n - takeNow;
+      try {
+        if (takeNow) sendCmd("/clear @p red_sandstone -1 " + takeNow + " {" + BLOCK_MARKER + ":1b}");
+        if (takeOld) sendCmd("/clear @p " + LEGACY_BLOCK + " 0 " + takeOld + " {" + BLOCK_MARKER + ":1b}");          /* the old kind (v14) */
+      } catch (e) { say(S + "cCould not take the block(s): " + (e && e.message || e)); return; }
       unblock = { n: n, before: have, at: ticksIn + 12, tries: 0 };
       say(S + "7Taking " + n + " Redsteel Block(s)...");
     }
@@ -1316,7 +1329,7 @@
         if (!reg.older) { try { reg.older = !!ModAPI.__redsteelDone; } catch (e) { /* ignore */ } }
         if (reg.older && !reg.olderTold && ticksIn === 60) {
           reg.olderTold = true;
-          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=14), and reload the page.");
+          say(S + "cAn OLDER Redsteel mod is loaded too. I made its recipes safe, but please open Mods, click Delete next to the older redsteel entry (the one that is not ?v=15), and reload the page.");
         }
         if (!(reg.client && reg.client.ok) && reg.tries < 40 && ticksIn - lastTry >= 10) { lastTry = ticksIn; registerClient(); }
         if (ticksIn === PROBE_DELAY_TICKS) startProbe();

@@ -15,7 +15,7 @@ function makeRealm(o) {
     'iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots'];
   const items = {}, blocks = {}, blockItems = {};
   itemNames.forEach(n => { items[n] = mk({ name: n }); });
-  ['redstone_block', 'iron_block'].forEach(n => { blocks[n] = mk({ name: n }); blockItems[n] = mk({ name: n, isBlockItem: true }); });
+  ['redstone_block', 'iron_block', 'red_sandstone'].forEach(n => { blocks[n] = mk({ name: n }); blockItems[n] = mk({ name: n, isBlockItem: true }); });
   const tagType = (v, t) => ({ type: t, v });
   function Tag() {
     const t = { map: {}, getRef() { return this; } };
@@ -183,7 +183,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 12, 'client registered 12 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v14 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v15 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 12, 'server registered 12 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -347,7 +347,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v14', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 12 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v15', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 12 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -401,9 +401,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v14/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v15/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v14 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v15 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -419,16 +419,16 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v14/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
-  console.log('v14: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
+  assert.ok(/REDSTEEL REPORT v15/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  console.log('v15: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v14/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v15/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v14 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
-  console.log('v14: clean game: green banner, guard "unavailable" without the hook: ok');
+  assert.ok(g.banners.some(b => /Redsteel v15 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  console.log('v15: clean game: green banner, guard "unavailable" without the hook: ok');
 }
 // ================================================================ v7: the red tint (no texture pack needed), two independent hooks
 {
@@ -492,7 +492,7 @@ console.log('REDSTEEL TEST: PASSED');
   // 11. a second copy of the mod does not wrap the wrappers again
   const before = H.nmcre_RenderItem_renderModel, beforeC = H.nmi_Item_getColorFromItemStack; delete require.cache[FILE]; global.ModAPI = g.client.api; require(FILE);
   assert.strictEqual(H.nmcre_RenderItem_renderModel, before, 'already wrapped: left alone'); assert.strictEqual(H.nmi_Item_getColorFromItemStack, beforeC, 'colour hook too');
-  console.log('v14: red tint: two hooks, ours by item or name, others untouched, name read once, off/on/test mode, counters, report, no double wrapping: ok');
+  console.log('v15: red tint: two hooks, ours by item or name, others untouched, name read once, off/on/test mode, counters, report, no double wrapping: ok');
 }
 // only the colour hook exists (a game that names the draw function differently): still hooked, and it says so
 {
@@ -503,7 +503,7 @@ console.log('REDSTEEL TEST: PASSED');
 {
   const g = boot({ client: { preload: (R, api) => { api.hooks.methods.something_else = function () {}; } } });
   g.type('/forge version'); assert.ok(g.plain().some(t => /red tint on: unavailable \(no RenderItem\.renderModel \/ Item\.getColorFromItemStack in the hook table\)/.test(t)), g.plain().slice(-2).join(' | '));
-  console.log('v14: only one hook / no hook found: reported, nothing breaks: ok');
+  console.log('v15: only one hook / no hook found: reported, nothing breaks: ok');
 }
 // ================================================================ v8: the armour (health, knockback resistance, speed, enchantments) and the set bonus
 {
@@ -528,7 +528,7 @@ console.log('REDSTEEL TEST: PASSED');
   g.startServer(); const srv = {}; g.server.recipes.forEach(r => { if (r.out && r.out.tag && r.out.tag.map.display) srv[r.out.tag.map.display.v.map.Name.v.replace(/§./g, '')] = r; });
   assert.ok(srv['Redsteel Chestplate'] && srv['Redsteel Chestplate'].out.tag.map.AttributeModifiers.v.items.length === 2, 'server has the armour modifiers too');
   const m = require(FILE); ['helmet', 'chestplate', 'leggings', 'boots'].forEach(k => { const c = m.giveCommand(m.findRecipe(k), 1); assert.ok(c.ok && c.len <= 100 && c.cmd.indexOf(SEC) < 0, k + ' /give: ' + c.cmd + ' ' + c.len); });
-  console.log('v14: armour: iron model, NO enchantments, +100 health each (+knockback immunity, +speed), ' + count + ' modifiers with unique uuids, server side, /give fallback fits: ok');
+  console.log('v15: armour: iron model, NO enchantments, +100 health each (+knockback immunity, +speed), ' + count + ' modifiers with unique uuids, server side, /give fallback fits: ok');
 }
 {
   // the set bonus: all four pieces worn (armorInventory is boots, leggings, chestplate, helmet) -> Resistance V + Regeneration III + a heal, once
@@ -561,9 +561,9 @@ console.log('REDSTEEL TEST: PASSED');
   // armour that cannot be read: nothing happens, and it says why
   const g4 = boot({}); g4.client.api.player.inventory.armorInventory = undefined; g4.tick(100); g4.type('/forge version');
   assert.strictEqual(g4.client.sent.filter(c => /^\/effect/.test(c)).length, 0); assert.ok(g4.plain().some(t => /armour set bonus on, not active, armour cannot read armorInventory/.test(t)), g4.plain().slice(-3).join(' | '));
-  console.log('v14: set bonus: applied once when complete, removed when a piece comes off, off/on, quiet refresh, never for a partial set, unreadable armour reported, /forge heal: ok');
+  console.log('v15: set bonus: applied once when complete, removed when a piece comes off, off/on, quiet refresh, never for a partial set, unreadable armour reported, /forge heal: ok');
 }
-// ================================================================ v14: NO Redsteel product is enchanted (nothing shimmers, no enchantment list), every tool is iron-based
+// ================================================================ v15: NO Redsteel product is enchanted (nothing shimmers, no enchantment list), every tool is iron-based
 {
   const g = boot({}); g.tick(5);
   const by = {}; g.client.recipes.forEach(r => { if (r.out && r.out.tag && r.out.tag.map.display) by[r.out.tag.map.display.v.map.Name.v.replace(/§./g, '')] = r; });
@@ -585,7 +585,7 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(sharp, 1);
   // all ids used by the /give fallback exist
   ['iron_shovel', 'iron_axe', 'iron_hoe'].forEach(n => assert.ok(m.giveCommand(m.findRecipe(n.replace('iron_', '')), 1).cmd.indexOf('/give @p ' + { iron_shovel: 256, iron_axe: 258, iron_hoe: 292 }[n]) === 0, n + ' id'));
-  console.log('v14: 12 products, none enchanted (nothing shimmers), tools are iron items, bow is a bow, all unbreakable, server too, /give fallback fits: ok');
+  console.log('v15: 12 products, none enchanted (nothing shimmers), tools are iron items, bow is a bow, all unbreakable, server too, /give fallback fits: ok');
 }
 // ================================================================ v11: the Redsteel Pickaxe (iron, red, no enchantments) and its Haste while held
 {
@@ -613,7 +613,7 @@ console.log('REDSTEEL TEST: PASSED');
   g.type('/forge report'); assert.ok(/pickaxe Haste ACTIVE \(hand: Redsteel Pickaxe\), applied \d+x, removed \d+x/.test(g.panels[g.panels.length - 1]), 'report');
   // a hotbar that cannot be read: nothing happens
   const g2 = boot({}); g2.client.api.player.inventory.currentItem = 'x'; g2.tick(100); assert.strictEqual(g2.client.sent.filter(c => /^\/effect @p 3 /.test(c)).length, 0);
-  console.log('v14: Redsteel Pickaxe: iron, no enchantments, painted red; Haste only while held, no flicker, off after 2 s, slot switch, bonus off/on, quiet refresh, unreadable hotbar: ok');
+  console.log('v15: Redsteel Pickaxe: iron, no enchantments, painted red; Haste only while held, no flicker, off after 2 s, slot switch, bonus off/on, quiet refresh, unreadable hotbar: ok');
 }
 // ================================================================ v12: Redsteel armour is red on the BODY too (LayerArmorBase.renderLayer)
 {
@@ -653,7 +653,7 @@ console.log('REDSTEEL TEST: PASSED');
   g2.type('/forge version'); const line = g2.plain().filter(t => /worn armour:/.test(t)).pop();
   assert.ok(/worn armour: hooked 1 armour-draw function\(s\), drawn 1 times, painted 1, errors 0 \(\$colorG\/\$colorB\)/.test(line), line);
   g2.type('/forge report'); const rep2 = g2.panels[g2.panels.length - 1]; assert.ok(/worn armour: hooked 1 armour-draw function\(s\)/.test(rep2), 'the report has the worn-armour status'); assert.ok(/item-drawing hook names in this game: .*nmcrel_LayerArmorBase_renderLayer/.test(rep2), 'and lists the armour-draw hook name it can see');
-  console.log('v14: worn armour: each slot painted red only during its own draw call and restored, other armour untouched, errors never break drawing or leave the colours red, off/on/test mode, counters: ok');
+  console.log('v15: worn armour: each slot painted red only during its own draw call and restored, other armour untouched, errors never break drawing or leave the colours red, off/on/test mode, counters: ok');
 }
 // the colour fields have different names (or are missing): nothing is painted, it says so, drawing still works
 {
@@ -668,7 +668,7 @@ console.log('REDSTEEL TEST: PASSED');
   // a second copy of the mod does not wrap the wrapper again
   const g4 = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcrel_LayerArmorBase_renderLayer = function () {}; } } }); const before = g4.client.api.hooks.methods.nmcrel_LayerArmorBase_renderLayer;
   delete require.cache[FILE]; global.ModAPI = g4.client.api; require(FILE); assert.strictEqual(g4.client.api.hooks.methods.nmcrel_LayerArmorBase_renderLayer, before, 'already wrapped: left alone');
-  console.log('v14: unknown colour fields / no such function / second copy: reported or left alone, nothing breaks: ok');
+  console.log('v15: unknown colour fields / no such function / second copy: reported or left alone, nothing breaks: ok');
 }
 {
   // Haste while holding ANY Redsteel digging tool (pickaxe, axe, shovel, hoe), never for the bow or the sword
@@ -682,48 +682,48 @@ console.log('REDSTEEL TEST: PASSED');
     g.client.inv[0] = hand('Iron Sword'); g.tick(60); assert.strictEqual(haste()[haste().length - 1], '/effect @p 3 0', k + ' put away: Haste off');
   });
   ['Bow', 'Sword', 'Helmet', 'Ingot'].forEach(k => { const t0 = haste().length; g.client.inv[0] = hand('Redsteel ' + k); g.tick(80); assert.strictEqual(haste().length, t0, k + ' in hand: no Haste'); });
-  console.log('v14: Haste for pickaxe, axe, shovel and hoe (no flicker between them), none for the bow, sword, armour or ingot: ok');
+  console.log('v15: Haste for pickaxe, axe, shovel and hoe (no flicker between them), none for the bow, sword, armour or ingot: ok');
 }
 {
   // every Redsteel product is painted red by its name (icon and hand)
   const TINT = 0xFFFF3C3C | 0, seen = [];
   const g = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcre_RenderItem_renderModel = function ($this, model, color, stack) { seen.push(color); return 1; }; } } });
   const H = g.client.api.hooks.methods;
-  ['Sword', 'Ingot', 'Pickaxe', 'Axe', 'Shovel', 'Hoe', 'Bow', 'Helmet', 'Chestplate', 'Leggings', 'Boots'].forEach(k => {
+  ['Sword', 'Ingot', 'Block', 'Pickaxe', 'Axe', 'Shovel', 'Hoe', 'Bow', 'Helmet', 'Chestplate', 'Leggings', 'Boots'].forEach(k => {
     seen.length = 0; H.nmcre_RenderItem_renderModel(null, {}, -1, { $stackTagCompound: {}, getDisplayName() { return SEC + 'cRedsteel ' + k; }, getRef() { return this; } });
     assert.strictEqual(seen[0], TINT, 'Redsteel ' + k + ' is painted red'); });
   seen.length = 0; H.nmcre_RenderItem_renderModel(null, {}, -1, { $stackTagCompound: {}, getDisplayName() { return 'Iron Axe'; }, getRef() { return this; } }); assert.strictEqual(seen[0], -1, 'an ordinary axe is not');
-  console.log('v14: all 11 Redsteel products are painted red by name, an ordinary axe is not: ok');
+  console.log('v15: all 12 Redsteel products are painted red by name, an ordinary axe is not: ok');
 }
-// ================================================================ v14: the Redsteel Block (9 ingots, built on a Block of Redstone, hidden marker, /forge block, /forge unblock)
+// ================================================================ v15: the Redsteel Block (9 ingots, built on smooth red sandstone so that plain redstone is not it, hidden marker, /forge block, /forge unblock)
 {
   const m = require(FILE), rec = m.findRecipe('block');
-  // the pure side: 9 ingots, the Block of Redstone, the marker, a /give fallback that fits
-  assert.deepStrictEqual(m.costOf(rec), { netherbrick: 9 }); assert.deepStrictEqual(rec.rows, ['III', 'III', 'III']); assert.strictEqual(rec.out.base, 'redstone_block'); assert.strictEqual(rec.out.marker, 'RedsteelBlock');
-  const gv = m.giveCommand(rec, 1); assert.strictEqual(gv.cmd, '/give @p 152 1 0 {display:{Name:"Redsteel Block"},RedsteelBlock:1b}'); assert.ok(gv.ok && gv.len <= 100 && gv.cmd.indexOf(SEC) < 0); assert.deepStrictEqual(gv.dropped, []);
+  // the pure side: 9 ingots, smooth red sandstone (block 179, damage 2), the marker, a /give fallback that fits
+  assert.deepStrictEqual(m.costOf(rec), { netherbrick: 9 }); assert.deepStrictEqual(rec.rows, ['III', 'III', 'III']); assert.strictEqual(rec.out.base, 'red_sandstone'); assert.strictEqual(rec.out.meta, 2, 'smooth'); assert.notStrictEqual(rec.out.base, 'redstone_block', 'a placed Redsteel Block must not be a redstone block'); assert.strictEqual(rec.out.marker, 'RedsteelBlock');
+  const gv = m.giveCommand(rec, 1); assert.strictEqual(gv.cmd, '/give @p 179 1 2 {display:{Name:"Redsteel Block"},RedsteelBlock:1b}'); assert.ok(gv.ok && gv.len <= 100 && gv.cmd.indexOf(SEC) < 0); assert.deepStrictEqual(gv.dropped, []);
   assert.deepStrictEqual(m.clearCommands(m.costTimes(rec, 2)), ['/clear @p netherbrick 0 18']);
-  const spec = m.makeSpec().find(x => x.key === 'block'); assert.deepStrictEqual(spec.ing, { I: 'netherbrick' }); assert.strictEqual(spec.out.marker, 'RedsteelBlock'); assert.strictEqual(spec.out.count, 1);
+  const spec = m.makeSpec().find(x => x.key === 'block'); assert.deepStrictEqual(spec.ing, { I: 'netherbrick' }); assert.strictEqual(spec.out.marker, 'RedsteelBlock'); assert.strictEqual(spec.out.count, 1); assert.deepStrictEqual([spec.out.base, spec.out.meta], ['red_sandstone', 2]);
   // no other recipe has the same shape (a full 3 x 3 of one item), and no recipe turns a redstone block back into ingots (vanilla already makes redstone dust from it; recipes ignore NBT)
   m.RECIPES.forEach(r => { if (r.key !== 'block') assert.ok(r.rows.join('') !== 'IIIIIIIII', r.key + ' does not clash with the block shape'); });
   assert.ok(!m.RECIPES.some(r => r.key === 'unblock' || (r.out.base === 'netherbrick' && Object.keys(r.ing).some(k => r.ing[k] === 'redstone_block' && r.rows.join('').length < 9))), 'no reverse recipe');
 
-  // the registered recipe (client and server): the output is a red-named Block of Redstone with the marker and nothing else
+  // the registered recipe (client and server): the output is a red-named block of smooth red sandstone with the marker and nothing else
   const g = boot({}); g.startServer(); g.tick(5);
   const find = (list) => list.find(r => r.out && r.out.tag && r.out.tag.map.display && /Redsteel Block$/.test(r.out.tag.map.display.v.map.Name.v));
   [['client', g.client.recipes], ['server', g.server.recipes]].forEach(([where, list]) => {
     const r = find(list); assert.ok(r, where + ' has the Redsteel Block recipe'); assert.strictEqual(r.w, 3); assert.strictEqual(r.h, 3);
     assert.strictEqual(r.ing.map(s => (s ? s.item.name : '.')).join(','), Array(9).fill('netherbrick').join(','), where + ': nine ingots');
-    assert.strictEqual(r.out.item.name, 'redstone_block'); assert.deepStrictEqual(dump(r.out.tag), { display: { Name: 'string:' + SEC + 'cRedsteel Block' }, RedsteelBlock: 'byte:1' }, where + ': red name + marker, no enchantments, no attributes, no Unbreakable');
+    assert.strictEqual(r.out.item.name, 'red_sandstone'); assert.strictEqual(r.out.meta, 2, where + ': smooth red sandstone'); assert.deepStrictEqual(dump(r.out.tag), { display: { Name: 'string:' + SEC + 'cRedsteel Block' }, RedsteelBlock: 'byte:1' }, where + ': red name + marker, no enchantments, no attributes, no Unbreakable');
     assert.strictEqual(r.out.stackSize, 1);
   });
   // /forge lists it
-  g.type('/forge'); assert.ok(g.plain().some(l => / block: 9 ingot {2}\[III\|III\|III\]/.test(l)), g.plain().join('|')); assert.ok(g.plain().some(l => /Redsteel Block: 9 ingots .*built on a Block of Redstone.*gives off redstone power.*\/forge unblock/.test(l)));
+  g.type('/forge'); assert.ok(g.plain().some(l => / block: 9 ingot {2}\[III\|III\|III\]/.test(l)), g.plain().join('|')); assert.ok(g.plain().some(l => /Redsteel Block: 9 ingots .*a block of smooth red sandstone.*plain redstone blocks do not work.*\/forge unblock/.test(l)));
 
   // /forge block: 8 ingots are not enough, 9 are; the result is a marked, red-named stack and exactly 9 ingots are taken
   giveStack(g, 5, 'netherbrick', 8); let before = g.client.sent.length;
   g.type('/forge block'); assert.ok(g.plain().some(l => /Not enough for 1 Redsteel Block: 1 more netherbrick \(have 8, need 9\)/.test(l)), g.plain().join('|')); assert.deepStrictEqual(g.client.sent.slice(before), ['/forge block'], 'nothing taken, nothing given');
   giveStack(g, 5, 'netherbrick', 9); g.client.inv[0] = null; g.type('/forge block'); g.tick(60);
-  assert.strictEqual(g.client.packets.length, 1); { const st = g.client.packets[0].st; assert.strictEqual(st.item.name, 'redstone_block'); assert.deepStrictEqual(dump(st.tag), { display: { Name: 'string:' + SEC + 'cRedsteel Block' }, RedsteelBlock: 'byte:1' }); assert.strictEqual(st.stackSize, 1); }
+  assert.strictEqual(g.client.packets.length, 1); { const st = g.client.packets[0].st; assert.strictEqual(st.item.name, 'red_sandstone'); assert.strictEqual(st.meta, 2); assert.deepStrictEqual(dump(st.tag), { display: { Name: 'string:' + SEC + 'cRedsteel Block' }, RedsteelBlock: 'byte:1' }); assert.strictEqual(st.stackSize, 1); }
   assert.ok(g.client.sent.indexOf('/clear @p netherbrick 0 9') >= 0, '9 ingots taken'); assert.strictEqual(count(g, 'netherbrick'), 0); assert.ok(g.plain().some(l => /Redsteel Block ready \(A\)/.test(l))); noBad(g);
   // /forge block 2 needs 18; bad counts are explained
   giveStack(g, 6, 'netherbrick', 17); before = g.client.sent.length; g.type('/forge block 2'); assert.ok(g.plain().some(l => /Not enough for 2 Redsteel Block: 1 more netherbrick \(have 17, need 18\)/.test(l)));
@@ -732,24 +732,24 @@ console.log('REDSTEEL TEST: PASSED');
   // the block is NOT painted by the tint hooks (it is red by itself; a tint on top would turn it dark), the other products are
   { const seen = []; const g2 = boot({ client: { preload: (R, api) => { api.hooks.methods.nmcre_RenderItem_renderModel = function ($this, model, color, stack) { seen.push(color); return 1; }; } } });
     const H = g2.client.api.hooks.methods, mk = (name) => ({ $stackTagCompound: {}, getDisplayName() { return SEC + 'c' + name; }, getRef() { return this; } });
-    seen.length = 0; H.nmcre_RenderItem_renderModel(null, {}, -1, mk('Redsteel Block')); assert.strictEqual(seen[0], -1, 'the Redsteel Block is not tinted'); seen.length = 0; H.nmcre_RenderItem_renderModel(null, {}, -1, mk('Redsteel Sword')); assert.strictEqual(seen[0], 0xFFFF3C3C | 0, 'the sword still is'); }
+    seen.length = 0; H.nmcre_RenderItem_renderModel(null, {}, -1, mk('Redsteel Block')); assert.strictEqual(seen[0], 0xFFFF3C3C | 0, 'the Redsteel Block item is painted red (smooth red sandstone is orange, the paint makes it red)'); seen.length = 0; H.nmcre_RenderItem_renderModel(null, {}, -1, mk('Redsteel Sword')); assert.strictEqual(seen[0], 0xFFFF3C3C | 0, 'the sword still is'); }
 }
 {
   // /forge unblock, end to end: craft a marked block, mix it with plain Blocks of Redstone, turn it back into 9 ingots
   const mkG = () => { const g = boot({}); g.startServer(); g.tick(5); return g; };
   const marked = (g, slot, n) => { const st = Object.assign({}, g.client.recipes.find(r => r.out && r.out.tag && r.out.tag.map.display && /Redsteel Block$/.test(r.out.tag.map.display.v.map.Name.v)).out); st.stackSize = n; st.getRef = function () { return this; }; g.client.inv[slot] = st; return st; };
   let g = mkG(); let before = g.client.sent.length;
-  g.type('/forge unblock'); assert.ok(g.plain().some(l => /You carry 0 Redsteel Block\(s\), not 1\. A block you placed and broke again is a plain Block of Redstone/.test(l)), g.plain().join('|')); assert.deepStrictEqual(g.client.sent.slice(before), ['/forge unblock'], 'nothing taken, nothing given');
-  giveStack(g, 3, 'redstone_block', 64); g.type('/forge unblock'); assert.ok(g.plain().filter(l => /You carry 0 Redsteel Block/.test(l)).length === 2, 'a plain Block of Redstone is not a Redsteel Block'); assert.ok(!g.client.sent.some(c => /^\/clear/.test(c)));
+  g.type('/forge unblock'); assert.ok(g.plain().some(l => /You carry 0 Redsteel Block\(s\), not 1\. A block you placed and broke again is a plain red sandstone block/.test(l)), g.plain().join('|')); assert.deepStrictEqual(g.client.sent.slice(before), ['/forge unblock'], 'nothing taken, nothing given');
+  giveStack(g, 3, 'redstone_block', 64); g.type('/forge unblock'); assert.ok(g.plain().filter(l => /You carry 0 Redsteel Block/.test(l)).length === 2, 'a plain Block of Redstone is not a Redsteel Block (and neither is plain red sandstone)'); assert.ok(!g.client.sent.some(c => /^\/clear/.test(c)));
   ['0', '8', 'x', '-1'].forEach(a => { g.type('/forge unblock ' + a); }); assert.ok(g.plain().filter(l => /How many\? 1 to 7 .*\/forge unblock 2/.test(l)).length === 4);
   // one marked block + 64 plain ones: exactly the marked block is taken (the clear carries the marker), the plain stack stays whole, 9 ingots arrive
   marked(g, 4, 1); g.client.inv[0] = null; before = g.client.sent.length; g.type('/forge unblock'); g.tick(100);
-  assert.ok(g.client.sent.indexOf('/clear @p redstone_block 0 1 {RedsteelBlock:1b}') >= 0, 'the clear names the marker: ' + g.client.sent.slice(before).join(' | ')); noBad(g);
+  assert.ok(g.client.sent.indexOf('/clear @p red_sandstone -1 1 {RedsteelBlock:1b}') >= 0, 'the clear names the marker: ' + g.client.sent.slice(before).join(' | ')); noBad(g);
   assert.strictEqual(g.client.inv[3].stackSize, 64, 'the 64 plain redstone blocks are untouched'); assert.strictEqual(g.client.inv[4], null, 'the Redsteel Block is gone');
   assert.strictEqual(g.client.packets.length, 1, 'one stack of ingots'); assert.strictEqual(g.client.packets[0].st.item.name, 'netherbrick'); assert.strictEqual(g.client.packets[0].st.stackSize, 9); assert.ok(g.plain().some(l => /9 Redsteel Ingot\(s\) ready \(A\)/.test(l)), g.plain().join('|'));
-  assert.ok(g.client.sent.indexOf('/clear @p redstone_block 0 1 {RedsteelBlock:1b}') < g.client.sent.indexOf('/gamemode 1'), 'the block is taken BEFORE the ingots are given');
+  assert.ok(g.client.sent.indexOf('/clear @p red_sandstone -1 1 {RedsteelBlock:1b}') < g.client.sent.indexOf('/gamemode 1'), 'the block is taken BEFORE the ingots are given');
   // three blocks, ask for 2: 18 ingots, one block left
-  g = mkG(); marked(g, 4, 3); g.client.inv[0] = null; g.type('/forge unblock 2'); g.tick(100); assert.strictEqual(g.client.inv[4].stackSize, 1); assert.strictEqual(g.client.packets[0].st.stackSize, 18); assert.ok(g.client.sent.indexOf('/clear @p redstone_block 0 2 {RedsteelBlock:1b}') >= 0);
+  g = mkG(); marked(g, 4, 3); g.client.inv[0] = null; g.type('/forge unblock 2'); g.tick(100); assert.strictEqual(g.client.inv[4].stackSize, 1); assert.strictEqual(g.client.packets[0].st.stackSize, 18); assert.ok(g.client.sent.indexOf('/clear @p red_sandstone -1 2 {RedsteelBlock:1b}') >= 0);
   g.type('/forge unblock 2'); assert.ok(g.plain().some(l => /You carry 1 Redsteel Block\(s\), not 2/.test(l)));
   // the game does NOT take the block (the clear does nothing): NO ingots are given (otherwise this would be a free-ingot glitch), and it says so
   g = mkG(); g.client.clearDoesNothing = true; marked(g, 4, 1); g.client.inv[0] = null; g.type('/forge unblock'); g.tick(200);
@@ -758,6 +758,17 @@ console.log('REDSTEEL TEST: PASSED');
   // a slow game: the block leaves the inventory only after a while (3 retries of 12 ticks): still fine; and nobody gets it twice
   g = mkG(); marked(g, 4, 1); g.client.inv[0] = null; const real = g.client.inv[4]; g.client.clearDoesNothing = true; g.type('/forge unblock'); g.tick(20); g.client.inv[4] = null; g.client.clearDoesNothing = false; g.tick(100);
   assert.strictEqual(g.client.packets.length, 1, 'given exactly once'); assert.strictEqual(g.client.packets[0].st.stackSize, 9);
+  // plain red sandstone is not a Redsteel Block (only the item that carries the marker is)
+  g = mkG(); giveStack(g, 3, 'red_sandstone', 64); g.type('/forge unblock'); assert.ok(g.plain().some(l => /You carry 0 Redsteel Block/.test(l)), 'plain red sandstone is not a Redsteel Block'); assert.ok(!g.client.sent.some(c => /^\/clear/.test(c)));
+  // a Redsteel Block of the old kind (v14 built it on the Block of Redstone) is still taken back: exactly the marked ones of either kind, the new kind first, plain redstone untouched
+  const legacy = (g2, slot, n) => { const st = marked(g2, slot, n); st.item = g2.client.blockItems.redstone_block; st.getItem = function () { return this.item; }; return st; };
+  g = mkG(); legacy(g, 4, 2); giveStack(g, 3, 'redstone_block', 64); g.client.inv[0] = null; g.type('/forge unblock'); g.tick(100);
+  assert.ok(g.client.sent.includes('/clear @p redstone_block 0 1 {RedsteelBlock:1b}') && !g.client.sent.some(c => /^\/clear @p red_sandstone/.test(c)), 'only the old kind is cleared when that is all there is: ' + g.client.sent.filter(c => /clear/.test(c)).join(' | '));
+  assert.strictEqual(g.client.inv[3].stackSize, 64, 'plain redstone blocks are untouched'); assert.strictEqual(g.client.inv[4].stackSize, 1); assert.strictEqual(g.client.packets[0].st.stackSize, 9);
+  g = mkG(); marked(g, 4, 1); legacy(g, 5, 2); g.client.inv[0] = null; g.type('/forge unblock 2'); g.tick(100);
+  assert.ok(g.client.sent.includes('/clear @p red_sandstone -1 1 {RedsteelBlock:1b}') && g.client.sent.includes('/clear @p redstone_block 0 1 {RedsteelBlock:1b}'), 'one of each kind: ' + g.client.sent.filter(c => /clear/.test(c)).join(' | '));
+  assert.strictEqual(g.client.inv[4], null); assert.strictEqual(g.client.inv[5].stackSize, 1); assert.strictEqual(g.client.packets[0].st.stackSize, 18);
+  g = mkG(); marked(g, 4, 1); legacy(g, 5, 1); g.client.inv[0] = null; g.type('/forge unblock'); g.tick(100); assert.strictEqual(g.client.sent.filter(c => /^\/clear @p (red_sandstone|redstone_block) .*RedsteelBlock/.test(c)).length, 1, 'with one of each and one asked for: only the new kind is taken'); assert.strictEqual(g.client.inv[5].stackSize, 1);
   // busy, and leaving the world cancels a pending unblock
   g = mkG(); marked(g, 4, 2); g.client.inv[0] = null; g.type('/forge unblock'); g.type('/forge unblock'); assert.ok(g.plain().some(l => /Busy: wait a moment/.test(l))); g.tick(100); assert.strictEqual(g.client.packets.length, 1); assert.strictEqual(g.client.inv[4].stackSize, 1, 'the second request was ignored: one block taken');
   // spectator mode: refused BEFORE anything is taken
@@ -769,6 +780,6 @@ console.log('REDSTEEL TEST: PASSED');
   // the ingots cannot be given after the block was taken: the block is given back
   g = mkG(); marked(g, 4, 1); g.client.inv[0] = null; g.type('/forge unblock'); g.tick(5); g.client.clientMode = 3; g.client.mode = 3; g.tick(100);   /* spectator mode starts after the block was taken */
   assert.ok(g.plain().some(l => /Could not give the ingots \(.*Spectator.*\)\. Giving the block\(s\) back\.\.\./.test(l)), g.plain().join('|')); assert.ok(g.plain().some(l => /Could not give the blocks back either \(.*\)\. Type \/forge free, then \/forge block 1/.test(l)), 'and says how to get them back');
-  console.log('v14: Redsteel Block: 9 ingots in a full 3x3 -> a red-named Block of Redstone with a hidden marker (client + server), a /give fallback that fits, no reverse recipe, not tinted, /forge block [n]; /forge unblock takes exactly the marked blocks FIRST, gives 9 ingots each only after they are really gone, never twice, refuses in spectator mode, free mode, unreadable inventory, gives the block back if the ingots fail: ok');
+  console.log('v15: Redsteel Block: 9 ingots in a full 3x3 -> a red-named Block of Redstone with a hidden marker (client + server), a /give fallback that fits, no reverse recipe, painted red as an item, /forge block [n]; /forge unblock takes exactly the marked blocks FIRST, gives 9 ingots each only after they are really gone, never twice, refuses in spectator mode, free mode, unreadable inventory, gives the block back if the ingots fail: ok');
 }
-console.log('REDSTEEL v14 TESTS: PASSED');
+console.log('REDSTEEL v15 TESTS: PASSED');
