@@ -1,4 +1,4 @@
-// Sky Realm v7 (realm.js): a parkour course of floating islands that is built as you go.
+// Sky Realm v8 (realm.js): a parkour course of floating islands that is built as you go.
 // Part A tests the pure code (the jump physics, the course generator, the commands, the lighting-cost model) with a tiny Minecraft 1.8 block engine.
 // Part B runs the mod against a mock ModAPI with a controllable clock: building, the gate, walking the course, falling, checkpoints, reloads, the safety brakes.
 const assert = require('assert'), path = require('path');
@@ -171,12 +171,14 @@ function boot(o) {
   const R = { chat: [], sent: [], at: [], atMs: [], pos: [], listeners: {}, banners: [], store: Object.assign(o.safe ? {} : { 'realm.safe': '0' }, o.store), required: [],      /* safe mode is on by default; the older tests count commands, so they run with it off */ tickNo: 0, clock: 1000000, dt: 50, els: [] };
   const playerObj = { posX: o.x !== undefined ? o.x : 100.4, posY: o.y !== undefined ? o.y : 64, posZ: o.z !== undefined ? o.z : -200.6,
     inventory: { mainInventory: new Array(36).fill(null), currentItem: 0 }, capabilities: { isCreativeMode: !!o.creative },
+    getUniqueID: () => { if (o.uuid === null) throw new Error('no uuid'); return { toString: () => o.uuid === undefined ? UUID : o.uuid }; },
     sendChatMessage: s => { R.sent.push(s); R.at.push(R.tickNo); R.atMs.push(R.clock); R.pos.push({ x: playerObj.posX, y: playerObj.posY, z: playerObj.posZ }); if (o.world) apply(o.world, [s]); } };
   const worldObj = {};
   const api = { flavour: 'injector', meta: { title() {}, description() {}, credits() {} }, util: { str: s => s, unstr: s => s, wrap: x => x, getIdFromBlock: b => b.id },
     require(name) { R.required.push(name); if (name === 'player') api.player = playerObj; if (name === 'world') api.world = worldObj; },
     displayToChat: t => R.chat.push(t), addEventListener: (n, f) => { (R.listeners[n] = R.listeners[n] || []).push(f); } };
-  if (o.rd !== null) api.mc = { gameSettings: { renderDistanceChunks: o.rd || 2 } };
+  R.useDown = false; R.crosshair = null;
+  if (o.rd !== null) api.mc = { gameSettings: { renderDistanceChunks: o.rd || 2, keyBindUseItem: { isKeyDown: () => { if (R.useThrows) throw new Error('no use key'); return R.useDown; } } }, get objectMouseOver() { if (R.crossThrows) throw new Error('no crosshair'); return { entityHit: R.crosshair }; } };
   R.api = api; R.player = playerObj; R.reads = 0; R.entities = (o.entities || []).slice(); R.entityReads = 0;
   if (!o.noEntityList) worldObj.loadedEntityList = { size: () => { R.entityReads++; return R.entities.length; }, get: i => R.entities[i] };
   if (o.hooks) api.hooks = { methods: o.hooks };
@@ -192,7 +194,7 @@ function boot(o) {
   global.ModAPI = api;
   global.localStorage = o.brokenStorage ? { getItem() { throw new Error('no storage'); }, setItem() { throw new Error('no storage'); }, removeItem() { throw new Error('no storage'); } }
     : { getItem: k => (k in R.store ? R.store[k] : null), setItem: (k, v) => { R.store[k] = String(v); }, removeItem: k => { delete R.store[k]; } };
-  global.document = { body: { appendChild(e) { R.els.push(e); R.banners.push({ text: e.textContent, css: e.style.cssText }); } }, createElement: () => ({ style: {}, textContent: '' }) };
+  global.document = { body: { appendChild(e) { R.els.push(e); R.banners.push({ text: e.textContent, css: e.style.cssText }); } }, createElement: () => { if (o.noDom) throw new Error('no dom'); return { style: {}, textContent: '', kids: [], appendChild(c) { this.kids.push(c); }, addEventListener() {} }; }, getElementById: id => R.els.find(e => e.id === id) || null, exitPointerLock() {} };
   delete require.cache[FILE]; require(FILE);
   R.hud = () => { const e = R.els.filter(x => /2147483646/.test(x.style.cssText)).pop(); return e && e.style.display !== 'none' ? e.textContent : null; };
   R.fire = (n, d) => (R.listeners[n] || []).forEach(f => f(d));
@@ -205,7 +207,7 @@ function boot(o) {
   if (!o.noJoin) R.tick(2);                                   // the world is joined on the first game tick
   return R;
 }
-const FISH_ITEM = { name: 'fish' };
+const FISH_ITEM = { name: 'fish' }, UUID = '123e4567-e89b-12d3-a456-426614174000';
 const GATE = { x: 100, y: 64, z: -201 }, RY = GATE.y + RISE, KEY = 'realm.gates2', SEED = pure.seedOf(GATE.x, GATE.y, GATE.z);
 const rec = (extra) => Object.assign({ x: GATE.x, y: GATE.y, z: GATE.z, built: true, ready: true, rd: 2, ry: RY, len: 16, seed: SEED, n: 3, cp: 0, best: 0, fin: false }, extra);
 const stored = (extra) => JSON.stringify([rec(extra)]);
@@ -221,14 +223,14 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 // ---------------------------------------------------------------- 6. start-up, help, other commands left alone
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v7 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v8 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
   const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build \[islands\]/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('6. start-up: green box v7, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('6. start-up: green box v8, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
 // ---------------------------------------------------------------- 7. refusals and the number of islands
 {
@@ -927,7 +929,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
 // ---------------------------------------------------------------- 36. without the hook: the fish you carry are counted while you stand next to the tamed kitten (survival)
 {
   const { F, rm } = KR, k0 = rm.kitten;
-  const mk = (ke, o2) => { const ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, ke), g = bootR(Object.assign({ entities: [ent] }, o2)); g.hold('Raw Fish', 10); g.tick(45); g.sent.length = 0; return { g, ent }; };
+  const mk = (ke, o2) => { const ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, ke), g = bootR(Object.assign({ entities: [ent] }, o2)); g.useThrows = !(o2 && o2.useReadable); g.hold('Raw Fish', 10); g.tick(45); g.sent.length = 0; return { g, ent }; };      // the fish counter is the way when the click watcher cannot read the use key
   let { g, ent } = mk({ tamed: true, baby: true });                       // next to the kitten (the room's middle) with 10 raw fish and no hook table
   g.type('/realm kitten'); assert.ok(g.plain().some(t => /Feeding: unavailable \(no hook table\)/.test(t)));
   g.player.inventory.mainInventory[0].stackSize = 9; g.tick(10); assert.deepStrictEqual(shardCmds(g).map(c => Number(c.split(' ')[3])), [1], 'one fish fewer next to the tamed kitten = one shard');
@@ -940,6 +942,8 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   const H = { nmep_EntityOcelot_interact: function () { return 0; } }; ({ g, ent } = mk({ tamed: true, baby: true }, { hooks: H })); g.player.inventory.mainInventory[0].stackSize = 8; g.tick(10); assert.deepStrictEqual(shardCmds(g), [], 'the hook is the way when it exists');
   // the hook table is there but has no ocelot method: the counting is on, and /realm kitten says why
   ({ g, ent } = mk({ tamed: true, baby: true }, { hooks: { some_Other_method() {} } })); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Feeding: not found \(no EntityOcelot\.interact in the hook table\), so the fish you carry are counted instead/.test(t))); g.player.inventory.mainInventory[0].stackSize = 9; g.tick(10); assert.strictEqual(shardCmds(g).length, 1);
+  // the click watcher can read the use key: the fish counter stays off (the watcher is the way, and a fish is never counted twice)
+  ({ g, ent } = mk({ tamed: true, baby: true }, { useReadable: true })); g.player.inventory.mainInventory[0].stackSize = 8; g.tick(10); assert.deepStrictEqual(shardCmds(g), [], 'a drop in the fish with no click: not a feed when the watcher is watching');
   // no fish in the hand but in the inventory: they are counted too (the hotbar and the rest)
   ({ g, ent } = mk({ tamed: true, baby: true })); g.player.inventory.mainInventory[7] = { getDisplayName: () => 'Raw Salmon', stackSize: 5, getItem: () => FISH_ITEM }; g.tick(10); g.sent.length = 0; g.player.inventory.mainInventory[7].stackSize = 4; g.tick(10); assert.strictEqual(shardCmds(g).length, 1, 'any slot');
   console.log('36. no hook: a drop in the fish you carry, within 5 blocks of the TAMED kitten, is a shard each (more fish is not, a wild kitten is not, far away is not, never together with the hook); /realm kitten says the hook was not found: ok');
@@ -973,7 +977,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   g = boot({ rd: 2 }); g.type('/realm shard'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback false', '/give @p quartz 1 0 {display:{Name:"Aitheright Shard"},AitherightShard:1b}', '/gamerule sendCommandFeedback true']); assert.ok(g.plain().some(t => /Here is an Aitheright Shard\. It paints red and blue/.test(t))); assert.strictEqual(g.store['realm.shards'], undefined, 'not counted');
   g.sent.length = 0; g.type('/realm shard 12'); assert.ok(/ quartz 12 0 /.test(g.sent[1])); assert.ok(g.plain().some(t => /Here are 12 Aitheright Shards\./.test(t))); g.sent.length = 0; g.type('/realm shard 999'); assert.ok(/ quartz 64 0 /.test(g.sent[1])); g.sent.length = 0; g.type('/realm shard banana'); assert.ok(/ quartz 1 0 /.test(g.sent[1])); g.sent.length = 0; g.type('/realm shard -4'); assert.ok(/ quartz 1 0 /.test(g.sent[1]));
   g = boot({ rd: 2 }); g.api.world = undefined; g.type('/realm shard'); assert.ok(g.plain().some(t => /Join a world first/.test(t))); assert.strictEqual(g.sent.length, 0);
-  g = boot({ rd: 2, hooks: undefined }); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm room \(the kitten room at the finish\), \/realm kitten, \/realm shard/.test(t)), 'the help lists the new commands');
+  g = boot({ rd: 2, hooks: undefined }); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm room \(the kitten room at the finish\), \/realm kitten \(tame, debug\), \/realm report, \/realm shard/.test(t)), 'the help lists the new commands');
   console.log('37. the shard paint: red and blue swapping every 0.6 s on the stack named Aitheright Shard (with NBT) only; other items, items that already have a colour and the two-argument draw are left alone; the name is read once per stack; an unreadable stack or null arguments never break the draw; works with a Redsteel mod before or after it; /realm kitten says whether it is hooked; /realm shard gives 1 to 64 (1 for junk) and is not counted: ok');
 }
 // ---------------------------------------------------------------- 38. saved records
@@ -986,5 +990,88 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   // a new build on the same spot starts the room over
   const g2 = boot({ rd: 2, world: new Map(), store: { [KEY]: stored({ len: 16, n: 3, built: false, ready: false, room: 1 }) }, x: GATE.x + 0.5, y: GATE.y, z: GATE.z + 0.5 }); g2.type('/realm build'); g2.tick(4); assert.strictEqual(JSON.parse(g2.store[KEY])[0].room, 0, 'finishing an unfinished gate starts the room over (it is built again at the finish)');
   console.log('38. saved gates: the room is kept only as 1 (built) or 2 (no space), anything else is 0; no course, no room; a rebuilt gate starts the room over: ok');
+}
+// ================================================================ v8: when the kitten does not give shards: more ways to notice a fed fish, and a way to see what is going wrong
+// ---------------------------------------------------------------- 39. "is it tamed?" read three ways
+{
+  const { rm } = KR, k0 = rm.kitten;
+  const probe = (props) => { const g = bootR({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, props)] }); g.tick(45); g.type('/realm kitten'); return g.plain().join('|'); };
+  assert.ok(/the nearest: TAMED/.test(probe({ tamed: true })), 'isTamed() says so'); assert.ok(/the nearest: wild/.test(probe({ tamed: false })));
+  assert.ok(/the nearest: TAMED/.test(probe({ isTamed() { throw new Error('no'); }, getOwnerId() { return '123e4567-e89b-12d3-a456-426614174000'; } })), 'isTamed() is missing: an owner means tamed');
+  assert.ok(/the nearest: wild/.test(probe({ isTamed() { throw new Error('no'); }, getOwnerId() { return ''; } })), 'no owner: wild');
+  assert.ok(/the nearest: TAMED/.test(probe({ isTamed() { throw new Error('no'); }, getOwnerId() { throw new Error('no'); }, dataWatcher: { getWatchableObjectByte: (i) => i === 16 ? 5 : 0 } })), 'the data flag: bit 4 (tamed) + bit 1 (sitting)');
+  assert.ok(/the nearest: wild/.test(probe({ isTamed() { throw new Error('no'); }, getOwnerId() { throw new Error('no'); }, dataWatcher: { getWatchableObjectByte: () => 1 } })), 'a flag with only the sitting bit: wild');
+  assert.ok(/the nearest: tamed\? \(unknown\)/.test(probe({ isTamed() { throw new Error('no'); }, getOwnerId() { throw new Error('no'); } })), 'none of the three ways: unknown, said so');
+  assert.ok(/the nearest: TAMED/.test(probe({ isTamed() { return 1; } })), 'a number 1 is true'); assert.ok(/the nearest: wild/.test(probe({ isTamed() { return 0; } })));
+  console.log('39. "tamed?" is read three ways (isTamed, an owner, the data flag bit 4); 1/0 and true/false; none of them readable is shown as unknown: ok');
+}
+// ---------------------------------------------------------------- 40. the click watcher: no game hook needed (creative too), and never a double count
+{
+  const { F, rm } = KR, k0 = rm.kitten; let t0;
+  const setup = (o2, ke) => { const ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, ke), g = bootR(Object.assign({ entities: [ent], x: k0.x - 1.5, z: k0.z + 0.5 }, o2)); g.tick(30); g.crosshair = ent; g.R = g; return { g, ent }; };
+  const click = (g, ticks) => { g.useDown = true; g.tick(1); g.useDown = false; g.tick(ticks === undefined ? 6 : ticks); g.tick(10); };
+  const shardsIn = (g) => shardCmds(g).map(c => Number(c.split(' ')[3]));
+  // creative, no hook at all: a click on the tamed kitten with fish in hand is a shard
+  let { g, ent } = setup({ creative: true }, { tamed: true, baby: true }); g.hold('Raw Fish', 1); g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), [1], 'creative + tamed + fish + click: a shard');
+  g.type('/realm kitten'); assert.ok(g.plain().some(t => /Detectors: game hook NOT found; click watcher: watching \(right-clicks on an ocelot seen 1: the game hook had 0, the watcher judged 1\)/.test(t)), g.plain().slice(-6).join('|'));
+  assert.ok(g.plain().some(t => /\d+ s ago: click via click watcher \(the game hook did not see it\): the kitten, fish in hand \(1\), tamed, creative -> COUNTED: a shard/.test(t)), g.plain().slice(-4).join('|'));
+  // the game hook is there but never fires (the real worry): the watcher takes over
+  const H = { nmep_EntityOcelot_interact: function () { return 0; } }; ({ g, ent } = setup({ creative: true, hooks: H }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), [1], 'a hook that never fires: the watcher counts'); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Detectors: game hook found; click watcher: watching \(right-clicks on an ocelot seen 1: the game hook had 0, the watcher judged 1\)/.test(t)));
+  // the hook fires too: one click is one shard (the watcher sees that the hook had it)
+  let HE; ({ g, ent } = setup({ creative: true, hooks: (HE = { nmep_EntityOcelot_interact: function () { return 1; } }) }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.sent.length = 0;
+  g.useDown = true; HE.nmep_EntityOcelot_interact.call(undefined, ent, g.player); g.tick(1); g.useDown = false; g.tick(16); assert.deepStrictEqual(shardsIn(g), [1], 'the hook and the watcher saw the same click: ONE shard'); g.type('/realm kitten'); assert.ok(g.plain().some(t => /right-clicks on an ocelot seen 1: the game hook had 1, the watcher judged 0/.test(t)));
+  // survival, the hook fires AND the watcher sees the click, in either order within the tick: still exactly one shard (the fish is taken once)
+  [false, true].forEach(hookFirst => { let G2; const Hs = { nmep_EntityOcelot_interact: function () { const st = G2._held; if (st) { st.stackSize--; if (st.stackSize <= 0) { G2._held = null; G2.player.inventory.mainInventory[0] = null; } } return 1; } };
+    ({ g, ent } = setup({ hooks: Hs }, { tamed: true, baby: true })); G2 = g; g.hold('Raw Fish', 5); g.sent.length = 0; g.useDown = true;
+    if (hookFirst) { Hs.nmep_EntityOcelot_interact.call(undefined, ent, g.player); g.tick(1); } else { g.tick(1); Hs.nmep_EntityOcelot_interact.call(undefined, ent, g.player); }
+    g.useDown = false; g.tick(16); assert.deepStrictEqual(shardsIn(g), [1], 'survival, hook ' + (hookFirst ? 'before' : 'after') + ' the watcher: one fish taken = ONE shard'); assert.strictEqual(g.player.inventory.mainInventory[0].stackSize, 4); });
+  // survival: counted only when the fish was taken from your hand
+  ({ g, ent } = setup({}, { tamed: true, baby: true })); g.hold('Raw Fish', 5); g.sent.length = 0; g.useDown = true; g.tick(1); g.player.inventory.mainInventory[0].stackSize = 4; g.useDown = false; g.tick(16); assert.deepStrictEqual(shardsIn(g), [1], 'the stack went down: a shard');
+  g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), [], 'the stack did not go down (an adult in love): no shard'); assert.ok(g.last = 1) ; g.type('/realm kitten'); assert.ok(g.plain().some(t => /not counted \(the fish was not taken from your hand/.test(t)));
+  // a wild kitten, no fish, nothing under the crosshair, too far, another cat: nothing, and the reason is written down
+  ({ g, ent } = setup({ creative: true }, { tamed: false, baby: true })); g.hold('Raw Fish', 1); g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), []); g.type('/realm kitten'); assert.ok(g.plain().some(t => /click via click watcher \(the game hook did not see it\): the kitten, fish in hand \(1\), wild, creative -> not counted \(it is still wild: that was a try at taming/.test(t)), g.plain().slice(-4).join('|'));
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); g.hold('Stick', 1); g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), []); g.type('/realm kitten'); assert.ok(g.plain().some(t => /click via click watcher: the kitten, no raw fish in hand, tamed, creative -> not counted \(no raw fish in your hand\)/.test(t)));
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.crosshair = null; g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), [], 'nothing under the crosshair'); g.crosshair = { posX: 1, posY: 1, posZ: 1 }; click(g); assert.deepStrictEqual(shardsIn(g), [], 'something that is not an ocelot');
+  ({ g, ent } = setup({ creative: true, x: k0.x - 8 }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.crosshair = ent; g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), [], 'more than 5 blocks from it');
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); const stray = kitten(rm.centre.x - 20, k0.y, rm.centre.z, { tamed: true, name: '' }); g.hold('Raw Fish', 1); g.crosshair = stray; g.move(stray.posX - 1.5, k0.y, stray.posZ); g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), [], 'an ocelot that is not the room kitten'); 
+  // holding the button down repeats every 4 ticks like the game: in creative at most about 3 a second
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.sent.length = 0; g.useDown = true; g.tick(20); g.useDown = false; g.tick(20); const got = shardsIn(g).reduce((a, n) => a + n, 0); assert.ok(got >= 2 && got <= 4, 'one second of holding: ' + got + ' shards');
+  g.type('/realm kitten'); assert.ok(g.plain().some(t => /right-clicks on an ocelot seen [3-6]:/.test(t)), 'holding the button for one second is about 5 clicks, not 20: ' + g.plain().filter(t => /seen/.test(t)).join('|'));
+  // not the use key, not the crosshair: unreadable is said, and nothing breaks
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.useThrows = true; g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), []); g.type('/realm kitten'); assert.ok(g.plain().some(t => /click watcher: cannot read the use key/.test(t)));
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.crossThrows = true; g.sent.length = 0; click(g); assert.deepStrictEqual(shardsIn(g), []); g.type('/realm kitten'); assert.ok(g.plain().some(t => /click watcher: cannot read what the crosshair is on/.test(t)));
+  // far from the room the watcher does not even look (the use key is not read)
+  ({ g, ent } = setup({ creative: true, x: rm.centre.x - 34 }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); let reads = 0; g.api.mc.gameSettings.keyBindUseItem.isKeyDown = () => { reads++; return false; }; g.tick(100); assert.strictEqual(reads, 0, 'more than 14 blocks from the room: not read');
+  // the debug switch prints every judged click, and stops when switched off
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.type('/realm kitten debug on'); assert.ok(g.plain().some(t => /Kitten debug .*: on/.test(t))); g.chat.length = 0; click(g); assert.ok(g.plain().some(t => /^\[kitten\] click via click watcher .*-> COUNTED: a shard/.test(t)), g.plain().join('|')); g.type('/realm kitten debug off'); g.chat.length = 0; g.tick(20); click(g); assert.ok(!g.plain().some(t => /^\[kitten\]/.test(t)), 'off'); g.type('/realm kitten debug'); assert.ok(g.plain().some(t => /Kitten debug .*: off/.test(t)));
+  // a world switch drops a click that was waiting
+  ({ g, ent } = setup({ creative: true }, { tamed: true, baby: true })); g.hold('Raw Fish', 1); g.sent.length = 0; g.useDown = true; g.tick(1); g.useDown = false; g.api.world = undefined; g.tick(10); assert.deepStrictEqual(shardCmds(g), [], 'left the world: nothing is sent');
+  console.log('40. the click watcher: no hook needed (creative too); a hook that never fires is taken over, a hook that fires is not counted twice; survival needs the fish taken; wild, no fish, nothing/another thing under the crosshair, too far, another cat: nothing, each with its reason written down; held button = at most about 3 a second; unreadable use key / crosshair said, never a crash; not even read from 14+ blocks away; /realm kitten debug on|off; a world switch drops a pending click: ok');
+}
+// ---------------------------------------------------------------- 41. /realm report, and /realm kitten tame
+{
+  const { rm } = KR, k0 = rm.kitten, textOf = (el) => (el.textContent || '') + (el.kids || []).map(textOf).join('\n');
+  let H = { nmep_EntityOcelot_interact: function () { return 0; }, other_Ocelot_thing: function () {}, x_Y_interact: function () {} };
+  let g = bootR({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: true })], hooks: H, creative: true }); g.hold('Raw Fish', 2); g.tick(30); g.useDown = true; g.crosshair = g.entities[0]; g.tick(1); g.useDown = false; g.tick(20);
+  g.type('/realm report'); const panel = g.els.find(e => e.id === 'realm-report'); assert.ok(panel, 'a panel is shown'); const txt = textOf(panel);
+  [/SKY REALM v8 REPORT/, /world: joined; you at \d+ \d+ -?\d+; creative: true; render distance: 2/, /hand: \{"fish":true,"n":2\}; fish carried: 2/, /gate 1: x 100 y 64 z -201; parkour 14\/16 built to 16; room: built; box x \d+\.\.\d+ z -?\d+\.\.-?\d+ y \d+\.\.\d+, doorway/, /ocelots there: TAMED 'Aitheright Kitten' at/,
+    /entity list: \d+ entities; EntityOcelot class: found/, /hook table: 3 functions; with 'Ocelot' in the name: nmep_EntityOcelot_interact, other_Ocelot_thing; ending _EntityOcelot_interact: nmep_EntityOcelot_interact/, /feeding: hooked nmep_EntityOcelot_interact; clicks the game hook saw 0/,
+    /click watcher: watching; use key readable: true; crosshair readable: true; right-clicks on an ocelot seen 1 \(the hook had 0, the watcher judged 1\)/, /shards given: 1; waiting to be given: 0/, /last clicks \(newest last\):\n\s+\d+ s ago: click via click watcher/].forEach(re => assert.ok(re.test(txt), String(re) + '\n' + txt));
+  assert.ok(g.plain().some(t => /Report panel opened: click the text, press Cmd\+A then Cmd\+C/.test(t))); assert.ok(/user-select:text/.test(panel.kids[0].kids[0].style.cssText), 'the text can be selected');
+  g.type('/realm report'); assert.strictEqual(g.els.filter(e => e.id === 'realm-report').length, 2, 'each call makes a panel (the old one is removed by the page)');
+  // nothing readable at all: the report still comes, every part says what it could not read
+  g = boot({ rd: null, noEntityList: true, store: { [KEY]: stored({ len: 16, n: 16, best: 14, room: 1 }) } }); g.api.mc = undefined; g.api.hooks = undefined; g.tick(5); g.type('/realm report'); const t2 = textOf(g.els.find(e => e.id === 'realm-report')); assert.ok(/use key: unreadable; crosshair entity: unreadable/.test(t2) && /entity list: unreadable/.test(t2) && /hook table: 0 functions/.test(t2) && /ending _EntityOcelot_interact: NONE/.test(t2), t2);
+  // the page cannot make elements: the lines come in the chat instead
+  g = boot({ noDom: true }); g.type('/realm report'); assert.ok(g.plain().some(t => /Could not open the report panel/.test(t))); assert.ok(g.plain().some(t => /SKY REALM v8 REPORT/.test(t)), 'the report lines are in the chat');
+  // /realm kitten tame: the owner is set to you through one command, within 100 characters
+  const near = (o2) => bootR(Object.assign({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: false })], x: k0.x - 2, z: k0.z + 0.5 }, o2));
+  g = near({}); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback false', '/entitydata @e[type=Ozelot,r=6,c=1] {OwnerUUID:"' + UUID + '"}', '/gamerule sendCommandFeedback true']); assert.ok(g.sent[1].length <= 100); assert.ok(g.plain().some(t => /The kitten is yours now\./.test(t)));
+  g = near({ x: k0.x - 20 }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /Stand next to the kitten first: it is \d+ blocks away/.test(t))); assert.strictEqual(g.sent.length, 0);
+  g = bootR({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: true })], x: k0.x - 2, z: k0.z + 0.5 }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /The kitten is already tamed\./.test(t))); assert.strictEqual(g.sent.length, 0);
+  g = near({ uuid: null }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /I cannot read your player id, so I cannot make the kitten yours/.test(t))); assert.strictEqual(g.sent.length, 0); g = near({ uuid: 'not-a-uuid' }); g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /cannot read your player id/.test(t)));
+  g = near({ noEntityList: true }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.sent.some(c => /^\/entitydata @e\[type=Ozelot,r=6,c=1\]/.test(c)) && g.plain().some(t => /I cannot see the entity list: the command tames the nearest ocelot within 6 blocks of you/.test(t)));
+  g = near({ store: { [KEY]: stored({ len: 16, n: 16, best: 14 }) } }); g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /I cannot find the kitten/.test(t))); g = near({}); g.api.world = undefined; g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /Join a world first/.test(t)));
+  g = near({ noSettle: true }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.sent.some(c => /^\/entitydata/.test(c)) && !g.sent.some(c => /sendCommandFeedback/.test(c)), 'during a build the command messages are already off and stay so');
+  console.log('41. /realm report: a copyable panel with the world, hand, gates, room, ocelots, the hook table (the names with Ocelot in them), the detectors and the last clicks; every unreadable part says so; without a page it goes to the chat; /realm kitten tame: one command that sets you as the owner (within 100 characters), refused when far, already tame, no id, no gate; works with an unreadable entity list; leaves the command messages alone during a build: ok');
 }
 console.log('SKY REALM: PASSED');

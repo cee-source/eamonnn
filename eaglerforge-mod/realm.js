@@ -1,5 +1,5 @@
 /*
- * Sky Realm v7 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v8 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -20,11 +20,16 @@
  *   come within 14 blocks of the finish island (never from farther: its far corner would be on land the game has not loaded). Tame the kitten like in vanilla (hold raw fish, stand still,
  *   right-click it with the fish; one try in three works). Once it is tamed, EVERY piece of fish you feed it gives you an AITHERIGHT SHARD (nether quartz named "Aitheright Shard", painted
  *   red and blue: the paint swaps between the two colours about twice a second, because a mod can only paint one colour at a time). A fed fish is noticed by hooking the game's "right-click a
- *   cat" method (UNVERIFIED in the real game; /realm kitten says whether the hook was found); if it is not there, a drop in the fish you carry while you stand next to the tamed kitten counts.
+ *   cat" method (UNVERIFIED in the real game; /realm kitten says whether the hook was found). v8 adds two more ways, for when the hook is missing or never fires: a CLICK WATCHER (your
+ *   right-click while the crosshair is on the kitten and fish are in your hand; it works in creative too) and, in survival, a drop in the fish you carry next to the tamed kitten. "Tamed" is read
+ *   three ways (isTamed, the owner, the data flag). /realm kitten lists your last clicks and why each one counted or not; /realm kitten debug on prints that as it happens; /realm report opens a
+ *   panel to copy; /realm kitten tame tames the kitten at once (stand next to it).
  *
  * COMMANDS (typed in chat, never sent to the server):
  *   /realm room          build the kitten room now (you must be within 20 blocks of the finish island)
- *   /realm kitten [summon]  where the kitten is, whether it is tamed, how many shards you got; summon puts a new kitten in the room
+ *   /realm kitten [summon|tame|debug on|off]  where the kitten is, whether it is tamed, your last clicks and why they counted or not, how many shards you got; summon puts a new kitten in the room;
+ *                        tame tames the kitten at once (next to it); debug prints every click as it is judged
+ *   /realm report        opens a panel with everything the mod knows (click in it, Cmd+A, Cmd+C) to paste to Claude
  *   /realm shard [n]     gives you n Aitheright Shards (to see what they look like)
  *   /realm portal        look for a redsteel portal frame near you (and light it if lava is in it); says what is missing, or that blocks cannot be read
  *   /realm safe [on|off] you cannot be damaged in the realm (default on)
@@ -48,7 +53,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v7";
+  var VERSION = "v8";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -476,7 +481,7 @@
     var st = { gates: [], queue: [], building: null, ticks: 0, wasIn: false, sent: 0, feedbackOff: false, inGate: 0, armed: false, cooldown: 0, inRealm: null, paused: false,
       inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0, hudEl: null, hudText: "", hudUntil: 0,
       lastTop: 0, falls: 0, hudPlay: false, armedUntil: 0, scanAt: 0, readerNote: false, safeAt: 0, safe: true, portalAt: 0,
-      kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0 };
+      kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0, debugKit: false };
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     function int(v, lo, hi, dflt) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : dflt; }
     function cleanPortal(P) {
@@ -721,7 +726,7 @@
     }
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
-      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm room (the kitten room at the finish), /realm kitten, /realm shard, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
+      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm room (the kitten room at the finish), /realm kitten (tame, debug), /realm report, /realm shard, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
       if (sub === "status" || sub === "list") { statusLines().forEach(say); return; }
       if (sub === "build") { startBuild(args[1]); return; }
       if (sub === "portal") {
@@ -729,7 +734,8 @@
         scanPortal(p, true, args[1]); return;
       }
       if (sub === "room") { roomCommand(p); return; }
-      if (sub === "kitten") { kittenCommand(args[1], p); return; }
+      if (sub === "kitten") { kittenCommand(args, p); return; }
+      if (sub === "report") { openReport(); return; }
       if (sub === "shard") { shardCommand(args[1]); return; }
       if (sub === "safe") {
         var sa = String(args[1] || "").toLowerCase();
@@ -822,6 +828,14 @@
       return roomCache[key];
     }
     function toBool(v) { return v === true || v === 1 ? true : v === false || v === 0 ? false : null; }
+    /** Is this ocelot tamed? true / false, or null when none of three ways can tell: isTamed(), an owner (a wild cat has none), the tamed bit (4) of its data flag. */
+    function tamedOf(e) {
+      var v, o, f;
+      try { v = toBool(e.isTamed()); if (v !== null) return v; } catch (e1) { /* next way */ }
+      try { o = jstr(e.getOwnerId()); if (typeof o === "string") return o.length > 0; } catch (e2) { /* next way */ }
+      try { f = e.dataWatcher.getWatchableObjectByte(16); if (typeof f === "number") return (f & 4) !== 0; } catch (e3) { /* unknown */ }
+      return null;
+    }
     var ocelotCls;
     /** The ocelots in (or within `margin` blocks of) the box of a room, as [{ tamed (true, false, or null = unknown), x, y, z, name }]; null when the entity list cannot be read.
      *  UNVERIFIED in the game: the same loadedEntityList / instanceOf reading villagetown.js and pigmen.js use; isTamed() and getCustomNameTag() are vanilla methods. */
@@ -838,7 +852,7 @@
           if (x === null || y === null || z === null) return null;
           if (x < box.x0 - margin || x > box.x1 + 1 + margin || z < box.z0 - margin || z > box.z1 + 1 + margin || y < box.y0 - 3 || y > box.y1 + 6) continue;
           if (!ocelotCls.instanceOf(rawOf(e))) continue;
-          try { tamed = toBool(e.isTamed()); } catch (e2) { tamed = null; }
+          tamed = tamedOf(e);
           try { nm = jstr(e.getCustomNameTag()); } catch (e3) { nm = ""; }
           out.push({ tamed: tamed, x: x, y: y, z: z, name: nm });
         }
@@ -886,7 +900,7 @@
       best.room = 0; startRoom(best, false);
     }
     /* ---- feeding the kitten ---- */
-    var feed = { state: "not tried", hooked: [], calls: 0, ours: 0, fed: 0, errors: 0 }, fishRaw;
+    var feed = { state: "not tried", hooked: [], calls: 0, ours: 0, fed: 0, errors: 0, log: [], last: null }, fishRaw;
     function fishItem() { if (fishRaw === undefined) { try { fishRaw = rawOf(ModAPI.items.fish) || null; } catch (e) { fishRaw = null; } } return fishRaw; }
     /** What is in your hand: { fish (raw fish of any kind), n (how many) }, or null when it cannot be read. */
     function heldInfo() {
@@ -952,25 +966,87 @@
       st.shardsPending -= n; st.shardAt = now + 400;
       if (sendShards(n, true)) say(S + "dThe kitten purrs and gives you " + (n === 1 ? "an Aitheright Shard" : n + " Aitheright Shards") + "! " + S + "7(" + st.shards + " so far)");
     }
+    /** A click on an ocelot, judged: where it came from (the game hook or the click watcher), what was seen, and the outcome. The last 12 are kept for /realm kitten and /realm report;
+     *  with /realm kitten debug on each is also printed as it happens. */
+    function noteFeed(info) {
+      info.t = Date.now();
+      feed.log.push(info); if (feed.log.length > 12) feed.log.shift();
+      feed.last = info;
+      if (st.debugKit) say(S + "7[kitten] " + describeFeed(info));
+    }
+    function describeFeed(i) {
+      return "click via " + i.via + ": " + (i.ours ? "the kitten" : "NOT the kitten") + ", " + (i.held === undefined ? "hand unknown" : !i.held ? "hand unreadable" : i.held.fish ? "fish in hand (" + i.held.n + ")" : "no raw fish in hand") +
+        ", " + (i.tamed === true ? "tamed" : i.tamed === false ? "wild" : "tamed? unknown") + ", " + (i.creative === true ? "creative" : i.creative === false ? "survival" : "mode unknown") + " -> " + (i.result || "?");
+    }
     function feedBefore(self) {
       feed.calls++;
-      var e = ModAPI.util.wrap(self), held, tamed = null;
-      if (!isOurKitten(e)) return null;
+      var e = ModAPI.util.wrap(self), info = { via: "hook", ours: false, held: undefined, tamed: null, creative: null, n0: 0, result: "" }, held;
+      info.ours = isOurKitten(e);
+      if (!info.ours) { info.result = "not counted (an ocelot that is not the room's kitten)"; noteFeed(info); return null; }
       feed.ours++;
-      held = heldInfo();
-      if (!held || !held.fish) return null;
-      try { tamed = toBool(e.isTamed()); } catch (e2) { tamed = null; }
-      if (tamed === null) tamed = st.kit.tamed;
-      return { tamed: tamed, n0: held.n, creative: creativeMode() };
+      held = heldInfo(); info.held = held;
+      if (!held) { info.result = "not counted (I cannot read what is in your hand)"; noteFeed(info); return null; }
+      if (!held.fish) { info.result = "not counted (no raw fish in your hand)"; noteFeed(info); return null; }
+      info.tamed = tamedOf(e);
+      if (info.tamed === null) info.tamed = st.kit.tamed;
+      info.creative = creativeMode(); info.n0 = held.n;
+      return info;
     }
-    /** After the game handled the click: a fish fed to the TAMED kitten is a shard. In survival the fish has to have been taken from your hand (an adult cat that is already in love does not take it);
+    /** After the click was handled: a fish fed to the TAMED kitten is a shard. In survival the fish has to have been taken from your hand (an adult cat that is already in love does not take it);
      *  in creative nothing is ever taken, so every click counts, at most about 3 a second. A fish that only tried to tame it gives nothing. */
-    function feedAfter(pre) {
-      if (pre.tamed !== true) return;
-      var h = heldInfo(), eaten = !h || !h.fish || h.n < pre.n0, now = Date.now();
-      if (pre.creative === true) { if (now - st.creativeFeedAt < CREATIVE_FEED_MS) return; st.creativeFeedAt = now; }
-      else if (pre.creative === false && !eaten) return;
-      feed.fed++; addShards(1);
+    function judgeFeed(info) {
+      var h, eaten, now = Date.now();
+      if (info.tamed !== true) { info.result = info.tamed === false ? "not counted (it is still wild: that was a try at taming; the fish that tames it gives nothing)" : "not counted (I cannot tell whether it is tamed)"; noteFeed(info); return; }
+      h = heldInfo(); eaten = !h || !h.fish || h.n < info.n0;
+      if (info.creative === true) { if (now - st.creativeFeedAt < CREATIVE_FEED_MS) { info.result = "not counted (creative: too soon after the last one)"; noteFeed(info); return; } st.creativeFeedAt = now; }
+      else if (info.creative === false && !eaten) { info.result = "not counted (the fish was not taken from your hand: an adult cat that is in love does not take it)"; noteFeed(info); return; }
+      feed.fed++; addShards(1); info.result = "COUNTED: a shard"; noteFeed(info);
+    }
+    function feedAfter(pre) { judgeFeed(pre); }
+    /* ---- the click watcher: no game hook needed. While the crosshair is on an ocelot, fish are in your hand and you right-click (the use key goes down; held down it repeats every 4 ticks like the
+       game's own), the click is judged two ticks later, but only if the game hook did NOT see it (it says so by counting). UNVERIFIED in the game: ModAPI.mc.gameSettings.keyBindUseItem.isKeyDown()
+       and ModAPI.mc.objectMouseOver.entityHit (vanilla field names). ---- */
+    var click = { state: "not tried", useWas: false, lastAt: -100, pending: null, seen: 0, viaWatcher: 0, byHook: 0, useReadable: null, crossReadable: null, callsPrev: 0, prevTick: -100 };
+    function useKeyDown() { try { var d = toBool(ModAPI.mc.gameSettings.keyBindUseItem.isKeyDown()); click.useReadable = d !== null; return d; } catch (e) { click.useReadable = false; return null; } }
+    /** The ocelot under the crosshair (a wrapper) within 5 blocks of you, or null. */
+    function crosshairOcelot(p) {
+      try {
+        var mop = ModAPI.mc.objectMouseOver, ent, x, z;
+        click.crossReadable = !!mop;
+        ent = mop && mop.entityHit;
+        if (!ent) return null;
+        if (ocelotCls === undefined) { try { ocelotCls = ModAPI.reflect.getClassById("net.minecraft.entity.passive.EntityOcelot") || null; } catch (e) { ocelotCls = null; } }
+        if (!ocelotCls || !ocelotCls.instanceOf(rawOf(ent))) return null;
+        x = num(ent.posX); z = num(ent.posZ);
+        if (x === null || z === null || Math.hypot(x - p.x, z - p.z) > 5) return null;
+        return ent;
+      } catch (e2) { click.crossReadable = false; return null; }
+    }
+    function clickTick(p) {
+      /* how many clicks the game hook had counted at the END of the previous tick: a click the hook handled in this very tick (before this code ran) must still count as the hook's */
+      var callsBefore = st.ticks - click.prevTick <= 2 ? click.callsPrev : feed.calls, down = useKeyDown(), pe, e, held, info;
+      click.callsPrev = feed.calls; click.prevTick = st.ticks;
+      if (click.pending && st.ticks >= click.pending.at) {
+        pe = click.pending; click.pending = null;
+        if (feed.calls !== pe.calls0) { click.byHook++; return; }                          /* the game hook saw this click: it has judged it */
+        click.viaWatcher++; pe.info.via = "click watcher (the game hook did not see it)";
+        if (!pe.info.ours) { pe.info.result = "not counted (an ocelot that is not the room's kitten)"; noteFeed(pe.info); }
+        else judgeFeed(pe.info);
+      }
+      click.state = down === null ? "cannot read the use key" : click.crossReadable === false ? "cannot read what the crosshair is on" : "watching";
+      if (down === null) return;
+      var rising = down && (!click.useWas || st.ticks - click.lastAt >= 4);
+      click.useWas = down;
+      if (!rising) return;
+      click.lastAt = st.ticks;
+      e = crosshairOcelot(p);
+      if (!e) return;
+      held = heldInfo();
+      click.seen++;
+      info = { via: "click", ours: isOurKitten(e), held: held, tamed: tamedOf(e), creative: creativeMode(), n0: held ? held.n : 0, result: "" };
+      if (info.tamed === null) info.tamed = st.kit.tamed;
+      if (!held || !held.fish) { info.via = "click watcher"; info.result = !held ? "not counted (I cannot read what is in your hand)" : "not counted (no raw fish in your hand)"; noteFeed(info); return; }
+      click.pending = { at: st.ticks + 2, calls0: callsBefore, info: info };
     }
     function installFeedHook() {
       try {
@@ -1013,7 +1089,7 @@
           } else st.kit.near = false;
         }
       }
-      if (!feed.hooked.length && st.kit.near && st.ticks % 2 === 0) {                  /* no hook: a drop in the fish you carry, next to the tamed kitten, is a fed fish (survival only) */
+      if (!feed.hooked.length && click.state !== "watching" && st.kit.near && st.ticks % 2 === 0) {      /* no hook and no click watcher (its use key or crosshair cannot be read): a drop in the fish you carry, next to the tamed kitten, is a fed fish (survival only) */
         var fn = countFish();
         if (fn !== null) { if (st.fishPrev !== null && fn < st.fishPrev) addShards(st.fishPrev - fn); st.fishPrev = fn; }
       } else if (!st.kit.near) st.fishPrev = null;
@@ -1074,11 +1150,50 @@
         }
       }
       out.push(S + "7Feeding: " + feed.state + "; right-clicks on ocelots seen " + feed.calls + ", on the kitten " + feed.ours + ", fish fed to the tamed kitten " + feed.fed + ", errors " + feed.errors + ".");
-      out.push(S + "7Aitheright Shards given so far: " + st.shards + ". Paint: " + shardPaint.state + "; painted " + shardPaint.hits + " times, errors " + shardPaint.errors + ".");
+      out.push(S + "7Detectors: game hook " + (feed.hooked.length ? "found" : "NOT found") + "; click watcher: " + click.state + " (right-clicks on an ocelot seen " + click.seen + ": the game hook had " + click.byHook + ", the watcher judged " + click.viaWatcher +
+        "); fish counter (survival): " + (feed.hooked.length ? "off" : "on") + ".");
+      if (!feed.log.length) out.push(S + "7Last clicks on the kitten: none seen yet. Hold raw fish, look at the kitten and right-click it, then type /realm kitten again.");
+      else feed.log.slice(-3).forEach(function (i) { out.push(S + "7  " + Math.round((Date.now() - i.t) / 1000) + " s ago: " + describeFeed(i)); });
+      out.push(S + "7Aitheright Shards given so far: " + st.shards + ". Paint: " + shardPaint.state + "; painted " + shardPaint.hits + " times, errors " + shardPaint.errors + ". /realm report opens everything in a panel you can copy.");
       return out;
     }
-    function kittenCommand(arg, p) {
-      if (String(arg || "").toLowerCase() !== "summon") { kittenLines().forEach(say); return; }
+    function playerUuid() {
+      try {
+        var t = ModAPI.player.getUniqueID().toString(), u = typeof t === "string" ? t : String(ModAPI.util.unstr(t && typeof t.getRef === "function" ? t.getRef() : t));
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(u) ? u : null;
+      } catch (e) { return null; }
+    }
+    /** Makes the kitten yours at once (the command sets its owner, which is what taming does): the nearest ocelot within 6 blocks of you. */
+    function tameKitten(p) {
+      if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
+      var uuid = playerUuid(), best = null, bd = 1e9, rmL;
+      if (!uuid) { say(S + "cI cannot read your player id, so I cannot make the kitten yours. Tame it with raw fish instead (hold still, right-click it)."); return; }
+      st.gates.forEach(function (g) {
+        if (g.room !== 1) return;
+        var rm = roomFor(g), list = rm && ocelotsNear(rm.box, 12), i, d;
+        if (!list) { rmL = rm; return; }
+        for (i = 0; i < list.length; i++) { d = Math.hypot(list[i].x - p.x, list[i].z - p.z); if (d < bd) { bd = d; best = list[i]; } }
+      });
+      if (best && best.tamed === true) { say(S + "7The kitten is already tamed."); return; }
+      if (!best && !rmL) { say(S + "cI cannot find the kitten. Stand next to it first (within 5 blocks), or type /realm kitten to see where it is."); return; }
+      if (best && bd > 5.5) { say(S + "cStand next to the kitten first: it is " + Math.round(bd) + " blocks away (it must be within 5)."); return; }
+      try {
+        if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback false");
+        sendCmd("/entitydata @e[type=Ozelot,r=6,c=1] {OwnerUUID:\"" + uuid + "\"}");
+        if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback true");
+        say(S + "dThe kitten is yours now." + (best ? "" : S + "7 (I cannot see the entity list: the command tames the nearest ocelot within 6 blocks of you.)"));
+      } catch (e) { say(S + "cCould not tame the kitten: " + e); }
+    }
+    function kittenCommand(args, p) {
+      var arg = String(args[1] || "").toLowerCase();
+      if (arg === "debug") {
+        var dv = String(args[2] || "").toLowerCase();
+        if (dv === "on" || dv === "off") st.debugKit = dv === "on";
+        say(S + "7Kitten debug (every right-click on an ocelot is printed as it is judged): " + (st.debugKit ? S + "aon" : S + "coff") + S + "7. /realm kitten debug on or off.");
+        return;
+      }
+      if (arg === "tame") { tameKitten(p); return; }
+      if (arg !== "summon") { kittenLines().forEach(say); return; }
       if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
       var best = null, bd = 1e9, rm;
       st.gates.forEach(function (g) {
@@ -1092,6 +1207,51 @@
       var list = ocelotsNear(rm.box, 12);
       if (list && list.length) { say(S + "7There is already a kitten near the room. Type /realm kitten to see where."); return; }
       startRoom(best, true);
+    }
+    /** Everything the mod knows, as plain text. Each part is looked up on its own so that one thing that cannot be read never hides the rest. */
+    function reportText() {
+      var o = [], p = posf(), safe = function (f, d) { try { return f(); } catch (e) { return d; } }, H = safe(function () { return ModAPI.hooks.methods; }, null), keys = H ? safe(function () { return Object.keys(H); }, []) : [];
+      o.push("SKY REALM " + VERSION + " REPORT  (click here, press Cmd+A then Cmd+C, and paste it to Claude)");
+      o.push("world: " + (inWorld() ? "joined" : "NOT joined") + "; you at " + (p ? Math.floor(p.x) + " " + Math.floor(p.y) + " " + Math.floor(p.z) : "unknown") + "; creative: " + creativeMode() + "; render distance: " + renderChunks() + "; game speed: " + Math.round(st.ema) + " ms per tick");
+      o.push("hand: " + JSON.stringify(heldInfo()) + "; fish carried: " + countFish() + "; use key: " + safe(function () { return toBool(ModAPI.mc.gameSettings.keyBindUseItem.isKeyDown()); }, "unreadable") + "; crosshair entity: " + safe(function () { var e = ModAPI.mc.objectMouseOver.entityHit; return e ? (ocelotCls && ocelotCls.instanceOf(rawOf(e)) ? "an ocelot" : "something else") : "none"; }, "unreadable"));
+      st.gates.forEach(function (g, i) {
+        var rm = g.len ? roomFor(g) : null, list = rm && g.room === 1 ? ocelotsNear(rm.box, 12) : undefined;
+        o.push("gate " + (i + 1) + ": x " + g.x + " y " + g.y + " z " + g.z + (g.portal ? " (portal)" : "") + "; parkour " + g.best + "/" + g.len + " built to " + g.n + "; room: " + (g.room === 1 ? "built" : g.room === 2 ? "no space" : "not yet") +
+          (rm ? "; box x " + rm.box.x0 + ".." + rm.box.x1 + " z " + rm.box.z0 + ".." + rm.box.z1 + " y " + rm.box.y0 + ".." + rm.box.y1 + ", doorway " + rm.door.x + " " + (rm.door.y + 1) + " " + rm.door.z : "") +
+          (list === undefined ? "" : list === null ? "; entities: cannot read" : "; ocelots there: " + (list.length ? list.map(function (k) { return (k.tamed === true ? "TAMED" : k.tamed === false ? "wild" : "tamed?") + " '" + k.name + "' at " + Math.floor(k.x) + " " + Math.floor(k.y) + " " + Math.floor(k.z); }).join(", ") : "none")));
+      });
+      o.push("entity list: " + safe(function () { return ModAPI.world.loadedEntityList.size() + " entities"; }, "unreadable") + "; EntityOcelot class: " + (ocelotCls === undefined ? "not looked up yet" : ocelotCls ? "found" : "NOT found"));
+      o.push("hook table: " + keys.length + " functions; with 'Ocelot' in the name: " + keys.filter(function (k) { return /Ocelot/.test(k); }).slice(0, 14).join(", ") + "; ending _EntityOcelot_interact: " + (keys.filter(function (k) { return /_EntityOcelot_interact$/.test(k); }).join(", ") || "NONE"));
+      o.push("feeding: " + feed.state + "; clicks the game hook saw " + feed.calls + " (on the kitten " + feed.ours + "), fish counted " + feed.fed + ", errors " + feed.errors);
+      o.push("click watcher: " + click.state + "; use key readable: " + click.useReadable + "; crosshair readable: " + click.crossReadable + "; right-clicks on an ocelot seen " + click.seen + " (the hook had " + click.byHook + ", the watcher judged " + click.viaWatcher + ")");
+      o.push("shards given: " + st.shards + "; waiting to be given: " + st.shardsPending + "; paint: " + shardPaint.state + ", painted " + shardPaint.hits + ", errors " + shardPaint.errors);
+      o.push("last clicks (newest last):");
+      if (!feed.log.length) o.push("  none seen yet");
+      feed.log.forEach(function (i) { o.push("  " + Math.round((Date.now() - i.t) / 1000) + " s ago: " + describeFeed(i)); });
+      return o.join("\n");
+    }
+    var reportKeyHooked = false;
+    function closeReport() { try { var e = document.getElementById("realm-report"); if (e && e.parentNode) e.parentNode.removeChild(e); } catch (e2) { /* ignore */ } }
+    function openReport() {
+      try {
+        var text = reportText();
+        closeReport();
+        try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) { /* ignore */ }
+        var ov = document.createElement("div"); ov.id = "realm-report";
+        ov.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;font:12px monospace;color:#eee";
+        var box = document.createElement("div");
+        box.style.cssText = "background:#222;border:3px solid #888;width:min(820px,95vw);max-height:92vh;overflow:auto;padding:12px";
+        var pre = document.createElement("pre");
+        pre.textContent = text; pre.style.cssText = "white-space:pre-wrap;word-break:break-all;user-select:text;-webkit-user-select:text;margin:6px 0;color:#eee";
+        var btn = document.createElement("button"); btn.textContent = "Close"; btn.style.cssText = "font:inherit;padding:4px 12px;cursor:pointer";
+        btn.addEventListener("click", closeReport);
+        box.appendChild(pre); box.appendChild(btn); ov.appendChild(box); document.body.appendChild(ov);
+        if (!reportKeyHooked && typeof window !== "undefined" && window.addEventListener) {
+          reportKeyHooked = true;
+          window.addEventListener("keydown", function (e) { if (e.code === "Escape" && document.getElementById("realm-report")) { closeReport(); e.preventDefault(); e.stopPropagation(); } }, true);
+        }
+        say(S + "7Report panel opened: click the text, press Cmd+A then Cmd+C, and paste it to Claude. Esc closes it.");
+      } catch (err) { say(S + "cCould not open the report panel (" + err + ")."); reportText().split("\n").forEach(function (l) { say(S + "7" + l); }); }
     }
     function shardCommand(arg) {
       if (!inWorld()) { say(S + "cJoin a world first."); return; }
@@ -1123,7 +1283,7 @@
         if (!st.wasIn) {
           st.wasIn = true; st.ticks = 0; st.queue = []; st.building = null; st.inGate = 0; st.cooldown = 60; st.armed = false; st.inRealm = null; st.inRealmTicks = 0; st.belowTicks = 0;
           st.lastMs = 0; st.ema = 50; st.calmUntil = 0; st.nextAt = 0; st.stalls = 0; st.falls = 0; hud(null);
-          st.kit = { seen: false, tamed: false, found: null, at: 0, near: false }; st.fishPrev = null; st.shardsPending = 0; st.hinted = false;                 /* a new world: the kitten of the last one is not this one's */
+          st.kit = { seen: false, tamed: false, found: null, at: 0, near: false }; st.fishPrev = null; st.shardsPending = 0; st.hinted = false; click.pending = null; click.useWas = false;                 /* a new world: the kitten of the last one is not this one's */
           st.gates = loadGates();                                               /* an unfinished gate is kept: it can be finished with /realm build next to it */
           st.gates.forEach(function (g) { if (g.built && g.len) g.n = Math.max(0, g.n - 2); });      /* the last islands may not have been finished when the game stopped: they are built again (harmless if they were) */
           if (store(FLAG_KEY) === "1") { try { sendCmd("/gamerule sendCommandFeedback true"); } catch (e) { /* ignore */ } store(FLAG_KEY, null); st.feedbackOff = false; }
@@ -1234,7 +1394,11 @@
             } else st.belowTicks = 0;
             if (st.inRealm === gR && st.ticks % 10 === 0) maybeExtend(gR, p, now);
             if (st.inRealm === gR && st.ticks % 10 === 5) maybeBuildRoom(gR, p);
-            if (st.inRealm === gR && gR.room === 1) kittenTick(gR, p, now);
+            if (st.inRealm === gR && gR.room === 1) {
+              kittenTick(gR, p, now);
+              var rmC = roomFor(gR);
+              if (rmC && Math.max(Math.abs(p.x - rmC.centre.x), Math.abs(p.z - rmC.centre.z)) <= 14) clickTick(p);
+            }
             if (st.inRealm === gR && gR.len && gR.built && (!st.building || st.building.kind === "ext" || st.building.kind === "room")) playHud(gR);
           } else { st.safeAt = 0; if (st.hudPlay) hud(null); }
         } else { st.inRealmTicks = 0; st.belowTicks = 0; st.inRealm = null; st.safeAt = 0; if (st.hudPlay) hud(null); }
