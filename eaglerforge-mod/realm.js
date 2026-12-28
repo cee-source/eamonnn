@@ -1,5 +1,5 @@
 /*
- * Sky Realm v11 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v12 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -58,11 +58,16 @@
  *  - Everything is built from ordinary game commands of at most 100 characters. They need cheats ON. UNVERIFIED in the real game: every command's effect, the speed,
  *    and whether the jumps feel right (the numbers come from a simulation of the vanilla physics, not from your game).
  *  - Build it on open ground, away from your village: the islands cast a shadow, and monsters can spawn in the dark under them.
+ *
+ * MEASURED IN THE REAL GAME (a helper ran this file in the real EaglercraftX 1.8.8 build; eaglerforge-mod/realgame/REPORT.md): this mod's own code is about 0.1 % of the time a build takes (the game's own work
+ *   on the blocks, mostly its emulation of Java long numbers, is the rest); one right-click calls EntityOcelot.interact TWICE (counted once since v12); keyBindUseItem.isKeyDown() and isTamed() answer 0 or 1,
+ *   not true or false; a Java string (getCustomNameTag, getOwnerId) must go through ModAPI.util.unstr; the entity data command {OwnerUUID:...} did not show up as "tamed" in the game (so /realm kitten tame
+ *   checks itself five seconds later and says so); the render distance is readable and is the setting that changes the game's load most (a tip when a build starts and a line in /realm lag).
  */
 (function () {
   "use strict";
 
-  var VERSION = "v11";
+  var VERSION = "v12";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -602,6 +607,8 @@
       else if (avg < 1 && lag.max < 25) { verdict = "this mod's own code is NOT what is slow" + (lag.stallCount ? " and the stalls do not follow its commands" : "") + ": something else lags (another mod, the world, the computer). /realm off switches this mod off to be sure."; good = true; }
       else { verdict = "this mod's own code takes a noticeable part of each tick (see the parts): tell Claude these numbers. /realm off switches it off meanwhile."; good = false; }
       o.push(S + (good ? "a" : "e") + "  " + verdict);
+      var rdl = renderChunks();
+      if (rdl !== null && rdl > 6) o.push(S + "e  Your render distance is " + rdl + " chunks. The game's own drawing and lighting are most of what a computer spends, and it grows with the render distance: try 4 (Options, Video Settings, Render Distance).");
       return o;
     }
     /** The window after the last build command is over: if the game froze for a long time in it, the pieces get smaller; after a run of calm commands they get bigger. */
@@ -734,6 +741,8 @@
       st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0; st.buildWorst = 0; st.winMax = 0; st.lastBuildAt = 0; st.watch = 0;
       hud("Sky Realm: building 0/" + cmds.length, "#37474f", 0);
       say(intro(cmds.length, Math.ceil(ms / 1000)) + (renderChunks() === null ? " (I cannot read your render distance, so I count it as the smallest.)" : ""));
+      var rdc = renderChunks();
+      if (rdc !== null && rdc > 6 && !st.rdTip) { st.rdTip = true; say(S + "7Tip: your render distance is " + rdc + " chunks. If the game lags while the realm is built, lower it to 4 first (Options, Video Settings, Render Distance): the game then has much less to redraw."); }
       return true;
     }
     function startBuild(arg) {
@@ -1024,7 +1033,7 @@
       best.room = 0; startRoom(best, false);
     }
     /* ---- feeding the kitten ---- */
-    var feed = { state: "not tried", hooked: [], calls: 0, ours: 0, fed: 0, errors: 0, log: [], last: null }, fishRaw;
+    var feed = { state: "not tried", hooked: [], calls: 0, clicks: 0, tickSeen: -1, ours: 0, fed: 0, errors: 0, log: [], last: null }, fishRaw;
     function fishItem() { if (fishRaw === undefined) { try { fishRaw = rawOf(ModAPI.items.fish) || null; } catch (e) { fishRaw = null; } } return fishRaw; }
     /** What is in your hand: { fish (raw fish of any kind), n (how many) }, or null when it cannot be read. */
     function heldInfo() {
@@ -1104,9 +1113,13 @@
     }
     function feedBefore(self) {
       feed.calls++;
-      var e = ModAPI.util.wrap(self), info = { via: "hook", ours: false, held: undefined, tamed: null, creative: null, n0: 0, result: "" }, held;
+      /* MEASURED in the real game: it calls EntityOcelot.interact TWICE for one right-click. The second call in the same game tick is the same click. The room's kitten is a baby, and a baby takes a fish
+         on every call (the game's own prediction in your hand), so without this one fish would pay two shards in survival. feed.calls keeps counting calls (the click watcher compares it). */
+      var again = feed.tickSeen === st.ticks, e = ModAPI.util.wrap(self), info = { via: "hook", ours: false, held: undefined, tamed: null, creative: null, n0: 0, result: "" }, held;
+      feed.tickSeen = st.ticks; if (!again) feed.clicks++;
       info.ours = isOurKitten(e);
       if (!info.ours) { info.result = "not counted (an ocelot that is not the room's kitten)"; noteFeed(info); return null; }
+      if (again) { info.result = "not counted (the second call of the same click: the game calls the hook twice for one right-click)"; noteFeed(info); return null; }
       feed.ours++;
       held = heldInfo(); info.held = held;
       if (!held) { info.result = "not counted (I cannot read what is in your hand)"; noteFeed(info); return null; }
@@ -1211,6 +1224,7 @@
             if (me && me.tamed === true && st.kit.seen && st.kit.tamed === false) say(S + "dYou tamed the kitten! " + S + "7From now on, every fish you feed it gives you an Aitheright Shard.");
             st.kit.seen = !!me; st.kit.tamed = me ? me.tamed : false;
             st.kit.near = !!me && me.tamed === true && best <= 5;
+            if (st.tameCheckAt && now >= st.tameCheckAt) { st.tameCheckAt = 0; if (st.kit.tamed !== true) say(S + "cThe command did not make the kitten tame in this game (it is still wild). Tame it with raw fish instead: hold the fish, stand still, and right-click the kitten (one try in three works)."); }
           } else st.kit.near = false;
         }
       }
@@ -1275,7 +1289,7 @@
             : list.length + " found; the nearest: " + (list[0].tamed === true ? "TAMED" : list[0].tamed === false ? "wild" : "tamed? (unknown)") + " at x " + Math.floor(list[0].x) + ", y " + Math.floor(list[0].y) + ", z " + Math.floor(list[0].z) + "."));
         }
       }
-      out.push(S + "7Feeding: " + feed.state + "; right-clicks on ocelots seen " + feed.calls + ", on the kitten " + feed.ours + ", fish fed to the tamed kitten " + feed.fed + ", errors " + feed.errors + ".");
+      out.push(S + "7Feeding: " + feed.state + "; right-clicks on ocelots seen " + feed.clicks + ", on the kitten " + feed.ours + ", fish fed to the tamed kitten " + feed.fed + ", errors " + feed.errors + ".");
       out.push(S + "7Detectors: game hook " + (feed.hooked.length ? "found" : "NOT found") + "; click watcher: " + click.state + " (right-clicks on an ocelot seen " + click.seen + ": the game hook had " + click.byHook + ", the watcher judged " + click.viaWatcher +
         "); fish counter (survival): " + (feed.hooked.length ? "off" : "on") + ".");
       if (!feed.log.length) out.push(S + "7Last clicks on the kitten: none seen yet. Hold raw fish, look at the kitten and right-click it, then type /realm kitten again.");
@@ -1307,7 +1321,8 @@
         if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback false");
         sendCmd("/entitydata @e[type=Ozelot,r=6,c=1] {OwnerUUID:\"" + uuid + "\"}");
         if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback true");
-        say(S + "dThe kitten is yours now." + (best ? "" : S + "7 (I cannot see the entity list: the command tames the nearest ocelot within 6 blocks of you.)"));
+        st.tameCheckAt = Date.now() + 5000;
+        say(S + "dI sent the command that makes the kitten yours. " + S + "7If chat does not say \"You tamed the kitten!\" within 5 seconds it did not work in this game (in a real-game test the game did not show the change): then tame it with raw fish, hold still and right-click it." + (best ? "" : S + "7 (I cannot see the entity list: the command tames the nearest ocelot within 6 blocks of you.)"));
       } catch (e) { say(S + "cCould not tame the kitten: " + e); }
     }
     function kittenCommand(args, p) {
@@ -1348,7 +1363,7 @@
       });
       o.push("entity list: " + safe(function () { return ModAPI.world.loadedEntityList.size() + " entities"; }, "unreadable") + "; EntityOcelot class: " + (ocelotCls === undefined ? "not looked up yet" : ocelotCls ? "found" : "NOT found"));
       o.push("hook table: " + keys.length + " functions; with 'Ocelot' in the name: " + keys.filter(function (k) { return /Ocelot/.test(k); }).slice(0, 14).join(", ") + "; ending _EntityOcelot_interact: " + (keys.filter(function (k) { return /_EntityOcelot_interact$/.test(k); }).join(", ") || "NONE"));
-      o.push("feeding: " + feed.state + "; clicks the game hook saw " + feed.calls + " (on the kitten " + feed.ours + "), fish counted " + feed.fed + ", errors " + feed.errors);
+      o.push("feeding: " + feed.state + "; clicks the game hook saw " + feed.clicks + " (" + feed.calls + " calls; on the kitten " + feed.ours + "), fish counted " + feed.fed + ", errors " + feed.errors);
       o.push("click watcher: " + click.state + "; use key readable: " + click.useReadable + "; crosshair readable: " + click.crossReadable + "; right-clicks on an ocelot seen " + click.seen + " (the hook had " + click.byHook + ", the watcher judged " + click.viaWatcher + ")");
       o.push("shards given: " + st.shards + "; waiting to be given: " + st.shardsPending + "; paint: " + shardPaint.state + ", painted " + shardPaint.hits + ", errors " + shardPaint.errors);
       o.push("lag meter:"); lagLines().slice(1).forEach(function (l) { o.push("  " + l.replace(/\u00a7./g, "")); });

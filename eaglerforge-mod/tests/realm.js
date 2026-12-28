@@ -1,4 +1,4 @@
-// Sky Realm v11 (realm.js): a parkour course of floating islands that is built as you go.
+// Sky Realm v12 (realm.js): a parkour course of floating islands that is built as you go.
 // Part A tests the pure code (the jump physics, the course generator, the commands, the lighting-cost model) with a tiny Minecraft 1.8 block engine.
 // Part B runs the mod against a mock ModAPI with a controllable clock: building, the gate, walking the course, falling, checkpoints, reloads, the safety brakes.
 const assert = require('assert'), path = require('path');
@@ -227,14 +227,14 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 // ---------------------------------------------------------------- 6. start-up, help, other commands left alone
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v11 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v12 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
   const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build \[islands\]/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('6. start-up: green box v11, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('6. start-up: green box v12, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
 // ---------------------------------------------------------------- 7. refusals and the number of islands
 {
@@ -890,7 +890,9 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
       take(); if (self.willTame) self.tamed = true; return 1;
     };
     return H; };
-  const setup = (o2, ke) => { const H = hookTable(), ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, ke); G = bootR(Object.assign({ entities: [ent], hooks: H }, o2)); G.tick(30); return { H, ent, g: G, call: (e) => H.nmep_EntityOcelot_interact.call(undefined, e || ent, G.player) }; };
+  const setup = (o2, ke) => { const H = hookTable(), ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, ke); G = bootR(Object.assign({ entities: [ent], hooks: H }, o2)); G.tick(30); let lastTick = -1; const raw = (e) => H.nmep_EntityOcelot_interact.call(undefined, e || ent, G.player);
+    /* one right-click = one call here; two clicks are never in the same game tick (the real game: at least 50 ms apart); click() is what the REAL game does: the hook is called twice for one click, in one tick */
+    return { H, ent, g: G, call: (e) => { if (lastTick === G.tickNo) G.tick(1); lastTick = G.tickNo; return raw(e); }, click: (e) => { if (lastTick === G.tickNo) G.tick(1); lastTick = G.tickNo; const r = raw(e); raw(e); return r; } }; };
   const shardsIn = (g) => shardCmds(g).map(c => Number(c.split(' ')[3]));
   let t = setup({}, { tamed: true, baby: true });
   assert.strictEqual(t.H.nmep_EntityOcelot_interact.__aitherightFeed, true, 'the game method is hooked'); assert.ok(/hooked \w+_EntityOcelot_interact/.test((() => { t.g.type('/realm kitten'); return t.g.plain().join('|'); })()));
@@ -900,7 +902,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   assert.deepStrictEqual(t.g.sent, ['/gamerule sendCommandFeedback false', '/give @p quartz 1 0 {display:{Name:"Aitheright Shard"},AitherightShard:1b}', '/gamerule sendCommandFeedback true'], 'one shard, with the command messages off around it');
   assert.ok(t.g.plain().some(tt => /The kitten purrs and gives you an Aitheright Shard! \(1 so far\)/.test(tt))); assert.strictEqual(t.g.store['realm.shards'], '1');
   // five fish in a moment: one command for five
-  t.g.hold('Raw Salmon', 9); t.g.sent.length = 0; for (let i = 0; i < 5; i++) t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [5]); assert.ok(t.g.plain().some(tt => /gives you 5 Aitheright Shards! \(6 so far\)/.test(tt))); assert.strictEqual(t.g.store['realm.shards'], '6');
+  t.g.hold('Raw Salmon', 9); t.g.sent.length = 0; for (let i = 0; i < 5; i++) t.call(); t.g.tick(20); assert.strictEqual(shardsIn(t.g).reduce((a, n) => a + n, 0), 5, 'five clicks, five shards'); assert.ok(shardsIn(t.g).length <= 2, 'sent in at most two commands: ' + shardsIn(t.g)); assert.ok(t.g.plain().some(tt => /\(6 so far\)/.test(tt))); assert.strictEqual(t.g.store['realm.shards'], '6');
   // every kind of raw fish; the last fish of the stack (the stack disappears) still counts
   ['Clownfish', 'Pufferfish'].forEach(n => { t.g.hold(n, 1); t.g.sent.length = 0; t.call(); assert.strictEqual(t.g.player.inventory.mainInventory[0], null, 'the last one is gone'); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], n); });
   // nothing for: something else in the hand, an empty hand, cooked fish, a wild kitten (taming), another cat that is not the kitten
@@ -1061,7 +1063,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   let H = { nmep_EntityOcelot_interact: function () { return 0; }, other_Ocelot_thing: function () {}, x_Y_interact: function () {} };
   let g = bootR({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: true })], hooks: H, creative: true }); g.hold('Raw Fish', 2); g.tick(30); g.useDown = true; g.crosshair = g.entities[0]; g.tick(1); g.useDown = false; g.tick(20);
   g.type('/realm report'); const panel = g.els.find(e => e.id === 'realm-report'); assert.ok(panel, 'a panel is shown'); const txt = textOf(panel);
-  [/SKY REALM v11 REPORT/, /world: joined; you at \d+ \d+ -?\d+; creative: true; render distance: 2/, /hand: \{"fish":true,"n":2\}; fish carried: 2/, /gate 1: x 100 y 64 z -201; parkour 14\/16 built to 16; room: built; box x \d+\.\.\d+ z -?\d+\.\.-?\d+ y \d+\.\.\d+, doorway/, /ocelots there: TAMED 'Aitheright Kitten' at/,
+  [/SKY REALM v12 REPORT/, /world: joined; you at \d+ \d+ -?\d+; creative: true; render distance: 2/, /hand: \{"fish":true,"n":2\}; fish carried: 2/, /gate 1: x 100 y 64 z -201; parkour 14\/16 built to 16; room: built; box x \d+\.\.\d+ z -?\d+\.\.-?\d+ y \d+\.\.\d+, doorway/, /ocelots there: TAMED 'Aitheright Kitten' at/,
     /entity list: \d+ entities; EntityOcelot class: found/, /hook table: 3 functions; with 'Ocelot' in the name: nmep_EntityOcelot_interact, other_Ocelot_thing; ending _EntityOcelot_interact: nmep_EntityOcelot_interact/, /feeding: hooked nmep_EntityOcelot_interact; clicks the game hook saw 0/,
     /click watcher: watching; use key readable: true; crosshair readable: true; right-clicks on an ocelot seen 1 \(the hook had 0, the watcher judged 1\)/, /shards given: 1; waiting to be given: 0/, /last clicks \(newest last\):\n\s+\d+ s ago: click via click watcher/].forEach(re => assert.ok(re.test(txt), String(re) + '\n' + txt));
   assert.ok(g.plain().some(t => /Report panel opened: click the text, press Cmd\+A then Cmd\+C/.test(t))); assert.ok(/user-select:text/.test(panel.kids[0].kids[0].style.cssText), 'the text can be selected');
@@ -1069,10 +1071,10 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   // nothing readable at all: the report still comes, every part says what it could not read
   g = boot({ rd: null, noEntityList: true, store: { [KEY]: stored({ len: 16, n: 16, best: 14, room: 1 }) } }); g.api.mc = undefined; g.api.hooks = undefined; g.tick(5); g.type('/realm report'); const t2 = textOf(g.els.find(e => e.id === 'realm-report')); assert.ok(/use key: unreadable; crosshair entity: unreadable/.test(t2) && /entity list: unreadable/.test(t2) && /hook table: 0 functions/.test(t2) && /ending _EntityOcelot_interact: NONE/.test(t2), t2);
   // the page cannot make elements: the lines come in the chat instead
-  g = boot({ noDom: true }); g.type('/realm report'); assert.ok(g.plain().some(t => /Could not open the report panel/.test(t))); assert.ok(g.plain().some(t => /SKY REALM v11 REPORT/.test(t)), 'the report lines are in the chat');
+  g = boot({ noDom: true }); g.type('/realm report'); assert.ok(g.plain().some(t => /Could not open the report panel/.test(t))); assert.ok(g.plain().some(t => /SKY REALM v12 REPORT/.test(t)), 'the report lines are in the chat');
   // /realm kitten tame: the owner is set to you through one command, within 100 characters
   const near = (o2) => bootR(Object.assign({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: false })], x: k0.x - 2, z: k0.z + 0.5 }, o2));
-  g = near({}); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback false', '/entitydata @e[type=Ozelot,r=6,c=1] {OwnerUUID:"' + UUID + '"}', '/gamerule sendCommandFeedback true']); assert.ok(g.sent[1].length <= 100); assert.ok(g.plain().some(t => /The kitten is yours now\./.test(t)));
+  g = near({}); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback false', '/entitydata @e[type=Ozelot,r=6,c=1] {OwnerUUID:"' + UUID + '"}', '/gamerule sendCommandFeedback true']); assert.ok(g.sent[1].length <= 100); assert.ok(g.plain().some(t => /I sent the command that makes the kitten yours\./.test(t)));
   g = near({ x: k0.x - 20 }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /Stand next to the kitten first: it is \d+ blocks away/.test(t))); assert.strictEqual(g.sent.length, 0);
   g = bootR({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: true })], x: k0.x - 2, z: k0.z + 0.5 }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /The kitten is already tamed\./.test(t))); assert.strictEqual(g.sent.length, 0);
   g = near({ uuid: null }); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /I cannot read your player id, so I cannot make the kitten yours/.test(t))); assert.strictEqual(g.sent.length, 0); g = near({ uuid: 'not-a-uuid' }); g.type('/realm kitten tame'); assert.ok(g.plain().some(t => /cannot read your player id/.test(t)));
@@ -1119,7 +1121,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   assert.ok(g.plain().some(t => /Sky Realm is switched OFF: nothing is built, scanned, painted or counted until you type \/realm on/.test(t))); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true', 'the command messages are back on'); assert.strictEqual(g.store['realm.feedbackOff'], undefined); assert.strictEqual(g.store['realm.off'], '1');
   const nSent = g.sent.length; g.tick(500); assert.strictEqual(g.sent.length, nSent, 'nothing more is sent while it is off');
   g.chat.length = 0; ['/realm build', '/realm portal', '/realm go', '/realm kitten summon', '/realm shard', '/realm safe off'].forEach(c => { g.type(c); }); assert.strictEqual(g.plain().filter(t => /Sky Realm is switched OFF\. Type \/realm on to use it\./.test(t)).length, 6, 'the other commands say it is off'); assert.strictEqual(g.sent.length, nSent);
-  g.chat.length = 0; g.type('/realm status'); assert.ok(g.plain().some(t => /Sky Realm v11 \(SWITCHED OFF: \/realm on\)/.test(t))); g.type('/realm lag'); assert.ok(g.plain().some(t => /lag meter/.test(t))); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm off\|on/.test(t)));
+  g.chat.length = 0; g.type('/realm status'); assert.ok(g.plain().some(t => /Sky Realm v12 \(SWITCHED OFF: \/realm on\)/.test(t))); g.type('/realm lag'); assert.ok(g.plain().some(t => /lag meter/.test(t))); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm off\|on/.test(t)));
   g.type('/realm on'); g.sent.length = 0; g.tick(300); assert.strictEqual(g.sent.length, 0, 'the build that was running is gone: switching on again does not resume it');
   const h = boot({ rd: 2, store: Object.assign({}, g.store, { 'realm.off': '1' }) }); assert.ok(h.banners.some(b => /loaded but SWITCHED OFF \(type \/realm on\)/.test(b.text) && /#b71c1c/.test(b.css)), JSON.stringify(h.banners)); h.tick(300); assert.strictEqual(h.sent.length, 0, 'a reload does not wake it'); assert.strictEqual(h.type('/realm status').preventDefault, true);
   h.type('/realm on'); assert.ok(h.plain().some(t => /Sky Realm is switched ON\./.test(t))); assert.strictEqual(h.store['realm.off'], '0'); h.chat.length = 0; h.type('/realm shard'); assert.ok(h.plain().some(t => /Here is an Aitheright Shard/.test(t)), 'it works again');
@@ -1137,10 +1139,10 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
 {
   global.window = {};
   try {
-    const a = boot({ rd: 2 }); assert.strictEqual(global.window.__skyRealmRunning, 'v11'); assert.ok(Object.keys(a.listeners).length > 0, 'the first copy runs'); assert.ok(a.banners.some(b => /Sky Realm v11 loaded/.test(b.text)));
-    const b = boot({ rd: 2, noJoin: true }); assert.deepStrictEqual(Object.keys(b.listeners), [], 'the second copy listens to nothing'); assert.ok(b.banners.some(x => /Sky Realm is loaded TWICE \(v11 is already running, and this is v11\): delete one of the two Sky Realm entries in Mods and reload\. This copy did not start\./.test(x.text) && /#b71c1c/.test(x.css)), JSON.stringify(b.banners));
+    const a = boot({ rd: 2 }); assert.strictEqual(global.window.__skyRealmRunning, 'v12'); assert.ok(Object.keys(a.listeners).length > 0, 'the first copy runs'); assert.ok(a.banners.some(b => /Sky Realm v12 loaded/.test(b.text)));
+    const b = boot({ rd: 2, noJoin: true }); assert.deepStrictEqual(Object.keys(b.listeners), [], 'the second copy listens to nothing'); assert.ok(b.banners.some(x => /Sky Realm is loaded TWICE \(v12 is already running, and this is v12\): delete one of the two Sky Realm entries in Mods and reload\. This copy did not start\./.test(x.text) && /#b71c1c/.test(x.css)), JSON.stringify(b.banners));
     assert.strictEqual(b.api.hooks, undefined); b.type('/realm status'); assert.deepStrictEqual(b.chat, [], 'and answers no command');
-    global.window = { __skyRealmRunning: 'v7' }; const c = boot({ rd: 2, noJoin: true }); assert.ok(c.banners.some(x => /\(v7 is already running, and this is v11\)/.test(x.text)), 'an older copy that is already there is named');
+    global.window = { __skyRealmRunning: 'v7' }; const c = boot({ rd: 2, noJoin: true }); assert.ok(c.banners.some(x => /\(v7 is already running, and this is v12\)/.test(x.text)), 'an older copy that is already there is named');
   } finally { delete global.window; }
   const d = boot({ rd: 2 }); assert.ok(Object.keys(d.listeners).length > 0, 'without a page window the guard is not in the way');
   console.log('44. loaded twice: the second copy shows a red box naming both versions, listens to nothing and hooks nothing; the first one runs normally: ok');
@@ -1165,10 +1167,10 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   try {
     const a = boot({ rd: 2 }), b = boot({ rd: 2, noJoin: true }), c = boot({ rd: 2, noJoin: true });
     const top = (g, re) => Number((g.banners.find(x => re.test(x.text)).css.match(/top:(\d+)px/) || [])[1]);
-    assert.strictEqual(top(a, /Sky Realm v11 loaded/), 8, 'the first box is at the top'); assert.strictEqual(top(b, /TWICE/), 46, 'the next one a row lower'); assert.strictEqual(top(c, /TWICE/), 84, 'and the next');
+    assert.strictEqual(top(a, /Sky Realm v12 loaded/), 8, 'the first box is at the top'); assert.strictEqual(top(b, /TWICE/), 46, 'the next one a row lower'); assert.strictEqual(top(c, /TWICE/), 84, 'and the next');
     assert.strictEqual(global.window.__eamBanners, 3);
   } finally { delete global.window; }
-  const d = boot({ rd: 2 }); assert.strictEqual(d.banners.find(x => /Sky Realm v11 loaded/.test(x.text)).css.match(/top:(\d+)px/)[1], '8', 'without a page window: the top row');
+  const d = boot({ rd: 2 }); assert.strictEqual(d.banners.find(x => /Sky Realm v12 loaded/.test(x.text)).css.match(/top:(\d+)px/)[1], '8', 'without a page window: the top row');
   console.log('46. every mod\'s start box takes the next row down (8, 46, 84 px ...) so all versions can be read at once; the top row without a page window: ok');
 }
 // ---------------------------------------------------------------- 47. another copy next to this one: noticed, switched off, said
@@ -1178,8 +1180,8 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   const RED = /#b71c1c/;
   // an older copy's box is on the page when the check runs (2.5 s after the start, not before): this copy says so in a red box and in the chat, and does nothing
   let g = setup(oldBox('v8')); g.runTimers(1000); g.tick(2); assert.ok(!g.plain().some(t => /Two copies/.test(t)), 'not noticed before the check'); g.runTimers(3000);
-  assert.ok(g.banners.some(b => /Two copies of Sky Realm are loaded \(v8 and v11\): in Mods delete the OLD Sky Realm entry and reload\. This copy \(v11\) has switched itself off\./.test(b.text) && RED.test(b.css)), JSON.stringify(g.banners.map(b => b.text)));
-  g.tick(2); assert.strictEqual(g.plain().filter(t => /Two copies of Sky Realm are loaded \(v8 and v11\), so this copy \(v11\) has switched itself off to avoid doing everything twice\. In Mods, delete the OLD Sky Realm entry/.test(t)).length, 1, 'said in the chat when you are in the world'); g.tick(200); assert.strictEqual(g.plain().filter(t => /Two copies/.test(t)).length, 1, 'once');
+  assert.ok(g.banners.some(b => /Two copies of Sky Realm are loaded \(v8 and v12\): in Mods delete the OLD Sky Realm entry and reload\. This copy \(v12\) has switched itself off\./.test(b.text) && RED.test(b.css)), JSON.stringify(g.banners.map(b => b.text)));
+  g.tick(2); assert.strictEqual(g.plain().filter(t => /Two copies of Sky Realm are loaded \(v8 and v12\), so this copy \(v12\) has switched itself off to avoid doing everything twice\. In Mods, delete the OLD Sky Realm entry/.test(t)).length, 1, 'said in the chat when you are in the world'); g.tick(200); assert.strictEqual(g.plain().filter(t => /Two copies/.test(t)).length, 1, 'once');
   // every command answers with that and nothing else; nothing is sent; the hooks only pass the game's answers through; the other copy's work is not doubled
   g.chat.length = 0; ['/realm', '/realm status', '/realm build', '/realm lag', '/realm kitten'].forEach(c => g.type(c)); assert.strictEqual(g.plain().filter(t => /Two copies of Sky Realm are loaded/.test(t)).length, 5); assert.strictEqual(g.sent.length, 0);
   // the world is left and joined again: said again
@@ -1192,8 +1194,8 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   // it is in the report of a copy that is on (the check found nothing) as "no"; and when the old copy is found, in the status of nothing else (the report is off with it)
   g = setup(null); g.runTimers(3000); g.tick(2); g.type('/realm report'); const txt = (function f(el) { return (el.textContent || '') + (el.kids || []).map(f).join('\n'); })(g.els.find(e => e.id === 'realm-report')); assert.ok(/another copy found: no/.test(txt), txt);
   // no false alarms: no other box; a box of the same version (that case is the page-flag's job); other mods' boxes; this mod's own failure texts; a box that is gone
-  [[null], [oldBox('v11')], [oldBox('', 'Redsteel v15 loaded. Type /forge')], [oldBox('', 'Sky Realm cannot run here: this game has no ModAPI')], [oldBox('', 'Sky Realm failed to start: boom')], [oldBox('', 'Pig Man Riders v3 loaded. Type /pigman')], [oldBox('', 'A note about Sky Realm v8 loaded earlier')]].forEach(([box]) => {
-    const h = setup(box); h.runTimers(3000); h.tick(2); assert.ok(!h.plain().some(t => /Two copies/.test(t)) && !h.banners.some(b => /Two copies/.test(b.text)), 'no alarm for ' + (box && box.textContent)); h.chat.length = 0; h.type('/realm status'); assert.ok(h.plain().some(t => /Sky Realm v11/.test(t)), 'it works');
+  [[null], [oldBox('v12')], [oldBox('', 'Redsteel v15 loaded. Type /forge')], [oldBox('', 'Sky Realm cannot run here: this game has no ModAPI')], [oldBox('', 'Sky Realm failed to start: boom')], [oldBox('', 'Pig Man Riders v3 loaded. Type /pigman')], [oldBox('', 'A note about Sky Realm v8 loaded earlier')]].forEach(([box]) => {
+    const h = setup(box); h.runTimers(3000); h.tick(2); assert.ok(!h.plain().some(t => /Two copies/.test(t)) && !h.banners.some(b => /Two copies/.test(b.text)), 'no alarm for ' + (box && box.textContent)); h.chat.length = 0; h.type('/realm status'); assert.ok(h.plain().some(t => /Sky Realm v12/.test(t)), 'it works');
   });
   g = setup(oldBox('v8')); g.els.length = 0; g.runTimers(3000); g.tick(2); assert.ok(!g.plain().some(t => /Two copies/.test(t)), 'the old copy\'s box is gone by then (12 s): nothing to see');
   // the page cannot list its children: no check, no crash
@@ -1298,5 +1300,37 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   // the floor and the roof (99 blocks each) are the two faces that are cut at 60; everything else of the room is under the size already
   assert.deepStrictEqual(pure.roomCommands(F, rm.d).filter(c => /^\/fill /.test(c)).map(pure.blocksOf).sort((a, b) => a - b), [9, 4 * 7, 4 * 7, 44, 44, 99, 99].sort((a, b) => a - b), 'the six faces of the room and its doorway');
   console.log('51. the portal build and the kitten room run in pieces end to end: the same commands as the pure plan cut at 60 (the portal after its 26 essentials, the kitten last), the same world as with whole commands, no piece over 60 blocks: ok');
+}
+// ================================================================ v12: what the REAL game showed (a helper ran realm.js in the real EaglercraftX 1.8.8; realgame/REPORT.md)
+{
+  const { rm } = KR, k0 = rm.kitten; let G;
+  const mkH = () => { const H = {}; H.nmep_EntityOcelot_interact = function () { const stk = G._held; if (!stk || stk._name !== 'Raw Fish') return 0; if (!G.player.capabilities.isCreativeMode) { stk.stackSize--; if (stk.stackSize <= 0) { G._held = null; G.player.inventory.mainInventory[0] = null; } } return 1; }; return H; };
+  /* the real game calls EntityOcelot.interact TWICE for one right-click, in one game tick, and (the kitten is a baby) a baby takes a fish on every call */
+  const go = (o2, ke) => { const H = mkH(), ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, Object.assign({ tamed: true, baby: true }, ke)); G = bootR(Object.assign({ entities: [ent], hooks: H }, o2)); G.tick(30);
+    return { H, ent, g: G, click: () => { H.nmep_EntityOcelot_interact.call(undefined, ent, G.player); H.nmep_EntityOcelot_interact.call(undefined, ent, G.player); } }; };
+  const shards = (g) => shardCmds(g).map(c => Number(c.split(' ')[3])).reduce((a, n) => a + n, 0);
+  // survival: one right-click takes TWO fish in your hand (the game's own prediction, twice) but pays ONE shard; three clicks, three shards
+  let t = go({}, {}); t.g.hold('Raw Fish', 9); t.g.sent.length = 0; t.click(); t.g.tick(12); assert.strictEqual(shards(t.g), 1, 'one click, one shard (the hook is called twice)'); assert.strictEqual(t.g.player.inventory.mainInventory[0].stackSize, 7, 'the game took two fish in its prediction');
+  t.g.sent.length = 0; for (let i = 0; i < 3; i++) { t.g.tick(1); t.click(); } t.g.tick(20); assert.strictEqual(shards(t.g), 3, 'three clicks, three shards');
+  // creative: the same
+  t = go({ creative: true }, {}); t.g.hold('Raw Fish', 1); t.g.sent.length = 0; t.click(); t.g.tick(12); assert.strictEqual(shards(t.g), 1, 'creative: one click, one shard');
+  // an ocelot that is not the kitten: the second call is not a second look at it either; the counters say clicks, and the calls apart
+  t = go({}, {}); t.g.hold('Raw Fish', 9); t.click(); t.g.tick(2); t.g.tick(1); t.click(); t.g.type('/realm kitten'); assert.ok(t.g.plain().some(x => /right-clicks on ocelots seen 2, on the kitten 2,/.test(x)), 'two clicks, not four calls: ' + t.g.plain().join(' | '));
+  t.g.chat.length = 0; t.g.type('/realm report'); const rep = (function f(el) { return (el.textContent || '') + (el.kids || []).map(f).join('\n'); })(t.g.els.find(e => e.id === 'realm-report')); assert.ok(/clicks the game hook saw 2 \(4 calls; on the kitten 2\)/.test(rep), rep.slice(0, 400));
+  t = go({ debug: 1 }, {}); t.g.type('/realm kitten debug on'); t.g.hold('Raw Fish', 9); t.g.chat.length = 0; t.click(); assert.ok(t.g.plain().some(x => /the second call of the same click: the game calls the hook twice for one right-click/.test(x)), 'the debug line says why: ' + t.g.plain().join(' | '));
+  // ---- the render distance (the one setting that is yours to change): a tip when a build starts (once), a line in the lag meter
+  let g = boot({ rd: 12 }); g.type('/realm build 8'); assert.ok(g.plain().some(x => /Tip: your render distance is 12 chunks\. If the game lags while the realm is built, lower it to 4 first \(Options, Video Settings, Render Distance\)/.test(x)), g.plain().join(' | ').slice(0, 300));
+  assert.strictEqual(g.plain().filter(x => /Tip: your render distance/.test(x)).length, 1); waitDone(g, () => g.rec().built); g.move(500, 64, 500); g.type('/realm build 8'); assert.ok(g.plain().some(x => /Building a Sky Gate and realm/.test(x)) && g.plain().filter(x => /Sky Gate and realm|Building a/.test(x)).length >= 2, 'a second build in the same session was started'); assert.strictEqual(g.plain().filter(x => /Tip: your render distance/.test(x)).length, 1, 'the tip comes once per session, not at every build'); g.type('/realm lag'); assert.ok(g.plain().some(x => /Your render distance is 12 chunks\. The game's own drawing and lighting are most of what a computer spends/.test(x)), 'in the lag meter too');
+  [4, 6].forEach(rd => { const h = boot({ rd }); h.type('/realm build 8'); assert.ok(!h.plain().some(x => /Tip: your render distance/.test(x)), 'no tip at ' + rd); h.type('/realm lag'); assert.ok(!h.plain().some(x => /Your render distance is/.test(x)), 'no line at ' + rd); });
+  g = boot({ rd: null }); g.type('/realm build 8'); assert.ok(!g.plain().some(x => /Tip: your render distance/.test(x)), 'unreadable: no tip (it says it cannot read it)');
+  // ---- /realm kitten tame: the command was sent; five seconds later it is said honestly whether the kitten is tame (the real game did not show the change)
+  const near = (o2, ke) => bootR(Object.assign({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, Object.assign({ tamed: false }, ke))], x: k0.x - 2, z: k0.z + 0.5 }, o2));
+  g = near({}); g.tick(30); g.type('/realm kitten tame'); assert.ok(g.plain().some(x => /I sent the command that makes the kitten yours\. If chat does not say "You tamed the kitten!" within 5 seconds it did not work in this game/.test(x)));
+  g.tick(40); assert.ok(!g.plain().some(x => /The command did not make the kitten tame/.test(x)), 'not before the five seconds are over'); g.tick(120); assert.strictEqual(g.plain().filter(x => /The command did not make the kitten tame in this game \(it is still wild\)\. Tame it with raw fish instead/.test(x)).length, 1, 'then, once: ' + g.plain().join(' | ').slice(-300));
+  g.tick(200); assert.strictEqual(g.plain().filter(x => /The command did not make the kitten tame/.test(x)).length, 1, 'only once');
+  // when it did work: the usual message, and no complaint
+  const ent2 = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: false }); g = bootR({ entities: [ent2], x: k0.x - 2, z: k0.z + 0.5 }); g.tick(30); g.type('/realm kitten tame'); g.tick(25); ent2.tamed = true; g.tick(200);
+  assert.ok(g.plain().some(x => /You tamed the kitten!/.test(x)), 'the game made it tame: said'); assert.ok(!g.plain().some(x => /The command did not make the kitten tame/.test(x)), 'and no complaint');
+  console.log('52. the real game: the feeding hook is called twice per right-click (one click = one shard, in survival where a baby takes a fish on every call, and in creative; the counters say clicks and calls), a tip about the render distance when a build starts (above 6 chunks, once) and in the lag meter, and /realm kitten tame is checked five seconds later (once, honestly) : ok');
 }
 console.log('SKY REALM: PASSED');
