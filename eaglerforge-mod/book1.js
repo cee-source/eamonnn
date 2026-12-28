@@ -42,6 +42,8 @@
   var TICKS_PER_DAY = 24000;
   var MAX_CMD = 100;      // the game cuts every command at 100 characters
 
+  /** Each mod's box takes the next row down (8, 46, 84 ... px), so every mod's name and version can be read at once, and a mod that is loaded twice shows up twice. */
+  function bannerTop() { try { if (typeof window === "undefined") return 8; var n = (window.__eamBanners || 0) + 1; window.__eamBanners = n; return 8 + (n - 1) * 38; } catch (e) { return 8; } }
   function banner(text, good, tries) {
     try {
       if (typeof document === "undefined") return;
@@ -51,7 +53,7 @@
       }
       var d = document.createElement("div");
       d.textContent = text;
-      d.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+      d.style.cssText = "position:fixed;top:" + bannerTop() + "px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
         "padding:8px 14px;font:14px monospace;color:#fff;border:2px solid #000;max-width:90vw;" +
         "pointer-events:none;background:" + (good ? "#2e7d32" : "#b71c1c");
       document.body.appendChild(d);

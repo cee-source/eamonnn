@@ -1,5 +1,5 @@
 /*
- * Sky Realm v9 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v10 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -32,6 +32,8 @@
  *   /realm lag           the LAG METER: how much of each game tick this mod's own code uses (and which part), how long the game itself takes between ticks, the worst stalls and what
  *                        this mod had just done (a command, or nothing); /realm lag reset starts it over. It says whether this mod is the slow thing or not.
  *   /realm off | on      switches the whole mod off (nothing is built, scanned, painted or counted; saved) and on again: the quick test of whether it is what lags
+ *   TWO COPIES: an old Mods entry that was not deleted loads an older Sky Realm next to this one, and then everything is done twice. Every mod's box now takes its own row at the top (so every
+ *                        version can be read), and when another version's "Sky Realm vN loaded" box is on the page 2.5 s after the start, this copy switches itself off and says so.
  *   /realm report        opens a panel with everything the mod knows (click in it, Cmd+A, Cmd+C) to paste to Claude
  *   /realm shard [n]     gives you n Aitheright Shards (to see what they look like)
  *   /realm portal        look for a redsteel portal frame near you (and light it if lava is in it); says what is missing, or that blocks cannot be read
@@ -56,7 +58,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v9";
+  var VERSION = "v10";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -454,13 +456,15 @@
   if (typeof module === "object" && module && module.exports) module.exports = api;
 
   /* ---------------------------------------------------------------- on-screen status box ---------- */
+  /** Each mod's box takes the next row down (8, 46, 84 ... px), so every mod's name and version can be read at once, and a mod that is loaded twice shows up twice. */
+  function bannerTop() { try { if (typeof window === "undefined") return 8; var n = (window.__eamBanners || 0) + 1; window.__eamBanners = n; return 8 + (n - 1) * 38; } catch (e) { return 8; } }
   function banner(text, good, tries) {
     try {
       if (typeof document === "undefined") return;
       if (!document.body) { if ((tries || 0) < 20) setTimeout(function () { banner(text, good, (tries || 0) + 1); }, 500); return; }
       var d = document.createElement("div");
       d.textContent = text;
-      d.style.cssText = "position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;font:14px monospace;color:#fff;" +
+      d.style.cssText = "position:fixed;top:" + bannerTop() + "px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;font:14px monospace;color:#fff;" +
         "border:2px solid #000;max-width:90vw;pointer-events:none;background:" + (good ? "#2e7d32" : "#b71c1c");
       document.body.appendChild(d);
       setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 12000);
@@ -488,7 +492,7 @@
     var st = { gates: [], queue: [], building: null, ticks: 0, wasIn: false, sent: 0, feedbackOff: false, inGate: 0, armed: false, cooldown: 0, inRealm: null, paused: false,
       inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0, hudEl: null, hudText: "", hudUntil: 0,
       lastTop: 0, falls: 0, hudPlay: false, armedUntil: 0, scanAt: 0, readerNote: false, safeAt: 0, safe: true, portalAt: 0,
-      off: false, lastCmd: "", lastCmdAt: 0, kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0, debugKit: false };
+      off: false, dup: "", dupSaid: false, lastCmd: "", lastCmdAt: 0, kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0, debugKit: false };
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     function int(v, lo, hi, dflt) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : dflt; }
     function cleanPortal(P) {
@@ -564,6 +568,23 @@
       else { verdict = "this mod's own code takes a noticeable part of each tick (see the parts): tell Claude these numbers. /realm off switches it off meanwhile."; good = false; }
       o.push(S + (good ? "a" : "e") + "  " + verdict);
       return o;
+    }
+    function dupMessage() { return S + "cTwo copies of Sky Realm are loaded (" + st.dup + " and " + VERSION + "), so this copy (" + VERSION + ") has switched itself off to avoid doing everything twice. In Mods, delete the OLD Sky Realm entry (the one that is not this version) and reload with Cmd+R."; }
+    /** Another Sky Realm (an old Mods entry that was not deleted) puts up its own "Sky Realm vN loaded" box at the start. If one of another version is on the page a moment after the start,
+     *  this copy switches itself off (nothing is saved: delete the old entry and it runs again) and says so, instead of both of them doing every command, scan and build twice. */
+    function dupCheck() {
+      try {
+        if (typeof document === "undefined" || !document.body || !document.body.children) return;
+        var list = document.body.children, i, m, found = "";
+        for (i = 0; i < list.length; i++) { m = /^Sky Realm (v\d+) loaded/.exec(String(list[i].textContent || "")); if (m && m[1] !== VERSION) { found = m[1]; break; } }
+        if (!found) return;
+        st.dup = found; st.queue = []; st.building = null; st.shardsPending = 0; hud(null);
+        banner("Two copies of Sky Realm are loaded (" + found + " and " + VERSION + "): in Mods delete the OLD Sky Realm entry and reload. This copy (" + VERSION + ") has switched itself off.", false);
+      } catch (e) { /* ignore */ }
+    }
+    function dupTick() {
+      if (!inWorld()) { st.dupSaid = false; return; }
+      if (!st.dupSaid) { st.dupSaid = true; say(dupMessage()); }
     }
     function setOff(v) {
       st.off = !!v; store(OFF_KEY, st.off ? "1" : "0");
@@ -767,6 +788,7 @@
     }
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
+      if (st.dup) { say(dupMessage()); return; }
       if (sub === "off") { setOff(true); say(S + "cSky Realm is switched OFF: nothing is built, scanned, painted or counted until you type /realm on (it stays off after a reload)."); return; }
       if (sub === "on") { setOff(false); say(S + "aSky Realm is switched ON."); return; }
       if (sub === "lag") { if (String(args[1] || "").toLowerCase() === "reset") { lag = lagFresh(); say(S + "7Lag meter reset."); return; } lagLines().forEach(say); return; }
@@ -1101,7 +1123,7 @@
           var orig = H[k];
           if (orig.__aitherightFeed) return;
           var wrapped = function () {
-            if (st.off) return orig.apply(this, arguments);
+            if (st.off || st.dup) return orig.apply(this, arguments);
             var pre = null, r;
             try { pre = feedBefore(arguments[0]); } catch (e) { feed.errors++; }
             r = orig.apply(this, arguments);
@@ -1162,7 +1184,7 @@
           var orig = H[k];
           if (orig.__aitherightPaint) return;
           var wrapped = function () {
-            if (st.off) return orig.apply(this, arguments);
+            if (st.off || st.dup) return orig.apply(this, arguments);
             try {
               var a = arguments, ci = -1, i, o;
               for (i = 1; i < a.length; i++) if (a[i] === -1) { ci = i; break; }
@@ -1273,7 +1295,7 @@
       o.push("click watcher: " + click.state + "; use key readable: " + click.useReadable + "; crosshair readable: " + click.crossReadable + "; right-clicks on an ocelot seen " + click.seen + " (the hook had " + click.byHook + ", the watcher judged " + click.viaWatcher + ")");
       o.push("shards given: " + st.shards + "; waiting to be given: " + st.shardsPending + "; paint: " + shardPaint.state + ", painted " + shardPaint.hits + ", errors " + shardPaint.errors);
       o.push("lag meter:"); lagLines().slice(1).forEach(function (l) { o.push("  " + l.replace(/\u00a7./g, "")); });
-      o.push("switched off: " + st.off + "; loaded copies: " + (typeof window !== "undefined" ? window.__skyRealmRunning : "unknown"));
+      o.push("switched off: " + st.off + "; another copy found: " + (st.dup || "no") + "; first copy running: " + (typeof window !== "undefined" ? window.__skyRealmRunning : "unknown"));
       o.push("last clicks (newest last):");
       if (!feed.log.length) o.push("  none seen yet");
       feed.log.forEach(function (i) { o.push("  " + Math.round((Date.now() - i.t) / 1000) + " s ago: " + describeFeed(i)); });
@@ -1454,10 +1476,11 @@
         } else { st.inRealmTicks = 0; st.belowTicks = 0; st.inRealm = null; st.safeAt = 0; if (st.hudPlay) hud(null); }
       } catch (e) { /* never break the game loop */ }
     }
-    ModAPI.addEventListener("update", function () { var t0 = perfNow(); if (!st.off) tickBody(); lagNote(perfNow() - t0); });
+    ModAPI.addEventListener("update", function () { var t0 = perfNow(); if (st.dup) dupTick(); else if (!st.off) tickBody(); lagNote(perfNow() - t0); });
 
     installFeedHook();
     installShardPaint();
+    try { setTimeout(dupCheck, 2500); } catch (e) { /* no timers: no check */ }
     banner(st.off ? "Sky Realm " + VERSION + " loaded but SWITCHED OFF (type /realm on)" : "Sky Realm " + VERSION + " loaded. Stand on open ground and type /realm build", !st.off);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Realm] failed to start", err);
