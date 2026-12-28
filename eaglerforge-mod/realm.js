@@ -1,5 +1,5 @@
 /*
- * Sky Realm v8 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v9 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -29,6 +29,9 @@
  *   /realm room          build the kitten room now (you must be within 20 blocks of the finish island)
  *   /realm kitten [summon|tame|debug on|off]  where the kitten is, whether it is tamed, your last clicks and why they counted or not, how many shards you got; summon puts a new kitten in the room;
  *                        tame tames the kitten at once (next to it); debug prints every click as it is judged
+ *   /realm lag           the LAG METER: how much of each game tick this mod's own code uses (and which part), how long the game itself takes between ticks, the worst stalls and what
+ *                        this mod had just done (a command, or nothing); /realm lag reset starts it over. It says whether this mod is the slow thing or not.
+ *   /realm off | on      switches the whole mod off (nothing is built, scanned, painted or counted; saved) and on again: the quick test of whether it is what lags
  *   /realm report        opens a panel with everything the mod knows (click in it, Cmd+A, Cmd+C) to paste to Claude
  *   /realm shard [n]     gives you n Aitheright Shards (to see what they look like)
  *   /realm portal        look for a redsteel portal frame near you (and light it if lava is in it); says what is missing, or that blocks cannot be read
@@ -53,7 +56,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v8";
+  var VERSION = "v9";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -71,7 +74,7 @@
   var GATES_KEY = "realm.gates2", FLAG_KEY = "realm.feedbackOff", SAFE_KEY = "realm.safe";
   var ID_AIR = 0, ID_FLOWING_LAVA = 10, ID_LAVA = 11, ID_STAINED_GLASS = 95, ID_REDSTONE_BLOCK = 152, ID_REDSTEEL = 179;      /* the 1.8 block ids the portal looks at: 179 = red sandstone (a Redsteel Block), 152 = plain redstone (does NOT count) */
   var SAFE_EVERY_MS = 60000, SCAN_EVERY_MS = 500, ARM_MS = 8000;
-  var SHARD_KEY = "realm.shards", KITTEN_SCAN_MS = 1000, SHARD_FLIP_MS = 600, SHARD_RED = 0xFFFF3C3C | 0, SHARD_BLUE = 0xFF4C7CFF | 0, CREATIVE_FEED_MS = 300;
+  var OFF_KEY = "realm.off", STALL_NOTE_MS = 250, SHARD_KEY = "realm.shards", KITTEN_SCAN_MS = 1000, SHARD_FLIP_MS = 600, SHARD_RED = 0xFFFF3C3C | 0, SHARD_BLUE = 0xFF4C7CFF | 0, CREATIVE_FEED_MS = 300;
 
   /* ---------------------------------------------------------------- pure part: physics, the course, the commands (exported for tests) ---------- */
   function scaleFor(chunks) {
@@ -473,6 +476,10 @@
   }
 
   try {
+    if (typeof window !== "undefined") {
+      if (window.__skyRealmRunning) { banner("Sky Realm is loaded TWICE (" + window.__skyRealmRunning + " is already running, and this is " + VERSION + "): delete one of the two Sky Realm entries in Mods and reload. This copy did not start.", false); return; }
+      window.__skyRealmRunning = VERSION;
+    }
     try { ModAPI.meta.title("Sky Realm"); ModAPI.meta.description("Floating sky islands with a parkour course, reached through a gate. Type /realm."); ModAPI.meta.credits("Eamonn"); } catch (e) { /* optional */ }
     /* ModAPI.player and ModAPI.world only exist after a mod asks for them */
     try { ModAPI.require("player"); } catch (e) { /* optional */ }
@@ -481,7 +488,7 @@
     var st = { gates: [], queue: [], building: null, ticks: 0, wasIn: false, sent: 0, feedbackOff: false, inGate: 0, armed: false, cooldown: 0, inRealm: null, paused: false,
       inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0, hudEl: null, hudText: "", hudUntil: 0,
       lastTop: 0, falls: 0, hudPlay: false, armedUntil: 0, scanAt: 0, readerNote: false, safeAt: 0, safe: true, portalAt: 0,
-      kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0, debugKit: false };
+      off: false, lastCmd: "", lastCmdAt: 0, kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0, debugKit: false };
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     function int(v, lo, hi, dflt) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : dflt; }
     function cleanPortal(P) {
@@ -507,6 +514,7 @@
     function saveGates() { store(GATES_KEY, JSON.stringify(st.gates)); }
     st.gates = loadGates();
     st.safe = store(SAFE_KEY) !== "0";
+    st.off = store(OFF_KEY) === "1";
     st.shards = int(parseInt(store(SHARD_KEY), 10), 0, 1000000000, 0);
 
     var courseCache = {}, courseKeys = 0;
@@ -526,7 +534,40 @@
     }
     function sendCmd(text) {
       if (text.length > MAX_CMD || text.indexOf(S) >= 0) throw new Error("refused: " + text.slice(0, 50));
+      st.lastCmd = text.slice(0, 70); st.lastCmdAt = Date.now();
       ModAPI.player.sendChatMessage(ModAPI.util.str(text));
+    }
+    /* ---- the lag meter: this mod's own cost per game tick (and per part), the gaps between ticks, and what the mod had just done when the game stalled ---- */
+    function perfNow() { try { return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now(); } catch (e) { return Date.now(); } }
+    var lag;
+    function lagFresh() { return { ticks: 0, sum: 0, max: 0, parts: {}, stalls: [], stallCount: 0, afterCmd: 0, gapSum: 0, gaps: 0 }; }
+    lag = lagFresh();
+    function lagNote(ms) { lag.ticks++; lag.sum += ms; if (ms > lag.max) lag.max = ms; }
+    function lagPart(name, ms) { var q = lag.parts[name] || (lag.parts[name] = { n: 0, sum: 0, max: 0 }); q.n++; q.sum += ms; if (ms > q.max) q.max = ms; }
+    function lagGap(gap, now) {
+      lag.gapSum += Math.min(gap, 3000); lag.gaps++;
+      if (gap <= STALL_NOTE_MS) return;
+      var ago = st.lastCmdAt ? now - st.lastCmdAt : null, after = ago !== null && ago < 2500;
+      lag.stallCount++; if (after) lag.afterCmd++;
+      lag.stalls.push({ gap: gap, cmd: after ? st.lastCmd : null, cmdAgo: after ? ago : null, build: st.building ? st.building.kind : null });
+      if (lag.stalls.length > 40) lag.stalls.shift();
+    }
+    function lagLines() {
+      var o = [], avg = lag.ticks ? lag.sum / lag.ticks : 0, gapAvg = lag.gaps ? lag.gapSum / lag.gaps : 0, names = Object.keys(lag.parts), worst = lag.stalls.slice().sort(function (a, b) { return b.gap - a.gap; }).slice(0, 3), verdict, good;
+      o.push(S + "6Sky Realm lag meter " + S + "7(" + lag.ticks + " game ticks counted since you joined; a game tick should take 50 ms):");
+      o.push(S + "7  this mod's own code: " + avg.toFixed(2) + " ms per tick on average, worst " + lag.max.toFixed(1) + " ms" + (names.length ? "; parts (worst): " + names.map(function (k) { return k + " " + lag.parts[k].max.toFixed(1) + " ms"; }).join(", ") : "") + ".");
+      o.push(S + "7  the game: " + gapAvg.toFixed(0) + " ms between ticks on average; " + lag.stallCount + " stall(s) longer than " + STALL_NOTE_MS + " ms" + (lag.stallCount ? ", " + lag.afterCmd + " of them within 2.5 s after a command this mod sent" : "") + ".");
+      worst.forEach(function (w, i) { o.push(S + "7  worst stall " + (i + 1) + ": " + (w.gap / 1000).toFixed(1) + " s, " + (w.cmd ? Math.round(w.cmdAgo) + " ms after the command " + w.cmd : "while this mod was not sending anything") + (w.build ? " (building: " + w.build + ")" : "")); });
+      if (!lag.ticks) { verdict = "nothing measured yet: stay in the world for a minute, then type /realm lag again."; good = false; }
+      else if (avg < 1 && lag.max < 25 && lag.stallCount && lag.afterCmd * 2 > lag.stallCount) { verdict = "this mod's own code is not slow, but most stalls come right after the commands it sends (the building): the game is slow at placing blocks. Type /realm stop to stop building."; good = false; }
+      else if (avg < 1 && lag.max < 25) { verdict = "this mod's own code is NOT what is slow" + (lag.stallCount ? " and the stalls do not follow its commands" : "") + ": something else lags (another mod, the world, the computer). /realm off switches this mod off to be sure."; good = true; }
+      else { verdict = "this mod's own code takes a noticeable part of each tick (see the parts): tell Claude these numbers. /realm off switches it off meanwhile."; good = false; }
+      o.push(S + (good ? "a" : "e") + "  " + verdict);
+      return o;
+    }
+    function setOff(v) {
+      st.off = !!v; store(OFF_KEY, st.off ? "1" : "0");
+      if (st.off) { st.queue = []; st.building = null; st.shardsPending = 0; st.armedUntil = 0; if (st.feedbackOff) { try { sendCmd("/gamerule sendCommandFeedback true"); } catch (e) { /* ignore */ } endFeedback(); } hud(null); closeReport(); }
     }
     function renderChunks() {
       try {
@@ -715,7 +756,7 @@
     }
     function statusLines() {
       var p = posf(), slow = st.ema > EMA_SLOW_MS;
-      return [S + "6Sky Realm " + VERSION + S + "7: " + st.gates.length + " gate(s) known" + (st.building ? ", BUILDING: " + st.queue.length + " commands left" + (st.paused ? " (paused: stay near what is being built)" : "") : "") +
+      return [S + "6Sky Realm " + VERSION + S + "7" + (st.off ? S + "c (SWITCHED OFF: /realm on)" + S + "7" : "") + ": " + st.gates.length + " gate(s) known" + (st.building ? ", BUILDING: " + st.queue.length + " commands left" + (st.paused ? " (paused: stay near what is being built)" : "") : "") +
         (st.inRealm ? ", you are in the realm" : "") + ", sent " + st.sent + " commands",
         S + "7render distance: " + (renderChunks() === null ? "unknown (counted as 2 chunks)" : renderChunks() + " chunks") + ". Safe mode: " + (st.safe ? "on" : "off") + ". Game speed: " + (slow ? S + "cslow" + S + "7" : "fine") + " (" + Math.round(st.ema) + " ms per update, " + st.stalls + " stall(s) seen)"]
         .concat(st.gates.map(function (g, i) {
@@ -726,7 +767,11 @@
     }
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
-      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm room (the kitten room at the finish), /realm kitten (tame, debug), /realm report, /realm shard, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
+      if (sub === "off") { setOff(true); say(S + "cSky Realm is switched OFF: nothing is built, scanned, painted or counted until you type /realm on (it stays off after a reload)."); return; }
+      if (sub === "on") { setOff(false); say(S + "aSky Realm is switched ON."); return; }
+      if (sub === "lag") { if (String(args[1] || "").toLowerCase() === "reset") { lag = lagFresh(); say(S + "7Lag meter reset."); return; } lagLines().forEach(say); return; }
+      if (st.off && sub !== "" && sub !== "help" && sub !== "status" && sub !== "list" && sub !== "report") { say(S + "cSky Realm is switched OFF. Type /realm on to use it."); return; }
+      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm room (the kitten room at the finish), /realm kitten (tame, debug), /realm report, /realm lag (is this mod the slow thing?), /realm off|on, /realm shard, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
       if (sub === "status" || sub === "list") { statusLines().forEach(say); return; }
       if (sub === "build") { startBuild(args[1]); return; }
       if (sub === "portal") {
@@ -846,7 +891,7 @@
         if (!ocelotCls) return null;
         var list = ModAPI.world.loadedEntityList, size = list.size(), out = [], i, e, x, y, z, tamed, nm;
         if (typeof size !== "number") return null;
-        for (i = 0; i < size && i < 4000; i++) {
+        for (i = size - 1; i >= 0 && i >= size - 1500; i--) {                    /* the newest 1500 (the kitten was summoned lately): on a big world that is far less to look at */
           e = list.get(i);
           x = num(e.posX); y = num(e.posY); z = num(e.posZ);
           if (x === null || y === null || z === null) return null;
@@ -1056,6 +1101,7 @@
           var orig = H[k];
           if (orig.__aitherightFeed) return;
           var wrapped = function () {
+            if (st.off) return orig.apply(this, arguments);
             var pre = null, r;
             try { pre = feedBefore(arguments[0]); } catch (e) { feed.errors++; }
             r = orig.apply(this, arguments);
@@ -1077,10 +1123,10 @@
         st.hinted = true;
         say(S + "dThe kitten room. " + S + "7Hold raw fish (there is a chest of it at the far wall), stand still, and right-click the kitten with it: one try in three tames it. Then every fish you feed it gives you an Aitheright Shard.");
       }
-      if (now - st.kit.at >= KITTEN_SCAN_MS) {
+      if (now - st.kit.at >= KITTEN_SCAN_MS * (st.ema > 200 ? 6 : st.ema > EMA_SLOW_MS ? 3 : 1) && now >= st.calmUntil) {                /* 3 or 6 times less often while the game is slow, not at all right after a stall */
         st.kit.at = now;
         if (Math.max(Math.abs(p.x - rm.centre.x), Math.abs(p.z - rm.centre.z)) <= 30) {
-          list = ocelotsNear(b, 12); st.kit.found = list;
+          var tk = perfNow(); list = ocelotsNear(b, 12); st.kit.found = list; lagPart("kitten scan", perfNow() - tk);
           if (list) {
             for (i = 0; i < list.length; i++) { k = list[i]; d = Math.hypot(k.x - p.x, k.z - p.z); if (d < best) { best = d; me = k; } }
             if (me && me.tamed === true && st.kit.seen && st.kit.tamed === false) say(S + "dYou tamed the kitten! " + S + "7From now on, every fish you feed it gives you an Aitheright Shard.");
@@ -1116,6 +1162,7 @@
           var orig = H[k];
           if (orig.__aitherightPaint) return;
           var wrapped = function () {
+            if (st.off) return orig.apply(this, arguments);
             try {
               var a = arguments, ci = -1, i, o;
               for (i = 1; i < a.length; i++) if (a[i] === -1) { ci = i; break; }
@@ -1225,6 +1272,8 @@
       o.push("feeding: " + feed.state + "; clicks the game hook saw " + feed.calls + " (on the kitten " + feed.ours + "), fish counted " + feed.fed + ", errors " + feed.errors);
       o.push("click watcher: " + click.state + "; use key readable: " + click.useReadable + "; crosshair readable: " + click.crossReadable + "; right-clicks on an ocelot seen " + click.seen + " (the hook had " + click.byHook + ", the watcher judged " + click.viaWatcher + ")");
       o.push("shards given: " + st.shards + "; waiting to be given: " + st.shardsPending + "; paint: " + shardPaint.state + ", painted " + shardPaint.hits + ", errors " + shardPaint.errors);
+      o.push("lag meter:"); lagLines().slice(1).forEach(function (l) { o.push("  " + l.replace(/\u00a7./g, "")); });
+      o.push("switched off: " + st.off + "; loaded copies: " + (typeof window !== "undefined" ? window.__skyRealmRunning : "unknown"));
       o.push("last clicks (newest last):");
       if (!feed.log.length) o.push("  none seen yet");
       feed.log.forEach(function (i) { o.push("  " + Math.round((Date.now() - i.t) / 1000) + " s ago: " + describeFeed(i)); });
@@ -1276,7 +1325,7 @@
       } catch (e) { say(S + "cSky Realm error: " + e); }
     });
 
-    ModAPI.addEventListener("update", function () {
+    function tickBody() {
       try {
         if (!inWorld()) { st.wasIn = false; st.ticks = 0; st.queue = []; st.building = null; st.inRealm = null; st.lastMs = 0; hud(null); return; }
         var now = Date.now();
@@ -1294,6 +1343,7 @@
         /* how fast is the game? the average time between two updates (about 50 ms when it keeps up). A long gap = the game stalled: wait for it to calm down. */
         if (st.lastMs) {
           var gap = Math.min(now - st.lastMs, 3000);
+          lagGap(now - st.lastMs, now);
           st.ema = st.ema * 0.9 + gap * 0.1;
           if (gap > STALL_MS) { st.calmUntil = now + CALM_MS; st.stalls++; }
         }
@@ -1312,7 +1362,7 @@
             if (now >= st.nextAt && (!calm || now - st.nextAt > MAX_HOLD_MS)) {
               var cmd = st.queue.shift();
               b.done++;
-              try { sendCmd(cmd); st.sent++; } catch (e) { say(S + "cSky Realm: " + e); }
+              var tb = perfNow(); try { sendCmd(cmd); st.sent++; } catch (e) { say(S + "cSky Realm: " + e); } lagPart("build command", perfNow() - tb);
               st.nextAt = now + waitFor(cmd) * factor;
               if (!g0.ready && b.done >= b.readyIdx) {               /* the ground gate, the main island and the return gate exist: the gate works now */
                 g0.ready = true; saveGates(); st.armed = false;
@@ -1346,7 +1396,7 @@
         if (st.catchCd > 0) st.catchCd--;
         /* ---- a redsteel portal: only looked for while a bucket is in your hand (and for a few seconds after), a few times a second ---- */
         if (st.ticks % 5 === 0 && heldBucket()) st.armedUntil = now + ARM_MS;
-        if (!st.building && !st.queue.length && now < st.armedUntil && now - st.scanAt >= SCAN_EVERY_MS) { st.scanAt = now; scanPortal(p, false); }
+        if (!st.building && !st.queue.length && now < st.armedUntil && now - st.scanAt >= SCAN_EVERY_MS) { st.scanAt = now; var tp = perfNow(); scanPortal(p, false); lagPart("portal scan", perfNow() - tp); }
         /* ---- the gates on the ground (a quartz gate, or the blue of a redsteel portal) and the return gate in the realm ---- */
         var inAny = null, up = false;
         st.gates.forEach(function (g) {
@@ -1392,22 +1442,23 @@
                 } catch (e) { /* ignore */ }
               }
             } else st.belowTicks = 0;
-            if (st.inRealm === gR && st.ticks % 10 === 0) maybeExtend(gR, p, now);
+            if (st.inRealm === gR && st.ticks % 10 === 0) { var te = perfNow(); maybeExtend(gR, p, now); lagPart("course check", perfNow() - te); }
             if (st.inRealm === gR && st.ticks % 10 === 5) maybeBuildRoom(gR, p);
             if (st.inRealm === gR && gR.room === 1) {
               kittenTick(gR, p, now);
               var rmC = roomFor(gR);
-              if (rmC && Math.max(Math.abs(p.x - rmC.centre.x), Math.abs(p.z - rmC.centre.z)) <= 14) clickTick(p);
+              if (rmC && Math.max(Math.abs(p.x - rmC.centre.x), Math.abs(p.z - rmC.centre.z)) <= 14) { var tc = perfNow(); clickTick(p); lagPart("click watcher", perfNow() - tc); }
             }
             if (st.inRealm === gR && gR.len && gR.built && (!st.building || st.building.kind === "ext" || st.building.kind === "room")) playHud(gR);
           } else { st.safeAt = 0; if (st.hudPlay) hud(null); }
         } else { st.inRealmTicks = 0; st.belowTicks = 0; st.inRealm = null; st.safeAt = 0; if (st.hudPlay) hud(null); }
       } catch (e) { /* never break the game loop */ }
-    });
+    }
+    ModAPI.addEventListener("update", function () { var t0 = perfNow(); if (!st.off) tickBody(); lagNote(perfNow() - t0); });
 
     installFeedHook();
     installShardPaint();
-    banner("Sky Realm " + VERSION + " loaded. Stand on open ground and type /realm build", true);
+    banner(st.off ? "Sky Realm " + VERSION + " loaded but SWITCHED OFF (type /realm on)" : "Sky Realm " + VERSION + " loaded. Stand on open ground and type /realm build", !st.off);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Realm] failed to start", err);
     banner("Sky Realm failed to start: " + err, false);
