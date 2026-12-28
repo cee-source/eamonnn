@@ -27,6 +27,10 @@
  *
  * Levels above IV: the game has no words for them ("potion.potency.4" would show); a hook on StatCollector.translateToLocal turns those into numerals (V, VI, ... CXXVIII).
  *
+ * NO COMMAND NEEDED TO SEE IF IT WORKS: five seconds after you join a world the mod asks its server part by itself and one line appears in the chat: green "Brewing+ is ready: it watches every brewing
+ *   stand", or red "Brewing+ is NOT ready ...". (If the server part is not running at all, the game says "Unknown command" instead.) A second copy of Brewing+ in your Mods list (for example an older version
+ *   that was never deleted) used to be refused with a red box that is gone after 12 seconds, while the OLD copy kept running (v2 stops at level II): now the refused copy says so in the chat as well.
+ *
  * COMMANDS (typed in chat):
  *   /brewing     says whether the server part was queued, and asks it what it found (the answer is four lines in the chat)
  *
@@ -308,11 +312,12 @@
       ModAPI.addEventListener("serverstart", attempt);
       ModAPI.addEventListener("processcommand", function (ev) {
         try {
-          var cmd = String(ev && ev.command || "").toLowerCase().trim(), lines, mk, i, comp;
+          var cmd = String(ev && ev.command || "").toLowerCase().trim(), lines, mk, i, comp, SEC = String.fromCharCode(167), parts;
           if (cmd.charAt(0) === "/") cmd = cmd.slice(1);
-          if (cmd !== "brewcheck") return;
+          parts = cmd.split(" ");
+          if (parts[0] !== "brewcheck" || parts.length > 2 || (parts.length === 2 && parts[1] !== "short")) return;
           if (st.state !== "done") attempt();
-          lines = [
+          lines = parts[1] === "short" ? [st.state === "done" ? SEC + "aBrewing+ is ready: it watches every brewing stand." + (st.err ? SEC + "e (last problem: " + st.err + ")" : "") : SEC + "cBrewing+ is NOT ready: " + st.err + ". Type /brewing and tell Claude what it says."] : [
             "Brewing+ server check: " + (st.state === "done" ? "hooked " + st.hooked.join(", ") : "NOT hooked (" + st.err + "; brewing stand keys: " + (st.keys || "none") + ")"),
             "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + ", potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed,
             "effects read via " + (st.route || ("NOTHING YET" + (st.routeErr ? " (" + st.routeErr + ")" : ""))) + "; items recognised by " + (st.itemRoute || "nothing yet"),
@@ -359,14 +364,27 @@
   }
   try {
     if (typeof window !== "undefined") {
-      if (window.__brewPlusRunning) { banner("Brewing+ is loaded TWICE (" + window.__brewPlusRunning + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=3) and reload. This copy did not start.", false); return; }
+      if (window.__brewPlusRunning) {
+        var older = String(window.__brewPlusRunning), shown = false;
+        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=3) and reload. This copy did not start.", false);
+        try { ModAPI.require("player"); } catch (e1) { /* optional */ }
+        try { ModAPI.require("world"); } catch (e2) { /* optional */ }
+        ModAPI.addEventListener("update", function () {                    /* the box is gone after 12 seconds: say it in the chat, once, when you are in a world */
+          try {
+            if (shown || !(ModAPI.player && ModAPI.world)) return;
+            shown = true;
+            ModAPI.displayToChat(S + "cBrewing+ " + VERSION + " did NOT start: Brewing+ " + older + " is also in your Mods list and runs instead, so potions will not go past level II. In Mods click Clear All Mods, add your mods again with their newest links, and reload.");
+          } catch (e3) { /* ignore */ }
+        });
+        return;
+      }
       window.__brewPlusRunning = VERSION;
     }
     try { ModAPI.meta.title("Brewing+"); ModAPI.meta.description("Glowstone dust raises a potion one level in a brewing stand, without a limit."); ModAPI.meta.credits("Eamonn"); } catch (e) { /* optional */ }
     function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
     function jstr(x) { try { if (x == null) return ""; var r = raw(x); return typeof r === "string" ? r : String(ModAPI.util.unstr(r)); } catch (e) { return ""; } }
     function say(t) { try { ModAPI.displayToChat(t); } catch (e) { /* not in a world */ } }
-    var info = { inject: "not tried", rearm: 0, potency: "not tried", potencyHits: 0, potencyHooked: [], asked: 0 };
+    var info = { inject: "not tried", rearm: 0, potency: "not tried", potencyHits: 0, potencyHooked: [], asked: 0, autoAsked: 0 };
 
     /* the server part: queued before the singleplayer server starts, queued again for every new world (the Injector clears its list at each launch) */
     var serverCode = "";
@@ -417,11 +435,15 @@
     }
     installPotency();
 
-    var wasIn = false;
+    var wasIn = false, ticks = 0, checkAt = -1;
     ModAPI.addEventListener("update", function () {
       try {
+        ticks++;
         var inw = !!(ModAPI.player && ModAPI.world);
         if (!inw && wasIn) rearmServer();
+        if (inw && !wasIn) checkAt = ticks + 100;                          /* 5 seconds after you join a world: ask the server part whether it is ready (one line in the chat, no command to type) */
+        if (!inw) checkAt = -1;
+        if (inw && checkAt > 0 && ticks >= checkAt) { checkAt = -1; info.autoAsked++; ModAPI.player.sendChatMessage(ModAPI.util.str("/brewcheck short")); }
         wasIn = inw;
       } catch (e) { /* never break the game loop */ }
     });
@@ -435,7 +457,7 @@
         ev.preventDefault = true;
         say(S + "6Brewing+ " + VERSION + S + "7: the game makes level II with the first glowstone dust, every further dust in a brewing stand makes the potion one level stronger (III, IV ... up to 128), 20 seconds a round.");
         say(S + "7Server part: " + info.inject + (info.rearm ? " (queued again " + info.rearm + "x)" : "") + ". Level numerals: " + info.potency + (info.potencyHits ? " (used " + info.potencyHits + "x)" : "") + ".");
-        say(S + "7Asking the server what it found (four lines follow in the chat; if nothing follows, the server part is not running)...");
+        say(S + "7Asking the server what it found (four lines follow in the chat; if you see \"Unknown command\" or nothing follows, the server part is not running: in Mods click Clear All Mods, add your mods again, reload)...");
         info.asked++;
         ModAPI.player.sendChatMessage(ModAPI.util.str("/brewcheck"));
       } catch (e) { say(S + "cBrewing+: " + e); }
