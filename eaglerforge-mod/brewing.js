@@ -1,11 +1,18 @@
 /*
- * Brewing+ v4 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * Brewing+ v5 - an EaglerForge mod for EaglercraftX 1.8.8.
  *
  * GLOWSTONE DUST MAKES A POTION ONE LEVEL STRONGER EVERY TIME, WITHOUT A LIMIT.
  *   In a brewing stand the game itself makes level II with the first dust. Every further dust makes the potion one level stronger: III, IV, V ... up to level 128 (the game keeps the level in one byte).
  *   One round is 20 seconds, like every brewing round. Two dust in the ingredient slot are two rounds (II, then III), three dust are three rounds (IV), and so on.
  *   The duration stays what it was. Splash potions stay splash potions, the colour stays, and a line "Level N" is added to the tooltip.
  *   A potion without an effect (a water bottle, an awkward, mundane or thick potion) is NOT touched: glowstone does what it always did to those.
+ *
+ * FERMENTED GLOWSTONE: a slimeball and a glowstone dust in the crafting grid make Fermented Glowstone (Redsteel v16 adds that recipe: a SUGAR item with a name and the hidden tag FermentedGlowstone, painted lime).
+ *   In the ingredient slot of a brewing stand it does what a glowstone dust does, but in ONE 20-second round it sets every effect of every potion in the stand to the highest level a potion can carry.
+ *   Why level 128 and not 1000: the game keeps a potion effect's level in ONE BYTE (in the item data and in the network packets), so 127 (= level 128) is the most a potion can say. Instant Health and Instant
+ *   Damage stop at level 29: above that the game's own arithmetic (4 or 6 shifted left by the level) overflows to zero and they would heal or hurt for nothing.
+ *   Sugar is the ingredient the game's own brewing leaves alone on a potion that has an effect (it only changes an AWKWARD potion), so the game does not use it up first. (An awkward potion in the same
+ *   stand would make the game turn it into a swiftness potion with the fermented sugar: keep awkward potions out of the stand.)
  *
  * WHY v2: v1 hooked the game's own canBrew and brewPotions. In a real game that stopped at the game's own level II and nothing more (cause not confirmed: those two methods are PRIVATE in the game's source,
  *   and a private method is probably never reached through the hook table). v2 does not touch them.
@@ -42,7 +49,7 @@
   "use strict";
 
   var S = "\u00a7";
-  var VERSION = "v4";
+  var VERSION = "v5";
   var MAX_AMP = 127;                       /* a potion effect's amplifier is a BYTE in the game's data: level 128 is the top */
   var ROUND_TICKS = 400;                   /* a brewing round, as in the game: 20 seconds */
 
@@ -63,9 +70,9 @@
   function brewServerMain(spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__brewPlus4) return;
-      var st = G.__brewPlus4 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, raised: 0, maxed: 0, loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
-      var MAXAMP = spec.maxAmp, ROUND = spec.round, SUFFIX = "_TileEntityBrewingStand_update";
+      if (G.__brewPlus5) return;
+      var st = G.__brewPlus5 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
+      var MAXAMP = spec.maxAmp, ROUND = spec.round, SUFFIX = "_TileEntityBrewingStand_update", FERM = "FermentedGlowstone";
       var states = new WeakMap(), step = "";
       function at(name) { step = name; }
       function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
@@ -166,6 +173,16 @@
         st.routeErr = errs.join(" | ").slice(0, 300);
         throw new Error("no way to read a potion's effects (" + st.routeErr + ")");
       }
+      /* The highest amplifier an effect can usefully have. The game stores it in one byte (127 = level 128). Instant Health (id 6) and Instant Damage (id 7) work it out as 4 or 6 shifted left by the amplifier,
+         and an int overflows: from amplifier 29 on they heal or hurt for NOTHING, so those two stop at 28 (level 29). */
+      function topOf(id) { return id === 6 || id === 7 ? 28 : MAXAMP; }
+      /* is this the ingredient made from a slimeball and a glowstone dust (a sugar with the hidden marker tag)? */
+      function isFermented(stack) {
+        var tag;
+        if (!isItem(stack, "sugar", "item.sugar")) return false;
+        try { tag = wrap(stack.getTagCompound()); } catch (e) { return false; }
+        return !!(tag && tag.hasKey(str(FERM), 1));
+      }
       /* [{ id, amp, dur, tag }] (tag = the NBT compound when they are custom effects), or null when the potion has none (a water bottle ...) */
       function effectsOf(stack) {
         var tag = null, out = [], list, i, n, c, got;
@@ -194,7 +211,7 @@
           desc.push(metaOf(s) + ":" + (ef ? ef.map(function (x) { return x.id + "/" + x.amp; }).join(",") : "no effect"));
           if (!ef) continue;
           top = false;
-          for (j = 0; j < ef.length; j++) if (ef[j].amp >= MAXAMP || ef[j].amp < 0) top = true;
+          for (j = 0; j < ef.length; j++) if (ef[j].amp >= topOf(ef[j].id) || ef[j].amp < 0) top = true;
           if (top) { maxed++; continue; }
           out.push(i);
         }
@@ -202,20 +219,21 @@
         st.scan = "bottles " + desc.join(" | ");
         return out;
       }
-      /* One level up: every effect of the potion gets Amplifier + 1 (written as custom effects); returns the new level. */
-      function raise(stack) {
-        var ef = effectsOf(stack), level = 0, tag, list, c, j, disp, lore;
+      /* One level up (every effect of the potion gets Amplifier + 1), or with the fermented ingredient straight to the top (written as custom effects); returns the new level. */
+      function raise(stack, toTop) {
+        var ef = effectsOf(stack), level = 0, tag, list, c, j, disp, lore, na;
         if (!ef) return 0;
         at("raising a potion");
         if (ef[0].tag) {
-          for (j = 0; j < ef.length; j++) { ef[j].tag.setByte(str("Amplifier"), ef[j].amp + 1); level = Math.max(level, ef[j].amp + 2); }
+          for (j = 0; j < ef.length; j++) { na = toTop ? topOf(ef[j].id) : Math.min(ef[j].amp + 1, topOf(ef[j].id)); ef[j].tag.setByte(str("Amplifier"), na); level = Math.max(level, na + 1); }
         } else {
           list = newNbt("net.minecraft.nbt.NBTTagList");
           for (j = 0; j < ef.length; j++) {
+            na = toTop ? topOf(ef[j].id) : Math.min(ef[j].amp + 1, topOf(ef[j].id));
             c = newNbt("net.minecraft.nbt.NBTTagCompound");
-            c.setByte(str("Id"), ef[j].id); c.setByte(str("Amplifier"), ef[j].amp + 1); c.setInteger(str("Duration"), ef[j].dur); c.setByte(str("Ambient"), 0);
+            c.setByte(str("Id"), ef[j].id); c.setByte(str("Amplifier"), na); c.setInteger(str("Duration"), ef[j].dur); c.setByte(str("Ambient"), 0);
             list.appendTag(raw(c));
-            level = Math.max(level, ef[j].amp + 2);
+            level = Math.max(level, na + 1);
           }
           if (stack.hasTagCompound()) tag = wrap(stack.getTagCompound()); else { tag = newNbt("net.minecraft.nbt.NBTTagCompound"); stack.setTagCompound(raw(tag)); }
           tag.setTag(str("CustomPotionEffects"), raw(list));
@@ -231,7 +249,7 @@
       }
 
       /* --- one round --- */
-      function doRound(stand, ing, mine) {
+      function doRound(stand, ing, mine, ferm) {
         var i, s, m0, target, level, stacks = [], last = "";
         at("a round: reading the bottles");
         for (i = 0; i < mine.length; i++) stacks.push(slot(stand, mine[i]));
@@ -241,15 +259,15 @@
           /* The game decides what an ingredient does from the potion's damage value alone and ignores the custom effects. Its own "level II" marker is bit 32: with it set (and the potion not an extended one)
              the game finds nothing left to change, so its own brewing never spends a dust on this potion by itself. */
           target = ((m0 % 16) !== 0 && Math.floor(m0 / 64) % 2 === 0) ? (Math.floor(m0 / 32) % 2 === 1 ? m0 : m0 + 32) : m0;
-          level = raise(s);
+          level = raise(s, ferm);
           if (target !== m0) s.setItemDamage(target);
-          st.raised++; last += (last ? ", " : "") + "slot " + mine[i] + " now level " + level;
+          st.raised++; last += (last ? ", " : "") + "slot " + mine[i] + " now level " + level + (ferm ? " (fermented)" : "");
         }
         at("a round: using one dust");
         ing.splitStack(1);
         if (count(ing) <= 0) need(stand, "setInventorySlotContents")(3, null);
         try { stand.markDirty(); } catch (e) { /* the potions are changed already */ }
-        st.rounds++; st.last = last;
+        st.rounds++; if (ferm) st.fermented++; st.last = last;
       }
       function showProgress(stand, n) {
         if (st.noField) return;
@@ -259,7 +277,7 @@
       function halt(T) { T.on = false; T.n = 0; T.sig = ""; }
       /* what the mod does for one stand, once per tick, after the game's own update (a stand that is doing nothing is looked at every 10th tick only) */
       function driver(self) {
-        var T = states.get(self), stand, ing, bt, mine, sig, fresh;
+        var T = states.get(self), stand, ing, bt, mine, sig, fresh, ferm = false;
         if (!T) { T = { stand: null, idle: 0, n: 0, sig: "", on: false, cool: 0 }; states.set(self, T); st.stands++; }
         if (T.cool > 0) { T.cool--; return; }
         if (!T.on) { T.idle++; if (T.idle % 10 !== 0) return; }
@@ -268,19 +286,20 @@
           if (!T.stand) T.stand = wrap(self);
           stand = T.stand;
           ing = slot(stand, 3);
-          if (!ing || count(ing) <= 0 || !isItem(ing, "glowstone_dust", "item.yellowDust")) { halt(T); return; }
+          if (!ing || count(ing) <= 0) { halt(T); return; }
+          if (!isItem(ing, "glowstone_dust", "item.yellowDust")) { ferm = isFermented(ing); if (!ferm) { halt(T); return; } }
           at("reading the brewing time");
           bt = need(stand, "getField")(0);
           if (bt > 0) { halt(T); return; }                     /* the game is brewing something itself: not ours */
           mine = upgradable(stand);
           if (!mine.length) { halt(T); return; }
-          sig = mine.map(function (k) { return k + ":" + metaOf(slot(stand, k)); }).join("|");
+          sig = (ferm ? "F" : "G") + mine.map(function (k) { return k + ":" + metaOf(slot(stand, k)); }).join("|");
           fresh = !T.on || sig !== T.sig;
           if (T.on && sig !== T.sig) T.n = 0;                  /* the bottles were changed: start over, as the game does */
           T.on = true; T.sig = sig; T.n++;
           /* The arrow is NOT written on a fresh tick (the timer just started, the bottles changed, or a round just ended). The game starts a brew of its own only when brewTime is 0 at the start of its
              update, and the arrow would keep that from ever being so (a stand whose last ingredient was another one even resets it again and again): this free tick lets the game start a brew it can do. */
-          if (T.n >= ROUND) { doRound(stand, ing, mine); T.n = 0; T.sig = ""; }
+          if (T.n >= ROUND) { doRound(stand, ing, mine, ferm); T.n = 0; T.sig = ""; }
           else if (!fresh) showProgress(stand, T.n);
         } catch (e) {
           st.err = step + ": " + String(e && e.message || e).slice(0, 100);
@@ -291,14 +310,14 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= SUFFIX.length && k.slice(k.length - SUFFIX.length) === SUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus4) return;
+          if (orig.__brewPlus5) return;
           var w = function (self) {
             var r = orig.apply(this, arguments);                /* the game's own update, first, always */
             st.updates++;
             try { driver(self); } catch (e) { st.err = "driver: " + String(e && e.message || e).slice(0, 80); }
             return r;
           };
-          w.__brewPlus4 = true;
+          w.__brewPlus5 = true;
           H[k] = w; st.hooked.push(k);
         });
         return keys.length;
@@ -323,7 +342,7 @@
           if (st.state !== "done") attempt();
           lines = parts[1] === "short" ? [st.state === "done" ? SEC + "aBrewing+ is ready: it watches every brewing stand." + (st.err ? SEC + "e (last problem: " + st.err + ")" : "") : SEC + "cBrewing+ is NOT ready: " + st.err + ". Type /brewing and tell Claude what it says."] : [
             "Brewing+ server check: " + (st.state === "done" ? "hooked " + st.hooked.join(", ") : "NOT hooked (" + st.err + "; brewing stand keys: " + (st.keys || "none") + ")"),
-            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + ", potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed,
+            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + " (" + st.fermented + " fermented), potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed,
             "effects read via " + (st.route || ("NOTHING YET" + (st.routeErr ? " (" + st.routeErr + ")" : ""))) + "; items recognised by " + (st.itemRoute || "nothing yet"),
             (st.scan ? "last scan: " + st.scan : "no stand with glowstone in it seen yet") + (st.last ? "; last round: " + st.last : "") + (st.err && st.state === "done" ? "; last problem: " + st.err : "") +
               (st.loreErr ? "; tooltip line: " + st.loreErr : "") + (st.noField ? "; progress arrow: " + st.fieldErr : "")
@@ -370,7 +389,7 @@
     if (typeof window !== "undefined") {
       if (window.__brewPlusRunning) {
         var older = String(window.__brewPlusRunning), shown = false;
-        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=4) and reload. This copy did not start.", false);
+        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=5) and reload. This copy did not start.", false);
         try { ModAPI.require("player"); } catch (e1) { /* optional */ }
         try { ModAPI.require("world"); } catch (e2) { /* optional */ }
         ModAPI.addEventListener("update", function () {                    /* the box is gone after 12 seconds: say it in the chat, once, when you are in a world */
@@ -459,14 +478,14 @@
         if (typeof m !== "string" || m.charAt(0) !== "/") return;
         if (m.slice(1).trim().split(/\s+/)[0].toLowerCase() !== "brewing") return;
         ev.preventDefault = true;
-        say(S + "6Brewing+ " + VERSION + S + "7: the game makes level II with the first glowstone dust, every further dust in a brewing stand makes the potion one level stronger (III, IV ... up to 128), 20 seconds a round.");
+        say(S + "6Brewing+ " + VERSION + S + "7: the game makes level II with the first glowstone dust, every further dust in a brewing stand makes the potion one level stronger (III, IV ... up to 128), 20 seconds a round. Fermented Glowstone (a slimeball + a glowstone dust, needs Redsteel) sets the potion to level 128 in one round: the game cannot store more than that in a potion.");
         say(S + "7Server part: " + info.inject + (info.rearm ? " (queued again " + info.rearm + "x)" : "") + ". Level numerals: " + info.potency + (info.potencyHits ? " (used " + info.potencyHits + "x)" : "") + ".");
         say(S + "7Asking the server what it found (four lines follow in the chat; if you see \"Unknown command\" or nothing follows, the server part is not running: in Mods click Clear All Mods, add your mods again, reload)...");
         info.asked++;
         ModAPI.player.sendChatMessage(ModAPI.util.str("/brewcheck"));
       } catch (e) { say(S + "cBrewing+: " + e); }
     });
-    banner("Brewing+ " + VERSION + " loaded. Glowstone dust raises a potion one level in a brewing stand.", true);
+    banner("Brewing+ " + VERSION + " loaded. Glowstone dust raises a potion one level in a brewing stand; Fermented Glowstone sets it to level 128.", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Brewing+] failed to start", err);
     banner("Brewing+ failed to start: " + err, false);

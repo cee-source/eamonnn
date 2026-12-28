@@ -43,7 +43,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v15";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v16";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -53,6 +53,7 @@
   //   ench = [[enchantment, level]], unb = Unbreakable, dye = leather colour (11674146 = red).
   // ======================================================================================================
   var INGOT_ITEM = "netherbrick";
+  var FERMENTED_OUT = { base: "sugar", name: "Fermented Glowstone", color: "e", marker: "FermentedGlowstone" };
   var RECIPES = [
     { key: "ingot", rows: ["RRR", "RIR", "RRR"], ing: { R: "redstone_block", I: "iron_block" },
       out: { base: INGOT_ITEM, name: "Redsteel Ingot", color: "c" } },
@@ -97,11 +98,18 @@
        tag (RedsteelBlock:1b) tells a Redsteel Block from a plain red sandstone item, so /forge unblock can take back exactly these. There is NO reverse crafting recipe: recipes
        ignore NBT, so any red sandstone would be accepted. */
     { key: "block", rows: ["III", "III", "III"], ing: { I: "@ingot" },
-      out: { base: "red_sandstone", meta: 2, name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } }
+      out: { base: "red_sandstone", meta: 2, name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } },
+    /* FERMENTED GLOWSTONE (the ingredient that Brewing+ turns into "level 128, the most a potion can carry"): a slimeball and a glowstone dust, any way round, anywhere in the crafting grid.
+       Built on SUGAR: of all the potion ingredients it is the one that does nothing to a potion that already has an effect (the game lets sugar change only an AWKWARD potion), so the game's own
+       brewing leaves it alone and Brewing+ can take over; and it is white, so the lime paint (see TINT_LIME) shows. A hidden marker tag tells it from plain sugar. The three entries are the SAME recipe
+       in the three shapes a crafting grid can show: "SG" also matches "GS" (the game mirrors a shaped recipe sideways), and S above G and G above S are two more. Only the first is listed. */
+    { key: "fermented", rows: ["SG"], ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT },
+    { key: "fermented_up", hidden: true, rows: ["S", "G"], ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT },
+    { key: "fermented_down", hidden: true, rows: ["G", "S"], ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT }
   ];
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
   var ITEM_IDS = { netherbrick: 405, golden_sword: 283, iron_shovel: 256, iron_axe: 258, iron_hoe: 292,
-    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, red_sandstone: 179, redstone_block: 152 };
+    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, red_sandstone: 179, redstone_block: 152, sugar: 353 };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
   var BLOCK_MARKER = "RedsteelBlock";   // the hidden tag on a Redsteel Block
   var LEGACY_BLOCK = "redstone_block";   // what a Redsteel Block was built on in v14: those can still be turned back into ingots
@@ -111,7 +119,7 @@
   // ---------- pure logic (unit-testable, no ModAPI) ----------
   function findRecipe(key) {
     key = String(key || "").toLowerCase();
-    for (var i = 0; i < RECIPES.length; i++) if (RECIPES[i].key === key) return RECIPES[i];
+    for (var i = 0; i < RECIPES.length; i++) if (RECIPES[i].key === key && !RECIPES[i].hidden) return RECIPES[i];
     return null;
   }
   function itemOfLetter(rec, ch) { var n = rec.ing[ch]; return n === "@ingot" ? INGOT_ITEM : n; }
@@ -689,6 +697,7 @@
        Ours = a golden sword or Nether brick that carries NBT (only this mod makes those), or a stack named Redsteel Sword / Over Blade /
        Redsteel Ingot. "/forge tint all" paints EVERY item red for a test: if everything turns red the hooks work. UNVERIFIED in the game. */
     var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel (Sword|Ingot|Block|Pickaxe|Axe|Shovel|Hoe|Bow|Helmet|Chestplate|Leggings|Boots)|Over Blade/, tintOn = true, tintAll = false;
+    var TINT_LIME = 0xFFB4F03C | 0, TINT_LIME_RGB = 0xB4F03C, LIME_NAME = /Fermented Glowstone/;                      /* sugar is white: this multiplies it to a lime green */
     var tintInfo = { state: "not tried", hooked: [], hits: 0, errors: 0, seen: 0, ours: 0, calls: {}, sig: "" };
     var tintCache = typeof WeakMap === "function" ? new WeakMap() : null;
     var goldRaw, brickRaw, refTries = 0;
@@ -697,8 +706,9 @@
       refTries++;
       try { goldRaw = kit.itemRaw("golden_sword"); brickRaw = kit.itemRaw("netherbrick"); } catch (e) { goldRaw = undefined; brickRaw = undefined; }
     }
+    /** 0 = not ours, 1 = a Redsteel item (red), 2 = Fermented Glowstone (lime), by its display name. */
     function tintName(o) {
-      try { return TINT_NAME.test(kit.jstr(kit.wrap(o).getDisplayName()).replace(/\u00a7./g, "")); } catch (e) { return false; }
+      try { var n = kit.jstr(kit.wrap(o).getDisplayName()).replace(/\u00a7./g, ""); return TINT_NAME.test(n) ? 1 : LIME_NAME.test(n) ? 2 : 0; } catch (e) { return 0; }
     }
     function isTinted(o) {
       var t = o.$stackTagCompound !== undefined ? o.$stackTagCompound : o.stackTagCompound;
@@ -707,7 +717,7 @@
       if (c && c.t === t) return c.r;
       tintRefs();
       var it = o.$item !== undefined ? o.$item : o.item;
-      var r = !!(it != null && goldRaw != null && (it === goldRaw || it === brickRaw)) || tintName(o);
+      var r = (it != null && goldRaw != null && (it === goldRaw || it === brickRaw)) ? 1 : tintName(o);        /* 0, 1 = red, 2 = lime */
       tintInfo.seen++; if (r) tintInfo.ours++;
       if (tintCache) tintCache.set(o, { t: t, r: r });
       return r;
@@ -724,14 +734,14 @@
           var wrapped = function () {
             try {
               tintInfo.calls[k] = (tintInfo.calls[k] || 0) + 1;
-              var a = arguments, ci = -1, i, o;
+              var a = arguments, ci = -1, i, o, tv;
               if (tintOn) {
                 for (i = 1; i < a.length; i++) if (a[i] === -1) { ci = i; break; }
                 if (ci > 0) {
                   if (tintAll) { a[ci] = TINT; tintInfo.hits++; }
                   else for (i = 1; i < a.length; i++) {
                     o = a[i];
-                    if (i !== ci && o && typeof o === "object" && isTinted(o)) { a[ci] = TINT; tintInfo.hits++; break; }
+                    if (i !== ci && o && typeof o === "object" && (tv = isTinted(o))) { a[ci] = tv === 2 ? TINT_LIME : TINT; tintInfo.hits++; break; }
                   }
                   if (!tintInfo.sig) tintInfo.sig = k + "(" + Array.prototype.map.call(a, function (x) { return x === null ? "null" : typeof x === "number" ? "int" : typeof x; }).join(",") + ")";
                 }
@@ -748,7 +758,11 @@
           var wrapped = function ($this, stack) {
             try {
               tintInfo.calls[k] = (tintInfo.calls[k] || 0) + 1;
-              if (tintOn && stack && typeof stack === "object" && (tintAll || isTinted(stack))) { tintInfo.hits++; return TINT_RGB; }
+              if (tintOn && stack && typeof stack === "object") {
+                if (tintAll) { tintInfo.hits++; return TINT_RGB; }
+                var cv = isTinted(stack);
+                if (cv) { tintInfo.hits++; return cv === 2 ? TINT_LIME_RGB : TINT_RGB; }
+              }
             } catch (e) { tintInfo.errors++; }
             return orig.apply(this, arguments);
           };
@@ -794,7 +808,7 @@
               armorInfo.calls++;
               if (tintOn && $this && typeof $this === "object") {
                 var a = arguments, entity = a[1], slot = a[a.length - 1], st = null;
-                if (tintAll) st = true; else if (typeof slot === "number" && entity) { st = slotStack(entity, slot); st = st && isTinted(st); }
+                if (tintAll) st = true; else if (typeof slot === "number" && entity) { st = slotStack(entity, slot); st = st && isTinted(st) === 1; }
                 if (st) {
                   var kg = "$colorG" in $this ? "$colorG" : ("colorG" in $this ? "colorG" : null), kb = "$colorB" in $this ? "$colorB" : ("colorB" in $this ? "colorB" : null);
                   if (kg && kb && typeof $this[kg] === "number" && typeof $this[kb] === "number") {
@@ -1119,10 +1133,12 @@
       var have = readInventory();
       say(S + "6Redsteel recipes (craft them in a crafting table, or type /forge <name>):");
       RECIPES.forEach(function (r) {
+        if (r.hidden) return;                                /* the same recipe in another shape */
         var c = costOf(r), parts = Object.keys(c).map(function (k) { return c[k] + " " + (k === INGOT_ITEM ? "ingot" : k); });
         say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
       });
       say(S + "7Redsteel Block: 9 ingots (a full 3x3). It is a block of smooth red sandstone (painted red in your hand): the redsteel portal in realm.js needs exactly these, plain redstone blocks do not work. /forge unblock [n] gives 9 ingots per block back.");
+      say(S + "7Fermented Glowstone: a slimeball and a glowstone dust, any way round in the crafting grid (or /forge fermented). Painted lime. As the ingredient in a brewing stand with Brewing+ it sets a potion to the highest level a potion can carry (128) in one 20-second round.");
       say(S + "7Tools and bow: red, no enchantments (no shimmer). Holding a pickaxe, axe, shovel or hoe gives Haste. The bow shoots like any bow (Power would be an enchantment). Iron cannot mine obsidian.");
       say(S + "7Armour: iron model, no enchantments (no shimmer), +100 max health per piece (420 in all). All four worn = Resistance V + Regeneration III + Water Breathing. /forge bonus off, /forge heal.");
       say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
