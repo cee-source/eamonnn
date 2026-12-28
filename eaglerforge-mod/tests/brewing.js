@@ -1,4 +1,4 @@
-// Brewing+ v5 (brewing.js): glowstone dust raises a potion one level per brewing round. The server part is run against a stand-in for the game's own objects (real method names: getStackInSlot, getMetadata,
+// Brewing+ v6 (brewing.js): glowstone dust raises a potion one level per brewing round. The server part is run against a stand-in for the game's own objects (real method names: getStackInSlot, getMetadata,
 // setItemDamage, getTagCompound, setByte, getTagList, getField, setField ...) AND for the game's own TileEntityBrewingStand.update (the private canBrew / brewPotions logic, with the game's own formulas),
 // hooked the way the mod finds it (the hook table entry whose name ends in _TileEntityBrewingStand_update).
 const assert = require('assert'), path = require('path'), vm = require('vm');
@@ -14,6 +14,7 @@ class NBT {
   constructor() { this.m = new Map(); }
   setByte(k, v) { this.m.set(k, { t: 'b', v }); } getByte(k) { const e = this.m.get(k); return e ? e.v : 0; }
   setInteger(k, v) { this.m.set(k, { t: 'i', v }); } getInteger(k) { const e = this.m.get(k); return e ? e.v : 0; }
+  setShort(k, v) { this.m.set(k, { t: 's', v }); } getShort(k) { const e = this.m.get(k); return e ? e.v : 0; }
   setTag(k, v) { v = unraw(v); this.m.set(k, { t: v instanceof NList ? 'l' : 'c', v }); }
   hasKey(k, type) { const e = this.m.get(k); return !!e && (type === 9 ? e.t === 'l' : type === 10 ? e.t === 'c' : true); }
   getTagList(k) { const e = this.m.get(k); return e && e.t === 'l' ? e.v : new NList(); }
@@ -23,7 +24,7 @@ class NList { constructor() { this.a = []; } appendTag(t) { this.a.push(unraw(t)
 class NStr { constructor(s) { this.s = s; } }
 const REF = { getRef() { return this._raw || (this._raw = { __w: this }); } };
 [NBT, NList, NStr].forEach(C => Object.assign(C.prototype, REF));
-const UNLOC = { potion: 'item.potion', glowstone_dust: 'item.yellowDust', redstone: 'item.redstone', sugar: 'item.sugar', nether_wart: 'item.netherStalkSeeds', gunpowder: 'item.sulphur', glass_bottle: 'item.glassBottle', apple: 'item.apple' };
+const UNLOC = { potion: 'item.potion', glowstone_dust: 'item.yellowDust', redstone: 'item.redstone', sugar: 'item.sugar', nether_wart: 'item.netherStalkSeeds', gunpowder: 'item.sulphur', glass_bottle: 'item.glassBottle', apple: 'item.apple', dye: 'item.dyePowder.blue', book: 'item.book', enchanted_book: 'item.enchantedBook', iron_sword: 'item.swordIron' };
 const ITEMS = {}; Object.keys(UNLOC).forEach(n => { ITEMS[n] = Object.assign({ name: n, unloc: UNLOC[n] }, REF); });
 class Stack {
   constructor(item, n, meta) { this.item = item; this.stackSize = n; this.meta = meta || 0; this.tag = null; }
@@ -38,6 +39,10 @@ class Stand {
   getField(id) { return id === 0 ? this.brewTime : 0; } setField(id, v) { if (id === 0) this.brewTime = v; } markDirty() { this.dirty++; }
 }
 Object.assign(Stand.prototype, REF);
+// an enchanting table's container: slot 0 = the item, slot 1 = the lapis (wrapped objects, as in the real game)
+class Slot { constructor(c, i) { this.c = c; this.i = i; } getStack() { return this.c.stacks[this.i]; } }
+class Container { constructor(item, lapis) { this.stacks = [item || null, lapis || null]; } getSlot(i) { return new Slot(this, i); } }
+Object.assign(Slot.prototype, REF); Object.assign(Container.prototype, REF);
 // the base game's potions: damage value -> effects [id, amplifier, duration in ticks]. Fire resistance has no level II: the "II" potion (8227) has the very same effect.
 const E = {
   8193: [[10, 0, 900]], 8225: [[10, 1, 450]], 8257: [[10, 0, 1800]], 16385: [[10, 0, 675]], 16417: [[10, 1, 338]],
@@ -93,13 +98,29 @@ function vanillaUpdate(stand) {
     else if (stand.ingredientItem !== stand.slots[3].item) { stand.brewTime = 0; stand.markDirty(); }
   } else if (canBrewV(stand)) { stand.brewTime = 400; stand.ingredientItem = stand.slots[3].item; }
 }
-const UPDATE = 'nmt_TileEntityBrewingStand_update';
+const UPDATE = 'nmt_TileEntityBrewingStand_update', ENCH = 'nmi_ContainerEnchantment_enchantItem';
+/** ContainerEnchantment.enchantItem(player, id): the game's own enchanting as far as it matters here: it needs id + 1 lapis in slot 1 (not in creative), a level of experience, and then puts a list of enchantments on the
+ *  item in slot 0 (a book becomes an enchanted book with StoredEnchantments), takes the lapis and answers true; otherwise false. The enchantments (id, level) are those of the test table. */
+const TABLE = [[16, 3], [19, 2], [35, 3], [21, 2], [62, 2], [33, 1], [0, 4], [51, 1]];
+function vanillaEnchant(container, player, id) {
+  const item = container.stacks[0], lapis = container.stacks[1], cost = id + 1;
+  if (!item) return false;
+  if ((!lapis || lapis.stackSize < cost) && !(player && player.creative)) return false;
+  if (!(player && (player.creative || player.xp >= cost))) return false;
+  const book = item.item === ITEMS.book; if (book) item.item = ITEMS.enchanted_book;
+  const t = item.getTagCompound() || (() => { const n = new NBT(); item.setTagCompound(n); return n; })(), l = new NList();
+  TABLE.forEach(([i2, lv]) => { const c = new NBT(); c.setShort('id', i2); c.setShort('lvl', lv); l.appendTag(c); });
+  t.setTag(book ? 'StoredEnchantments' : 'ench', l);
+  if (!(player && player.creative)) { lapis.stackSize -= cost; if (lapis.stackSize <= 0) container.stacks[1] = null; }
+  return true;
+}
 
 /** a server world: the hook table (with the game's own update in it) and the mock ModAPI */
 function server(o) {
   o = o || {}; const chat = [], listeners = {}, H = {};
   H[UPDATE] = o.update || vanillaUpdate;
   if (o.noHooks) delete H[UPDATE];
+  H[ENCH] = o.enchant || vanillaEnchant; if (o.noEnch) delete H[ENCH];
   Object.keys(o.extraKeys || {}).forEach(k => { H[k] = o.extraKeys[k]; });
   ITEMS.potion.getEffects1 = o.noGE1 ? undefined : (meta) => effJava(meta, o);
   ITEMS.potion.getEffects = o.noGE ? undefined : (meta) => effJava(meta, o);
@@ -116,21 +137,21 @@ function server(o) {
   return { H, api, chat, listeners, fire: (n, ev) => (listeners[n] || []).forEach(f => f(ev)) };
 }
 /** run the server function in a world (fresh guard each time) */
-function start(o) { const w = server(o); delete globalThis.__brewPlus5; global.ModAPI = w.api; M.brewServerMain({ maxAmp: M.MAX_AMP, round: M.ROUND_TICKS }); w.state = () => globalThis.__brewPlus5; return w; }
+function start(o) { const w = server(o); delete globalThis.__brewPlus6; global.ModAPI = w.api; M.brewServerMain(SPEC); w.state = () => globalThis.__brewPlus6; return w; }
 const potion = (meta, n) => new Stack(ITEMS.potion, n || 1, meta);
 const customPotion = (meta, effects) => { const p = potion(meta); const t = new NBT(), l = new NList(); effects.forEach(([id, a, d]) => { const c = new NBT(); c.setByte('Id', id); c.setByte('Amplifier', a); c.setInteger('Duration', d); l.appendTag(c); }); t.setTag('CustomPotionEffects', l); p.setTagCompound(t); return p; };
 const standOf = (slots, ing) => { const s = new Stand(); slots.forEach((p, i) => { s.slots[i] = p; }); s.slots[3] = ing ? new Stack(ITEMS[ing[0]], ing[1], 0) : null; return s; };
 const effects = (p) => { const l = p.getTagCompound().getTagList('CustomPotionEffects'), o = []; for (let i = 0; i < l.tagCount(); i++) { const c = l.getCompoundTagAt(i); o.push([c.getByte('Id'), c.getByte('Amplifier'), c.getInteger('Duration')]); } return o; };
 const loreOf = (p) => p.getTagCompound().getCompoundTag('display').getTagList('Lore').a.map(x => x.s);
 // Fermented Glowstone as the game holds it: a sugar with a name and the hidden marker tag
-const fermented = (n, marker) => { const s = new Stack(ITEMS.sugar, n, 0); const t = new NBT(); if (marker !== false) t.setByte('FermentedGlowstone', 1); const d = new NBT(); d.setByte('x', 1); t.setTag('display', d); s.setTagCompound(t); return s; };
+const fermented = (n, marker) => { const s = new Stack(ITEMS.sugar, n, 0); const t = new NBT(); if (marker !== false) t.setByte(marker === 'red' ? 'FermentedRedstone' : 'FermentedGlowstone', 1); const d = new NBT(); d.setByte('x', 1); t.setTag('display', d); s.setTagCompound(t); return s; };
 const hasCustom = (p) => !!p && p.hasTagCompound() && p.getTagCompound().hasKey('CustomPotionEffects', 9);
 /** n game ticks of one stand */
 const run = (w, stand, n) => { for (let i = 0; i < n; i++) w.H[UPDATE](stand); };
 /** ticks until pred() holds (checked after every tick); fails after max */
 const until = (w, stand, pred, max, what) => { for (let i = 1; i <= max; i++) { w.H[UPDATE](stand); if (pred()) return i; } assert.fail('not reached within ' + max + ' ticks: ' + (what || pred.toString())); };
 const reply = (w, arg) => { const before = w.chat.length, ev = { command: '/brewcheck' + (arg ? ' ' + arg : ''), sender: { addChatMessage: c => w.chat.push(c.text) }, preventDefault: false }; w.fire('processcommand', ev); return { ev, lines: w.chat.slice(before) }; };
-const ROUND = M.ROUND_TICKS;
+const ROUND = M.ROUND_TICKS, SPEC = { maxAmp: M.MAX_AMP, round: M.ROUND_TICKS, durMax: M.DURATION_MAX, enchLevel: M.ENCH_LEVEL };
 
 // ---------------------------------------------------------------- 1. the numerals, and the text that goes into the worker
 {
@@ -139,16 +160,16 @@ const ROUND = M.ROUND_TICKS;
   assert.ok(/"round":400/.test(src) && /"maxAmp":127/.test(src));
   // it runs on its own, outside everything else in the file (a variable from outside would be a ReferenceError that the function swallows: nothing would be hooked)
   const w = server(); const ctx = vm.createContext({ ModAPI: w.api, console }); vm.runInContext(src, ctx);
-  assert.ok(w.H[UPDATE].__brewPlus5, 'the standalone text hooks the game'); assert.strictEqual(vm.runInContext('globalThis.__brewPlus5.state', ctx), 'done');
+  assert.ok(w.H[UPDATE].__brewPlus6, 'the standalone text hooks the game'); assert.strictEqual(vm.runInContext('globalThis.__brewPlus6.state', ctx), 'done');
   // and it works standing alone (the whole flow inside that one world)
   const stand = standOf([potion(8225)], ['glowstone_dust', 1]); run(w, stand, ROUND + 20); assert.ok(hasCustom(stand.slots[0]), 'the standalone text raised a potion');
   console.log('1. the numerals (I ... CXXVIII ... MMMCMXCIX, anything else stays as it is); the worker text has no backslash, backtick, // or section sign and works standing alone: ok');
 }
 // ---------------------------------------------------------------- 2. hooking: found by the end of the name, wrapped once, the game's own update first, said honestly, retried
 {
-  let w = start(); assert.deepStrictEqual(w.state().hooked, [UPDATE]); assert.strictEqual(w.state().state, 'done'); assert.ok(w.H[UPDATE].__brewPlus5);
+  let w = start(); assert.deepStrictEqual(w.state().hooked, [UPDATE]); assert.strictEqual(w.state().state, 'done'); assert.ok(w.H[UPDATE].__brewPlus6);
   // the same server function a second time (a second copy of the code): not wrapped twice
-  const before = w.H[UPDATE]; delete globalThis.__brewPlus5; global.ModAPI = w.api; M.brewServerMain({ maxAmp: 127, round: 400 }); assert.strictEqual(w.H[UPDATE], before, 'no second wrapper');
+  const before = w.H[UPDATE]; delete globalThis.__brewPlus6; global.ModAPI = w.api; M.brewServerMain(SPEC); assert.strictEqual(w.H[UPDATE], before, 'no second wrapper');
   // the game's own update runs FIRST, gets the very same arguments, and its answer is passed on
   const seen = []; w = start({ update: function (stand, extra) { seen.push([stand, extra]); return 42; } }); const stand0 = standOf([potion(8235)], ['glowstone_dust', 2]);
   assert.strictEqual(w.H[UPDATE](stand0, 'x'), 42, 'the game\'s answer'); assert.strictEqual(seen[0][0], stand0); assert.strictEqual(seen[0][1], 'x');
@@ -159,15 +180,15 @@ const ROUND = M.ROUND_TICKS;
   // a similar name is not it
   w = start({ noHooks: true, extraKeys: { nmt_TileEntityBrewingStand_updateX: vanillaUpdate, nmt_TileEntityFurnace_update: vanillaUpdate } }); assert.strictEqual(w.state().state, 'failed'); assert.deepStrictEqual(w.state().hooked, []);
   // not there: said, with the keys that do mention a brewing stand; tried again at the next server start
-  const w2 = server({ noHooks: true, extraKeys: { nmt_TileEntityBrewingStand_getField: function () {}, nmt_TileEntityBrewingStand_brewPotions: function () {} } }); delete globalThis.__brewPlus5; global.ModAPI = w2.api; M.brewServerMain({ maxAmp: 127, round: 400 });
-  assert.strictEqual(globalThis.__brewPlus5.state, 'failed'); let r = reply(w2); assert.ok(r.ev.preventDefault); assert.strictEqual(r.lines.length, 4, 'four lines');
+  const w2 = server({ noHooks: true, extraKeys: { nmt_TileEntityBrewingStand_getField: function () {}, nmt_TileEntityBrewingStand_brewPotions: function () {} } }); delete globalThis.__brewPlus6; global.ModAPI = w2.api; M.brewServerMain(SPEC);
+  assert.strictEqual(globalThis.__brewPlus6.state, 'failed'); let r = reply(w2); assert.ok(r.ev.preventDefault); assert.strictEqual(r.lines.length, 4, 'four lines');
   assert.strictEqual(r.lines[0], 'Brewing+ server check: NOT hooked (not found: a hook ending in _TileEntityBrewingStand_update; brewing stand keys: nmt_TileEntityBrewingStand_getField, nmt_TileEntityBrewingStand_brewPotions)');
-  w2.H[UPDATE] = vanillaUpdate; w2.fire('serverstart', {}); assert.strictEqual(globalThis.__brewPlus5.state, 'done', 'found on the next start'); assert.ok(w2.H[UPDATE].__brewPlus5);
+  w2.H[UPDATE] = vanillaUpdate; w2.fire('serverstart', {}); assert.strictEqual(globalThis.__brewPlus6.state, 'done', 'found on the next start'); assert.ok(w2.H[UPDATE].__brewPlus6);
   // no hook table at all
-  const w3 = server({ noTable: true }); delete globalThis.__brewPlus5; global.ModAPI = w3.api; M.brewServerMain({ maxAmp: 127, round: 400 }); assert.ok(/no hook table/.test(globalThis.__brewPlus5.err)); r = reply(w3); assert.ok(/^Brewing\+ server check: NOT hooked \(no hook table; brewing stand keys: none\)/.test(r.lines[0]), r.lines[0]);
+  const w3 = server({ noTable: true }); delete globalThis.__brewPlus6; global.ModAPI = w3.api; M.brewServerMain(SPEC); assert.ok(/no hook table/.test(globalThis.__brewPlus6.err)); r = reply(w3); assert.ok(/^Brewing\+ server check: NOT hooked \(no hook table; brewing stand keys: none\)/.test(r.lines[0]), r.lines[0]);
   // the short answer (what the mod asks by itself five seconds after you join a world): ONE line, green when ready, red when not
   w = start(); r = reply(w, 'short'); assert.ok(r.ev.preventDefault); assert.deepStrictEqual(r.lines, ['\u00a7aBrewing+ is ready: it watches every brewing stand.'], 'one green line');
-  const w4 = server({ noHooks: true }); delete globalThis.__brewPlus5; global.ModAPI = w4.api; M.brewServerMain({ maxAmp: 127, round: 400 }); r = reply(w4, 'short');
+  const w4 = server({ noHooks: true }); delete globalThis.__brewPlus6; global.ModAPI = w4.api; M.brewServerMain(SPEC); r = reply(w4, 'short');
   assert.deepStrictEqual(r.lines, ['\u00a7cBrewing+ is NOT ready: not found: a hook ending in _TileEntityBrewingStand_update. Type /brewing and tell Claude what it says.'], 'one red line saying what to do');
   w = start({ noStatic: true, noGE1: true, noGE: true }); const sad = standOf([potion(8235)], ['glowstone_dust', 1]); run(w, sad, 3 * ROUND); r = reply(w, 'short'); assert.strictEqual(r.lines.length, 1);
   assert.ok(/^\u00a7aBrewing\+ is ready: it watches every brewing stand\.\u00a7e \(last problem: reading a potion's effects: no way to read/.test(r.lines[0]), r.lines[0]);
@@ -176,7 +197,7 @@ const ROUND = M.ROUND_TICKS;
   // the reply after real work: four lines with the real numbers
   w = start(); const stand = standOf([potion(8235)], ['glowstone_dust', 1]); run(w, stand, ROUND + 20); r = reply(w);
   assert.strictEqual(r.lines[0], 'Brewing+ server check: hooked nmt_TileEntityBrewingStand_update');
-  assert.ok(/^update calls \d+ \(stands seen 1\), rounds 1 \(0 fermented\), potions raised 1, potions at the top in the last scan 0$/.test(r.lines[1]), r.lines[1]);
+  assert.ok(/^update calls \d+ \(stands seen 1\), rounds 1 \(0 fermented\), potions raised 1, potions at the top in the last scan 0; enchanting table: hooked \(0 enchantings seen, 0 enchantments raised\)$/.test(r.lines[1]), r.lines[1]);
   assert.strictEqual(r.lines[2], 'effects read via PotionHelper.getPotionEffects(meta, 0); items recognised by item objects');
   assert.ok(/^last scan: bottles 8235:8\/1 \| empty \| empty; last round: slot 0 now level 3$/.test(r.lines[3]), r.lines[3]);
   const ev2 = { command: '/give @p apple', preventDefault: false }; w.fire('processcommand', ev2); assert.strictEqual(ev2.preventDefault, false, 'other commands are left alone'); const ev3 = { command: 'BREWCHECK', sender: { addChatMessage() {} }, preventDefault: false }; w.fire('processcommand', ev3); assert.strictEqual(ev3.preventDefault, true, 'with or without the slash, any case');
@@ -342,12 +363,84 @@ const ROUND = M.ROUND_TICKS;
   // an awkward potion in the stand: the game turns it into swiftness with the sugar (that is the game's own rule, and why the header says to keep awkward potions out)
   stand = withFerm([potion(16)], 1); run(w, stand, ROUND + 20); assert.strictEqual(stand.slots[0].meta, 8194, 'the game\'s own swiftness'); assert.strictEqual(stand.slots[3], null, 'and the sugar is used up by the game');
   // /brewcheck says how many rounds were fermented
-  w = start(); stand = withFerm([potion(8203)], 1); until(w, stand, () => hasCustom(stand.slots[0]), ROUND + 20); let r = reply(w); assert.ok(/rounds 1 \(1 fermented\), potions raised 1/.test(r.lines[1]), r.lines[1]); assert.ok(/last round: slot 0 now level 128 \(fermented\)$/.test(r.lines[3]), r.lines[3]);
+  w = start(); stand = withFerm([potion(8203)], 1); until(w, stand, () => hasCustom(stand.slots[0]), ROUND + 20); let r = reply(w); assert.ok(/rounds 1 \(1 fermented\), potions raised 1/.test(r.lines[1]), r.lines[1]); assert.ok(/last round: slot 0 now level 128 \(fermented glowstone\)$/.test(r.lines[3]), r.lines[3]);
   console.log('6c. Fermented Glowstone (sugar with the hidden marker): one round sets every effect of every bottle to the top (level 128; instant health and damage level 29, where the game\'s arithmetic would give 0), duration and splash kept, one used per round, the game leaves it alone, plain sugar / a foreign tag / the marker on another item do nothing, swapping the ingredient restarts the timer, counted in /brewcheck: ok');
+}
+// ---------------------------------------------------------------- 6d. Fermented Redstone (a sugar with the hidden tag FermentedRedstone): every effect for the longest time, the level untouched
+{
+  const withRed = (slots, n) => { const st = standOf(slots, null); st.slots[3] = fermented(n, 'red'); return st; };
+  const MAXD = M.DURATION_MAX; assert.strictEqual(MAXD, 72000000, '1000 hours');
+  let w = start(), stand = withRed([potion(8203)], 2);
+  run(w, stand, 30); assert.strictEqual(stand.slots[0].meta, 8203, 'the game does nothing with sugar'); until(w, stand, () => hasCustom(stand.slots[0]), ROUND + 20, 'the redstone round');
+  assert.deepStrictEqual(effects(stand.slots[0]), [[8, 0, MAXD]], 'the duration is the longest, the level (amplifier 0) is untouched'); assert.deepStrictEqual(loreOf(stand.slots[0]), ['Level 1']); assert.strictEqual(stand.slots[0].meta, 8235, 'the level marker keeps the game from spending a glowstone on it by itself');
+  assert.strictEqual(stand.slots[3].stackSize, 1, 'one used'); assert.strictEqual(w.state().fermented, 1);
+  run(w, stand, 3 * ROUND); assert.deepStrictEqual(effects(stand.slots[0]), [[8, 0, MAXD]], 'at the longest time nothing more happens'); assert.strictEqual(stand.slots[3].stackSize, 1, 'and the second is kept');
+  // both fermented kinds together make a level 128 potion that lasts 1000 hours, in either order
+  stand = withRed([potion(8193)], 1); until(w, stand, () => stand.slots[3] === null, ROUND + 20, 'duration first'); stand.slots[3] = fermented(1); until(w, stand, () => effects(stand.slots[0])[0][1] === 127, ROUND + 20, 'then the level');
+  assert.deepStrictEqual(effects(stand.slots[0]), [[10, 127, MAXD]], 'level 128 for 1000 hours'); assert.deepStrictEqual(loreOf(stand.slots[0]), ['Level 128']);
+  stand = standOf([potion(8193)], null); stand.slots[3] = fermented(1); until(w, stand, () => stand.slots[3] === null, ROUND + 20, 'level first'); stand.slots[3] = fermented(1, 'red'); until(w, stand, () => effects(stand.slots[0])[0][2] === MAXD, ROUND + 20, 'then the duration'); assert.deepStrictEqual(effects(stand.slots[0]), [[10, 127, MAXD]]);
+  // instant effects keep their duration of 1 (a long one would heal or hurt on every tick); the other potion in the stand is changed; a stand with only instants does nothing and keeps the ingredient
+  stand = withRed([potion(8197), potion(8203)], 1); until(w, stand, () => stand.slots[3] === null, ROUND + 20, 'one round for the stand'); assert.ok(!hasCustom(stand.slots[0]), 'instant health untouched'); assert.deepStrictEqual(effects(stand.slots[1]), [[8, 0, MAXD]]);
+  stand = withRed([potion(8197), customPotion(8229, [[7, 2, 1]])], 2); run(w, stand, 3 * ROUND); assert.strictEqual(stand.slots[3].stackSize, 2, 'only instants: nothing to lengthen, nothing used'); assert.strictEqual(effects(stand.slots[1])[0][2], 1);
+  // every effect of a potion with two effects; a splash potion stays splash; a duration already longer is never shortened; extended stays extended
+  stand = withRed([customPotion(8225, [[10, 3, 100], [1, 0, 600]]), potion(16385), customPotion(8225, [[10, 0, MAXD + 5000]]), potion(8257)], 1); stand.slots[3] = fermented(1, 'red'); stand.slots.length = 4; stand.slots[2] = potion(8257);
+  until(w, stand, () => stand.slots[3] === null, ROUND + 20, 'three bottles'); assert.deepStrictEqual(effects(stand.slots[0]), [[10, 3, MAXD], [1, 0, MAXD]], 'both effects'); assert.deepStrictEqual(effects(stand.slots[1]), [[10, 0, MAXD]]); assert.strictEqual(stand.slots[1].meta, 16385 + 32); assert.deepStrictEqual(effects(stand.slots[2]), [[10, 0, MAXD]], 'an extended potion is lengthened too, and stays extended'); assert.strictEqual(stand.slots[2].meta, 8257);
+  // ONE potion with an instant effect and a lasting one (a command-made potion): the lasting one is lengthened, the instant one keeps its 1; and a duration longer than the longest in the same potion is kept
+  stand = withRed([customPotion(8225, [[6, 2, 1], [8, 0, 3600]]), customPotion(8225, [[10, 0, MAXD + 5000], [1, 0, 600]])], 1); until(w, stand, () => stand.slots[3] === null, ROUND + 20, 'mixed potions');
+  assert.deepStrictEqual(effects(stand.slots[0]), [[6, 2, 1], [8, 0, MAXD]], 'the instant effect keeps its duration of 1, the lasting one is lengthened'); assert.deepStrictEqual(effects(stand.slots[1]), [[10, 0, MAXD + 5000], [1, 0, MAXD]], 'the one that was longer than the longest is not shortened, the shorter one is lengthened');
+  stand = withRed([customPotion(8225, [[10, 0, MAXD + 5000]])], 1); run(w, stand, 3 * ROUND); assert.deepStrictEqual(effects(stand.slots[0]), [[10, 0, MAXD + 5000]], 'a longer duration is never made shorter'); assert.strictEqual(stand.slots[3].stackSize, 1);
+  // not Fermented Redstone: sugar with the glowstone tag does the glowstone job, sugar with neither does nothing
+  stand = standOf([potion(8235)], null); stand.slots[3] = fermented(1, false); run(w, stand, 3 * ROUND); assert.ok(!hasCustom(stand.slots[0]), 'no tag: nothing');
+  // swapping the kind of ingredient while the timer runs restarts it
+  stand = standOf([potion(8235)], ['glowstone_dust', 2]); run(w, stand, 250); stand.slots[3] = fermented(1, 'red'); run(w, stand, 250); assert.ok(!hasCustom(stand.slots[0]), 'restarted'); until(w, stand, () => hasCustom(stand.slots[0]), ROUND, 'a full redstone round'); assert.strictEqual(effects(stand.slots[0])[0][2], MAXD);
+  // the report counts it
+  w = start(); stand = withRed([potion(8203)], 1); until(w, stand, () => hasCustom(stand.slots[0]), ROUND + 20); const r = reply(w); assert.ok(/rounds 1 \(1 fermented\), potions raised 1/.test(r.lines[1]), r.lines[1]); assert.ok(/last round: slot 0 now level 1 \(fermented redstone: longest duration\)$/.test(r.lines[3]), r.lines[3]);
+  console.log('6d. Fermented Redstone: every effect for 1000 hours, the level untouched, with Fermented Glowstone level 128 for 1000 hours in either order, instants keep their 1, a longer duration is never shortened, splash/extended kept, nothing to do = nothing used, other kinds do other things, swapping restarts, counted: ok');
+}
+// ---------------------------------------------------------------- 6e. Fermented Lapis in an enchanting table: what you get is set to level 1000 (a few held back), only when it worked and only for the fermented lapis
+{
+  const lapis = (n, marker, damage) => { const l = new Stack(ITEMS.dye, n, damage === undefined ? 4 : damage); if (marker !== false) { const t = new NBT(); t.setByte('FermentedLapis', 1); l.setTagCompound(t); } return l; };
+  const player = (o2) => Object.assign({ creative: false, xp: 30 }, o2);
+  const lv = (stack, key) => { const l = stack.getTagCompound().getTagList(key || 'ench'), o = {}; for (let i = 0; i < l.tagCount(); i++) { const c = l.getCompoundTagAt(i); o[c.getShort('id')] = c.getShort('lvl'); } return o; };
+  let w = start(), ct = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(5)), r = w.H[ENCH](ct, player(), 2);
+  assert.strictEqual(r, true, 'the game\'s own answer is passed on'); assert.deepStrictEqual(lv(ct.stacks[0]), { 16: 1000, 19: 20, 35: 100, 21: 100, 62: 3, 33: 1, 0: 1000, 51: 1 }, 'level 1000, except where more would break things (Knockback 20, Fortune and Looting 100, Lure 3, the one-level ones stay)');
+  assert.strictEqual(ct.stacks[1].stackSize, 2, 'the game took its 3 lapis'); assert.strictEqual(w.state().enchBoosted, 8); assert.strictEqual(w.state().enchCalls, 1);
+  // plain lapis, the tag on something that is not blue dye, an empty lapis slot, not enough lapis, not enough levels: the game's own enchanting only
+  const plain = [lapis(5, false), lapis(5, true, 1), null, lapis(1)], vanillaLv = { 16: 3, 19: 2, 35: 3, 21: 2, 62: 2, 33: 1, 0: 4, 51: 1 };
+  plain.forEach((l, i) => { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), l); const res = w.H[ENCH](c, player({ xp: i === 2 ? 0 : 30 }), 2); if (i < 3) { assert.strictEqual(res, i === 2 ? false : (i === 2 ? false : res)); } if (res) assert.deepStrictEqual(lv(c.stacks[0]), vanillaLv, 'case ' + i + ': vanilla levels'); else assert.ok(!c.stacks[0].hasTagCompound(), 'case ' + i + ': nothing enchanted'); });
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(1)); assert.strictEqual(w.H[ENCH](c, player(), 2), false, 'three lapis needed, one there: the game says no'); assert.ok(!c.stacks[0].hasTagCompound(), 'and nothing is raised'); assert.strictEqual(c.stacks[1].stackSize, 1); }
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(3)); assert.strictEqual(w.H[ENCH](c, player({ xp: 1 }), 2), false, 'not enough levels: no'); assert.ok(!c.stacks[0].hasTagCompound()); }
+  // a button with one lapis; the last lapis of the stack is used up
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(1)); assert.strictEqual(w.H[ENCH](c, player(), 0), true); assert.strictEqual(c.stacks[1], null, 'used up'); assert.strictEqual(lv(c.stacks[0])[16], 1000); }
+  // creative: no lapis is taken, but the fermented lapis in the slot still counts; an empty slot means plain enchanting
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(2)); assert.strictEqual(w.H[ENCH](c, player({ creative: true, xp: 0 }), 2), true); assert.strictEqual(c.stacks[1].stackSize, 2, 'creative takes nothing'); assert.strictEqual(lv(c.stacks[0])[16], 1000); }
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), null); assert.strictEqual(w.H[ENCH](c, player({ creative: true }), 0), true); assert.deepStrictEqual(lv(c.stacks[0]), vanillaLv, 'no lapis in creative: vanilla levels'); }
+  // a book becomes an enchanted book and its STORED enchantments are raised
+  { const c = new Container(new Stack(ITEMS.book, 1, 0), lapis(3)); assert.strictEqual(w.H[ENCH](c, player(), 2), true); assert.strictEqual(c.stacks[0].item, ITEMS.enchanted_book); assert.strictEqual(lv(c.stacks[0], 'StoredEnchantments')[16], 1000); assert.ok(!c.stacks[0].getTagCompound().hasKey('ench', 9), 'stored, not applied'); }
+  // never lower than it was: an enchantment already above its cap stays (a game that left a higher one there)
+  const w2 = start({ enchant: function (container, pl, id) { const item = container.stacks[0], t = new NBT(), l = new NList(); [[35, 150], [16, 5]].forEach(([i2, v2]) => { const c = new NBT(); c.setShort('id', i2); c.setShort('lvl', v2); l.appendTag(c); }); t.setTag('ench', l); item.setTagCompound(t); return 1; } });
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(3)); assert.strictEqual(w2.H[ENCH](c, player(), 2), 1, 'a number answer is passed on as it is'); assert.deepStrictEqual(lv(c.stacks[0]), { 35: 150, 16: 1000 }); }
+  // the game's answer false (a game that says no): nothing is raised even if enchantments are there
+  const w3 = start({ enchant: function (container) { vanillaEnchant(container, { creative: true }, 0); return false; } });
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(3)); assert.strictEqual(w3.H[ENCH](c, player(), 2), false); assert.deepStrictEqual(lv(c.stacks[0]), vanillaLv, 'only a successful enchanting is raised'); }
+  // the game's own method gets the very same arguments and runs; the mod's own trouble never stops it
+  const seen = []; const w4 = start({ enchant: function (container, pl, id) { seen.push([container, pl, id]); return vanillaEnchant(container, pl, id); } });
+  { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(3)), pl = player(); assert.strictEqual(w4.H[ENCH](c, pl, 1), true); assert.deepStrictEqual(seen[0], [c, pl, 1], 'same arguments'); assert.strictEqual(lv(c.stacks[0])[16], 1000);
+    const c2 = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(3)); c2.getSlot = undefined; assert.strictEqual(w4.H[ENCH](c2, pl, 1), true, 'the game still enchants when the mod cannot read the slots'); assert.deepStrictEqual(lv(c2.stacks[0]), vanillaLv); assert.ok(/^enchanting: reading the lapis slot: getSlot is missing/.test(w4.state().enchErr), w4.state().enchErr);
+    const c3 = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(3)); const gs = Container.prototype.getSlot; c3.getSlot = (i) => (i === 0 ? { getRef() { return {}; }, getStack() { throw new Error('nbt boom'); } } : gs.call(c3, i)); assert.strictEqual(w4.H[ENCH](c3, pl, 1), true, 'and when it cannot raise them (the game\'s own enchanting is done): the answer is still true'); assert.deepStrictEqual(lv(c3.stacks[0]), vanillaLv); assert.ok(/^enchanting: raising the enchantments: nbt boom/.test(w4.state().enchErr), w4.state().enchErr); }
+  // the reports
+  w = start(); { const c = new Container(new Stack(ITEMS.iron_sword, 1, 0), lapis(5)); w.H[ENCH](c, player(), 2); } let rep = reply(w);
+  assert.ok(/; enchanting table: hooked \(1 enchantings seen, 8 enchantments raised\)$/.test(rep.lines[1]), rep.lines[1]); assert.strictEqual(rep.lines.length, 4);
+  const w5 = start({ noEnch: true, extraKeys: { nmi_ContainerEnchantment_getXpSeed: function () {}, nmi_ContainerBrewingStand_x: function () {} } }); rep = reply(w5);
+  assert.ok(/; enchanting table: NOT hooked \(keys: nmi_ContainerEnchantment_getXpSeed\)$/.test(rep.lines[1]), rep.lines[1]); assert.strictEqual(reply(w5, 'short').lines[0], '\u00a7aBrewing+ is ready: it watches every brewing stand.\u00a7e (the enchanting table was not found: Fermented Lapis will not work)', 'the short line says it too');
+  w5.H[ENCH] = vanillaEnchant; w5.fire('serverstart', {}); assert.strictEqual(w5.state().enchState, 'done', 'found at the next start'); assert.ok(w5.H[ENCH].__brewPlus6); const wrapped = w5.H[ENCH]; w5.fire('serverstart', {}); assert.strictEqual(w5.H[ENCH], wrapped, 'wrapped once');
+  // a second copy of the server code does not wrap it twice
+  { const before = w.H[ENCH]; delete globalThis.__brewPlus6; global.ModAPI = w.api; M.brewServerMain(SPEC); assert.strictEqual(w.H[ENCH], before, 'no second wrapper'); }
+  console.log('6e. the enchanting table: Fermented Lapis in the lapis slot sets the enchantments to level 1000 (Knockback 20, Fortune and Looting 100, Lure 3, one-level ones stay), books too, never lower, only after a successful enchanting, never for plain lapis / another dye / an empty slot, creative, the game\'s own answer and arguments untouched, trouble in the mod never stops the game, reported, found later, wrapped once: ok');
 }
 // ---------------------------------------------------------------- 7. the client part: the box, the queued server code, /brewing, the numerals
 function client(o) {
-  o = o || {}; delete require.cache[FILE]; delete globalThis.__brewPlus5;
+  o = o || {}; delete require.cache[FILE]; delete globalThis.__brewPlus6;
   const R = { chat: [], sent: [], banners: [], appended: [], listeners: {}, hooks: o.hooks || {}, timers: [] };
   const ds = o.noDs ? undefined : { _wasUsed: !!o.late, _data: [], appendCode(c) { this.appended.push(c); this._data.push(c); }, appended: R.appended };
   R.ds = ds;
@@ -361,7 +454,7 @@ function client(o) {
   return R;
 }
 {
-  let c = client(); assert.ok(c.banners.some(b => /Brewing\+ v5 loaded\. Glowstone dust raises a potion one level in a brewing stand; Fermented Glowstone sets it to level 128\./.test(b.text) && /#2e7d32/.test(b.css)));
+  let c = client(); assert.ok(c.banners.some(b => /Brewing\+ v6 loaded\. Glowstone dust raises a potion one level in a brewing stand; Fermented Glowstone sets it to level 128, Fermented Redstone makes it last, Fermented Lapis in an enchanting table gives level 1000\./.test(b.text) && /#2e7d32/.test(b.css)));
   assert.strictEqual(c.appended.length, 1, 'the server code is queued once'); assert.strictEqual(c.appended[0], M.serverSource()); assert.ok(!c.appended[0].includes('require('), 'no outside references');
   let ev = c.type('/brewing'); assert.strictEqual(ev.preventDefault, true); assert.ok(c.plain().some(t => /Server part: queued \(\d+ chars\) for the server worker\./.test(t)), c.plain().join('|')); assert.ok(c.plain().some(t => /Level numerals: not found/.test(t)));
   assert.deepStrictEqual(c.sent, ['/brewcheck'], 'the server is asked what it found'); assert.ok(c.plain().some(t => /Asking the server what it found \(four lines follow/.test(t))); assert.ok(c.plain().some(t => /the game makes level II with the first glowstone dust/.test(t)));
@@ -378,9 +471,9 @@ function client(o) {
   // a new world: the code is queued again once the old world is left
   c = client({ late: true }); c.ds._data.length = 0; c.fire('update'); global.ModAPI.player = undefined; c.fire('update'); assert.strictEqual(c.ds._data.length, 1, 'queued again after leaving the world'); c.fire('update'); c.fire('update'); assert.strictEqual(c.ds._data.length, 1, 'but only once'); global.ModAPI.player = {}; c.fire('update'); global.ModAPI.player = undefined; c.fire('update'); assert.strictEqual(c.ds._data.length, 1, 'a second visit to a world with the code still queued does not queue it a second time'); c.type('/brewing'); assert.ok(c.plain().some(t => /\(queued again 1x\)/.test(t)));
   // loaded twice (the old v1 entry still in the list): said clearly, the second copy does not start
-  c = client({ window: { __brewPlusRunning: 'v4' } }); assert.ok(c.banners.some(b => /Brewing\+ is loaded TWICE \(v4 is already running, and this is v5\): in Mods delete the OLD Brewing\+ entry \(the one whose link does not end in \?v=5\)/.test(b.text) && /#b71c1c/.test(b.css))); assert.deepStrictEqual(Object.keys(c.listeners), ['update'], 'the second copy listens to nothing but the world join (to say it in the chat)'); assert.strictEqual(c.appended.length, 0, 'it queues no server code'); assert.strictEqual(c.sent.length, 0);
-  c.fire('update'); assert.strictEqual(c.plain().filter(t => /Brewing\+ v5 did NOT start: Brewing\+ v4 is also in your Mods list and runs instead, so potions will not go past level II\. In Mods click Clear All Mods/.test(t)).length, 1, 'said in the chat when you are in a world: ' + c.plain().join('|')); c.fire('update'); c.fire('update'); assert.strictEqual(c.plain().length, 1, 'once'); assert.deepStrictEqual(c.sent, [], 'and it does not ask the server anything');
-  c = client({ window: { __brewPlusRunning: 'v4' }, out: true }); c.fire('update'); assert.deepStrictEqual(c.plain(), [], 'not in a world: nothing yet'); global.ModAPI.player = {}; global.ModAPI.world = {}; c.fire('update'); assert.strictEqual(c.plain().length, 1, 'the moment you are');
+  c = client({ window: { __brewPlusRunning: 'v5' } }); assert.ok(c.banners.some(b => /Brewing\+ is loaded TWICE \(v5 is already running, and this is v6\): in Mods delete the OLD Brewing\+ entry \(the one whose link does not end in \?v=6\)/.test(b.text) && /#b71c1c/.test(b.css))); assert.deepStrictEqual(Object.keys(c.listeners), ['update'], 'the second copy listens to nothing but the world join (to say it in the chat)'); assert.strictEqual(c.appended.length, 0, 'it queues no server code'); assert.strictEqual(c.sent.length, 0);
+  c.fire('update'); assert.strictEqual(c.plain().filter(t => /Brewing\+ v6 did NOT start: Brewing\+ v5 is also in your Mods list and runs instead, so potions will not go past level II\. In Mods click Clear All Mods/.test(t)).length, 1, 'said in the chat when you are in a world: ' + c.plain().join('|')); c.fire('update'); c.fire('update'); assert.strictEqual(c.plain().length, 1, 'once'); assert.deepStrictEqual(c.sent, [], 'and it does not ask the server anything');
+  c = client({ window: { __brewPlusRunning: 'v5' }, out: true }); c.fire('update'); assert.deepStrictEqual(c.plain(), [], 'not in a world: nothing yet'); global.ModAPI.player = {}; global.ModAPI.world = {}; c.fire('update'); assert.strictEqual(c.plain().length, 1, 'the moment you are');
   // not the Injector
   delete require.cache[FILE]; global.document = { body: { appendChild(e) { c.banners.push({ text: e.textContent }); } }, createElement: () => ({ style: {}, textContent: '' }) }; c.banners.length = 0; global.ModAPI = { flavour: 'other' }; require(FILE); assert.ok(c.banners.some(b => /Brewing\+ cannot run here/.test(b.text)));
   console.log('7. the client: a green box, the server code queued once (and again for the next world, once), "too late" and "no appendCode" said, /brewing says it and asks the server, other commands untouched, a second copy (the old v1 entry) says what to delete and does not start, not the Injector = a red box: ok');
@@ -395,6 +488,9 @@ function client(o) {
   assert.strictEqual(ask('potion.potency.1'), 'II', 'the game\'s own words are kept'); assert.strictEqual(ask('potion.potency.3'), 'IV'); assert.strictEqual(ask('potion.potency.4'), 'V', 'amplifier 4 = level V'); assert.strictEqual(ask('potion.potency.9'), 'X'); assert.strictEqual(ask('potion.potency.127'), 'CXXVIII', 'the top');
   assert.strictEqual(ask('gui.done'), 'gui.done', 'any other missing key stays as it is'); assert.strictEqual(ask('potion.potency.x'), 'potion.potency.x'); assert.strictEqual(ask('potion.potency.'), 'potion.potency.'); assert.strictEqual(ask('potion.potency.4x'), 'potion.potency.4x');
   c.chat.length = 0; c.type('/brewing'); assert.ok(c.plain().some(t => /Level numerals: hooked nmu_StatCollector_translateToLocal \(used 3x\)/.test(t)), c.plain().join('|'));
+  // enchantment levels: the game has words for 1 to 10; from 11 on the key comes back untouched and becomes a plain number (a level 1000 sword is shown as Sharpness 1000)
+  assert.strictEqual(ask('enchantment.level.11'), '11'); assert.strictEqual(ask('enchantment.level.1000'), '1000'); assert.strictEqual(ask('enchantment.level.100'), '100'); assert.strictEqual(ask('enchantment.level.5'), 'V', 'a key that comes back for 1 to 10 (a game without the words) is the numeral'); assert.strictEqual(ask('enchantment.level.x'), 'enchantment.level.x'); assert.strictEqual(ask('enchantment.level.'), 'enchantment.level.'); assert.strictEqual(ask('enchantment.level.0'), 'enchantment.level.0', 'level 0 is left alone');
+  assert.strictEqual(ask('potion.potency.4'), 'V', 'and the potion words are as before');
   // a game that has no such method: said
   const d = client({ hooks: { other_Thing_method() {} } }); d.type('/brewing'); assert.ok(d.plain().some(t => /Level numerals: not found \(no StatCollector\.translateToLocal in the hook table\): levels above IV show as potion\.potency\.N/.test(t)));
   // the hook never breaks the game: a result that cannot be read as text

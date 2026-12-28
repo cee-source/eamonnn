@@ -1,5 +1,5 @@
 /*
- * Brewing+ v5 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * Brewing+ v6 - an EaglerForge mod for EaglercraftX 1.8.8.
  *
  * GLOWSTONE DUST MAKES A POTION ONE LEVEL STRONGER EVERY TIME, WITHOUT A LIMIT.
  *   In a brewing stand the game itself makes level II with the first dust. Every further dust makes the potion one level stronger: III, IV, V ... up to level 128 (the game keeps the level in one byte).
@@ -13,6 +13,14 @@
  *   Damage stop at level 29: above that the game's own arithmetic (4 or 6 shifted left by the level) overflows to zero and they would heal or hurt for nothing.
  *   Sugar is the ingredient the game's own brewing leaves alone on a potion that has an effect (it only changes an AWKWARD potion), so the game does not use it up first. (An awkward potion in the same
  *   stand would make the game turn it into a swiftness potion with the fermented sugar: keep awkward potions out of the stand.)
+ *
+ * FERMENTED REDSTONE (slimeball + redstone, from Redsteel): in the ingredient slot of a brewing stand it sets the DURATION of every effect to the longest (72,000,000 ticks = 1,000 hours, shown as 60000:00), one round,
+ *   one used. The level is not touched, so with Fermented Glowstone (the level) a potion can be level 128 for 1,000 hours. Instant Health and Instant Damage keep their duration of 1: that is what makes them instant.
+ * FERMENTED LAPIS (slimeball + lapis lazuli, from Redsteel): a lapis lazuli with a hidden tag. Put it in the lapis slot of an ENCHANTING TABLE (it counts as lapis, one to three are used) and enchant as usual: the
+ *   enchantments you get are set to level 1000. An enchantment level is stored as a short (up to 32767), so unlike a potion this really works. Held back where more would break things: Looting and Fortune stop at 100
+ *   (1000 would drop a thousand items at a time), Knockback and Punch at 20, Lure and Luck of the Sea at 3, and the one-level ones (Aqua Affinity, Silk Touch, Flame, Infinity) stay as they are. Enchanted books too.
+ *   How: the mod wraps the PUBLIC ContainerEnchantment.enchantItem in the server (found by the end of its name): it looks at the lapis slot BEFORE the game's own enchanting, lets the game enchant, and only if that
+ *   worked and the lapis was fermented, raises the enchantments of the item (or the stored ones of a book). UNVERIFIED in the real game: that hook and Container.getSlot / Slot.getStack. /brewcheck says.
  *
  * WHY v2: v1 hooked the game's own canBrew and brewPotions. In a real game that stopped at the game's own level II and nothing more (cause not confirmed: those two methods are PRIVATE in the game's source,
  *   and a private method is probably never reached through the hook table). v2 does not touch them.
@@ -49,9 +57,11 @@
   "use strict";
 
   var S = "\u00a7";
-  var VERSION = "v5";
+  var VERSION = "v6";
   var MAX_AMP = 127;                       /* a potion effect's amplifier is a BYTE in the game's data: level 128 is the top */
   var ROUND_TICKS = 400;                   /* a brewing round, as in the game: 20 seconds */
+  var DURATION_MAX = 72000000;             /* Fermented Redstone: 72,000,000 ticks = 1,000 hours (shown as 60000:00). A duration is a whole number in the game, so far more would fit */
+  var ENCH_LEVEL = 1000;                   /* Fermented Lapis: an enchantment level is a SHORT in the game (up to 32767), so unlike a potion's level 1000 really can be stored */
 
   /* ---------------------------------------------------------------- pure helpers (exported for tests) ---------- */
   /** 1 -> I, 4 -> IV, 128 -> CXXVIII. */
@@ -70,11 +80,12 @@
   function brewServerMain(spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__brewPlus5) return;
-      var st = G.__brewPlus5 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
-      var MAXAMP = spec.maxAmp, ROUND = spec.round, SUFFIX = "_TileEntityBrewingStand_update", FERM = "FermentedGlowstone";
+      if (G.__brewPlus6) return;
+      var st = G.__brewPlus6 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, enchState: "not tried", enchHooked: [], enchKeys: "", enchCalls: 0, enchBoosted: 0, enchLast: "", enchErr: "", loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
+      var MAXAMP = spec.maxAmp, ROUND = spec.round, DURMAX = spec.durMax, ENCHLV = spec.enchLevel, SUFFIX = "_TileEntityBrewingStand_update", ESUFFIX = "_ContainerEnchantment_enchantItem";
       var states = new WeakMap(), step = "";
       function at(name) { step = name; }
+      function msg(e) { return String(e && e.message || e).slice(0, 100); }
       function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
       /* MEASURED in the real game: the game already hands out WRAPPED objects (stand.getStackInSlot(i), list.get(i), stack.getTagCompound() ...), and ModAPI.util.wrap() of a wrapped object gives back an object
          WITHOUT methods (the error is: stack.getUnlocalizedName is not a function). A wrapped object has getRef(), a raw one has not: only raw ones are wrapped. */
@@ -175,13 +186,19 @@
       }
       /* The highest amplifier an effect can usefully have. The game stores it in one byte (127 = level 128). Instant Health (id 6) and Instant Damage (id 7) work it out as 4 or 6 shifted left by the amplifier,
          and an int overflows: from amplifier 29 on they heal or hurt for NOTHING, so those two stop at 28 (level 29). */
-      function topOf(id) { return id === 6 || id === 7 ? 28 : MAXAMP; }
-      /* is this the ingredient made from a slimeball and a glowstone dust (a sugar with the hidden marker tag)? */
-      function isFermented(stack) {
+      function instant(id) { return id === 6 || id === 7; }
+      function topOf(id) { return instant(id) ? 28 : MAXAMP; }
+      /* What the ingredient slot holds: "glow" = glowstone dust (one level up), "fglow" = Fermented Glowstone (every effect to the top level), "fred" = Fermented Redstone (every effect for the longest time),
+         "" = anything else. The fermented ones are sugar with a hidden byte tag; plain sugar, or sugar with another tag, is nothing. */
+      function kindOf(stack) {
         var tag;
-        if (!isItem(stack, "sugar", "item.sugar")) return false;
-        try { tag = wrap(stack.getTagCompound()); } catch (e) { return false; }
-        return !!(tag && tag.hasKey(str(FERM), 1));
+        if (isItem(stack, "glowstone_dust", "item.yellowDust")) return "glow";
+        if (!isItem(stack, "sugar", "item.sugar")) return "";
+        try { tag = wrap(stack.getTagCompound()); } catch (e) { return ""; }
+        if (!tag) return "";
+        if (tag.hasKey(str("FermentedGlowstone"), 1)) return "fglow";
+        if (tag.hasKey(str("FermentedRedstone"), 1)) return "fred";
+        return "";
       }
       /* [{ id, amp, dur, tag }] (tag = the NBT compound when they are custom effects), or null when the potion has none (a water bottle ...) */
       function effectsOf(stack) {
@@ -200,8 +217,9 @@
         got = listOf(chooseReader()(metaOf(stack)));
         return got && got.length ? got : null;
       }
-      /* The bottle slots whose potion glowstone can raise: a potion with at least one effect, none of them at the top level. */
-      function upgradable(stand) {
+      /* The bottle slots whose potion this ingredient can change: a potion with at least one effect; for glowstone none of them at the top level, for Fermented Redstone at least one that is not an
+         instant effect and not yet at the longest time. */
+      function upgradable(stand, kind) {
         var out = [], i, s, ef, j, top, desc = [], maxed = 0;
         for (i = 0; i < 3; i++) {
           s = slot(stand, i);
@@ -211,7 +229,8 @@
           desc.push(metaOf(s) + ":" + (ef ? ef.map(function (x) { return x.id + "/" + x.amp; }).join(",") : "no effect"));
           if (!ef) continue;
           top = false;
-          for (j = 0; j < ef.length; j++) if (ef[j].amp >= topOf(ef[j].id) || ef[j].amp < 0) top = true;
+          if (kind === "fred") { top = true; for (j = 0; j < ef.length; j++) if (!instant(ef[j].id) && ef[j].dur < DURMAX) top = false; }
+          else for (j = 0; j < ef.length; j++) if (ef[j].amp >= topOf(ef[j].id) || ef[j].amp < 0) top = true;
           if (top) { maxed++; continue; }
           out.push(i);
         }
@@ -219,19 +238,23 @@
         st.scan = "bottles " + desc.join(" | ");
         return out;
       }
-      /* One level up (every effect of the potion gets Amplifier + 1), or with the fermented ingredient straight to the top (written as custom effects); returns the new level. */
-      function raise(stack, toTop) {
+      /* The new level of an effect: one more (glowstone), the top (Fermented Glowstone), or the same (Fermented Redstone changes the time, not the level). */
+      function ampFor(e, kind) { return kind === "fglow" ? topOf(e.id) : kind === "glow" ? Math.min(e.amp + 1, topOf(e.id)) : e.amp; }
+      /* The new duration: the longest for Fermented Redstone, except for an instant effect (a duration of 1 is what makes it instant: a long one would heal or hurt on every tick), else unchanged. */
+      function durFor(e, kind) { return kind === "fred" && !instant(e.id) ? Math.max(e.dur, DURMAX) : e.dur; }
+      /* Changes the potion as the ingredient says (written as custom effects); returns the level it has now. */
+      function raise(stack, kind) {
         var ef = effectsOf(stack), level = 0, tag, list, c, j, disp, lore, na;
         if (!ef) return 0;
         at("raising a potion");
         if (ef[0].tag) {
-          for (j = 0; j < ef.length; j++) { na = toTop ? topOf(ef[j].id) : Math.min(ef[j].amp + 1, topOf(ef[j].id)); ef[j].tag.setByte(str("Amplifier"), na); level = Math.max(level, na + 1); }
+          for (j = 0; j < ef.length; j++) { na = ampFor(ef[j], kind); ef[j].tag.setByte(str("Amplifier"), na); if (kind === "fred") ef[j].tag.setInteger(str("Duration"), durFor(ef[j], kind)); level = Math.max(level, na + 1); }
         } else {
           list = newNbt("net.minecraft.nbt.NBTTagList");
           for (j = 0; j < ef.length; j++) {
-            na = toTop ? topOf(ef[j].id) : Math.min(ef[j].amp + 1, topOf(ef[j].id));
+            na = ampFor(ef[j], kind);
             c = newNbt("net.minecraft.nbt.NBTTagCompound");
-            c.setByte(str("Id"), ef[j].id); c.setByte(str("Amplifier"), na); c.setInteger(str("Duration"), ef[j].dur); c.setByte(str("Ambient"), 0);
+            c.setByte(str("Id"), ef[j].id); c.setByte(str("Amplifier"), na); c.setInteger(str("Duration"), durFor(ef[j], kind)); c.setByte(str("Ambient"), 0);
             list.appendTag(raw(c));
             level = Math.max(level, na + 1);
           }
@@ -249,7 +272,7 @@
       }
 
       /* --- one round --- */
-      function doRound(stand, ing, mine, ferm) {
+      function doRound(stand, ing, mine, kind) {
         var i, s, m0, target, level, stacks = [], last = "";
         at("a round: reading the bottles");
         for (i = 0; i < mine.length; i++) stacks.push(slot(stand, mine[i]));
@@ -259,15 +282,15 @@
           /* The game decides what an ingredient does from the potion's damage value alone and ignores the custom effects. Its own "level II" marker is bit 32: with it set (and the potion not an extended one)
              the game finds nothing left to change, so its own brewing never spends a dust on this potion by itself. */
           target = ((m0 % 16) !== 0 && Math.floor(m0 / 64) % 2 === 0) ? (Math.floor(m0 / 32) % 2 === 1 ? m0 : m0 + 32) : m0;
-          level = raise(s, ferm);
+          level = raise(s, kind);
           if (target !== m0) s.setItemDamage(target);
-          st.raised++; last += (last ? ", " : "") + "slot " + mine[i] + " now level " + level + (ferm ? " (fermented)" : "");
+          st.raised++; last += (last ? ", " : "") + "slot " + mine[i] + " now level " + level + (kind === "fglow" ? " (fermented glowstone)" : kind === "fred" ? " (fermented redstone: longest duration)" : "");
         }
         at("a round: using one dust");
         ing.splitStack(1);
         if (count(ing) <= 0) need(stand, "setInventorySlotContents")(3, null);
         try { stand.markDirty(); } catch (e) { /* the potions are changed already */ }
-        st.rounds++; if (ferm) st.fermented++; st.last = last;
+        st.rounds++; if (kind === "fglow" || kind === "fred") st.fermented++; st.last = last;
       }
       function showProgress(stand, n) {
         if (st.noField) return;
@@ -277,7 +300,7 @@
       function halt(T) { T.on = false; T.n = 0; T.sig = ""; }
       /* what the mod does for one stand, once per tick, after the game's own update (a stand that is doing nothing is looked at every 10th tick only) */
       function driver(self) {
-        var T = states.get(self), stand, ing, bt, mine, sig, fresh, ferm = false;
+        var T = states.get(self), stand, ing, bt, mine, sig, fresh, kind = "";
         if (!T) { T = { stand: null, idle: 0, n: 0, sig: "", on: false, cool: 0 }; states.set(self, T); st.stands++; }
         if (T.cool > 0) { T.cool--; return; }
         if (!T.on) { T.idle++; if (T.idle % 10 !== 0) return; }
@@ -287,48 +310,116 @@
           stand = T.stand;
           ing = slot(stand, 3);
           if (!ing || count(ing) <= 0) { halt(T); return; }
-          if (!isItem(ing, "glowstone_dust", "item.yellowDust")) { ferm = isFermented(ing); if (!ferm) { halt(T); return; } }
+          kind = kindOf(ing);
+          if (!kind) { halt(T); return; }
           at("reading the brewing time");
           bt = need(stand, "getField")(0);
           if (bt > 0) { halt(T); return; }                     /* the game is brewing something itself: not ours */
-          mine = upgradable(stand);
+          mine = upgradable(stand, kind);
           if (!mine.length) { halt(T); return; }
-          sig = (ferm ? "F" : "G") + mine.map(function (k) { return k + ":" + metaOf(slot(stand, k)); }).join("|");
+          sig = kind + ":" + mine.map(function (k) { return k + ":" + metaOf(slot(stand, k)); }).join("|");
           fresh = !T.on || sig !== T.sig;
           if (T.on && sig !== T.sig) T.n = 0;                  /* the bottles were changed: start over, as the game does */
           T.on = true; T.sig = sig; T.n++;
           /* The arrow is NOT written on a fresh tick (the timer just started, the bottles changed, or a round just ended). The game starts a brew of its own only when brewTime is 0 at the start of its
              update, and the arrow would keep that from ever being so (a stand whose last ingredient was another one even resets it again and again): this free tick lets the game start a brew it can do. */
-          if (T.n >= ROUND) { doRound(stand, ing, mine, ferm); T.n = 0; T.sig = ""; }
+          if (T.n >= ROUND) { doRound(stand, ing, mine, kind); T.n = 0; T.sig = ""; }
           else if (!fresh) showProgress(stand, T.n);
         } catch (e) {
           st.err = step + ": " + String(e && e.message || e).slice(0, 100);
           T.cool = 40; halt(T);
         }
       }
+      /* --- the enchanting table: Fermented Lapis in its lapis slot sets what you get to a huge level (an enchantment level is a SHORT, so unlike a potion's level 1000 really can be stored) --- */
+      /* the stack in a slot of an open container (slot 0 = the item, slot 1 = the lapis, in an enchanting table), wrapped, or null */
+      function cstack(c, i) {
+        var sl = need(c, "getSlot")(i), s;
+        if (!sl) return null;
+        sl = wrap(sl); s = need(sl, "getStack")();
+        return s ? wrap(s) : null;
+      }
+      /* lapis lazuli (a dye) that carries the hidden tag: the dye must be the blue one, the tag must be there */
+      function isFermentedLapis(stack) {
+        var tag;
+        if (!stack || count(stack) <= 0) return false;
+        if (!isItem(stack, "dye", "item.dyePowder.blue") || metaOf(stack) !== 4) return false;                   /* lapis lazuli is dye with damage 4 */
+        try { tag = wrap(stack.getTagCompound()); } catch (e) { return false; }
+        return !!(tag && tag.hasKey(str("FermentedLapis"), 1));
+      }
+      /* The level an enchantment gets (ids of the 1.8 game): ENCHLV, except where more would break things: Aqua Affinity (6), Silk Touch (33), Flame (50) and Infinity (51) have one level; Luck of the Sea (61) and
+         Lure (62) stop at 3 (a larger Lure can make fishing fail); Looting (21) and Fortune (35) at 100 (a level of 1000 would drop a thousand items at a time); Knockback (19) and Punch (49) at 20
+         (more throws things out of the loaded world). */
+      function enchCap(id) {
+        if (id === 6 || id === 33 || id === 50 || id === 51) return 1;
+        if (id === 61 || id === 62) return 3;
+        if (id === 21 || id === 35) return 100;
+        if (id === 19 || id === 49) return 20;
+        return ENCHLV;
+      }
+      /* sets every enchantment of the stack (the list "ench" of an item, "StoredEnchantments" of a book) to its cap, never lower than it was; returns how many */
+      function boostEnchants(item) {
+        var tag, n = 0, keys = ["ench", "StoredEnchantments"], k, list, cnt, i, c, id, lv;
+        if (!item || !item.hasTagCompound()) return 0;
+        tag = wrap(item.getTagCompound());
+        for (k = 0; k < keys.length; k++) {
+          if (!tag.hasKey(str(keys[k]), 9)) continue;
+          list = wrap(tag.getTagList(str(keys[k]), 10)); cnt = list.tagCount();
+          for (i = 0; i < cnt; i++) {
+            c = wrap(list.getCompoundTagAt(i)); id = c.getShort(str("id")); lv = Math.max(c.getShort(str("lvl")), enchCap(id));
+            c.setShort(str("lvl"), lv); n++;
+          }
+        }
+        return n;
+      }
+      var hookEnch = function (H) {
+        var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= ESUFFIX.length && k.slice(k.length - ESUFFIX.length) === ESUFFIX; });
+        keys.forEach(function (k) {
+          var orig = H[k];
+          if (orig.__brewPlus6) return;
+          var w = function (self) {
+            var paid = false, r, c = null, n;
+            st.enchCalls++;
+            try { at("enchanting: reading the lapis slot"); c = wrap(self); paid = isFermentedLapis(cstack(c, 1)); } catch (e) { st.enchErr = step + ": " + msg(e); paid = false; }
+            r = orig.apply(this, arguments);                    /* the game's own enchanting, first, always */
+            try {
+              if (paid && r) { at("enchanting: raising the enchantments"); n = boostEnchants(cstack(c, 0)); st.enchBoosted += n; st.enchLast = n + " enchantment(s) raised"; }
+            } catch (e2) { st.enchErr = step + ": " + msg(e2); }
+            return r;
+          };
+          w.__brewPlus6 = true;
+          H[k] = w; st.enchHooked.push(k);
+        });
+        return keys.length;
+      };
       var hookIt = function (H) {
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= SUFFIX.length && k.slice(k.length - SUFFIX.length) === SUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus5) return;
+          if (orig.__brewPlus6) return;
           var w = function (self) {
             var r = orig.apply(this, arguments);                /* the game's own update, first, always */
             st.updates++;
             try { driver(self); } catch (e) { st.err = "driver: " + String(e && e.message || e).slice(0, 80); }
             return r;
           };
-          w.__brewPlus5 = true;
+          w.__brewPlus6 = true;
           H[k] = w; st.hooked.push(k);
         });
         return keys.length;
       };
       var attempt = function () {
-        if (st.state === "done") return;
+        if (st.state === "done" && st.enchState === "done") return;
         try {
           var H = ModAPI.hooks && ModAPI.hooks.methods;
           if (!H) throw new Error("no hook table");
-          if (hookIt(H)) st.state = "done";
-          else { st.state = "failed"; st.err = "not found: a hook ending in " + SUFFIX; st.keys = Object.keys(H).filter(function (k) { return k.indexOf("BrewingStand") >= 0; }).slice(0, 10).join(", "); }
+          if (st.state !== "done") {
+            if (hookIt(H)) st.state = "done";
+            else { st.state = "failed"; st.err = "not found: a hook ending in " + SUFFIX; st.keys = Object.keys(H).filter(function (k) { return k.indexOf("BrewingStand") >= 0; }).slice(0, 10).join(", "); }
+          }
+          if (st.enchState !== "done") {
+            if (hookEnch(H)) st.enchState = "done";
+            else { st.enchState = "failed"; st.enchKeys = Object.keys(H).filter(function (k) { return k.indexOf("Enchantment") >= 0 && k.indexOf("Container") >= 0; }).slice(0, 8).join(", "); }
+          }
         } catch (e6) { st.state = "failed"; st.err = String(e6 && e6.message || e6).slice(0, 100); }
       };
       ModAPI.addEventListener("bootstrap", attempt);
@@ -339,10 +430,10 @@
           if (cmd.charAt(0) === "/") cmd = cmd.slice(1);
           parts = cmd.split(" ");
           if (parts[0] !== "brewcheck" || parts.length > 2 || (parts.length === 2 && parts[1] !== "short")) return;
-          if (st.state !== "done") attempt();
-          lines = parts[1] === "short" ? [st.state === "done" ? SEC + "aBrewing+ is ready: it watches every brewing stand." + (st.err ? SEC + "e (last problem: " + st.err + ")" : "") : SEC + "cBrewing+ is NOT ready: " + st.err + ". Type /brewing and tell Claude what it says."] : [
+          if (st.state !== "done" || st.enchState !== "done") attempt();
+          lines = parts[1] === "short" ? [st.state === "done" ? SEC + "aBrewing+ is ready: it watches every brewing stand." + (st.err ? SEC + "e (last problem: " + st.err + ")" : "") + (st.enchState === "done" ? "" : SEC + "e (the enchanting table was not found: Fermented Lapis will not work)") : SEC + "cBrewing+ is NOT ready: " + st.err + ". Type /brewing and tell Claude what it says."] : [
             "Brewing+ server check: " + (st.state === "done" ? "hooked " + st.hooked.join(", ") : "NOT hooked (" + st.err + "; brewing stand keys: " + (st.keys || "none") + ")"),
-            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + " (" + st.fermented + " fermented), potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed,
+            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + " (" + st.fermented + " fermented), potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed + "; enchanting table: " + (st.enchState === "done" ? "hooked (" + st.enchCalls + " enchantings seen, " + st.enchBoosted + " enchantments raised" + (st.enchErr ? ", last problem: " + st.enchErr : "") + ")" : "NOT hooked (keys: " + (st.enchKeys || "none") + ")"),
             "effects read via " + (st.route || ("NOTHING YET" + (st.routeErr ? " (" + st.routeErr + ")" : ""))) + "; items recognised by " + (st.itemRoute || "nothing yet"),
             (st.scan ? "last scan: " + st.scan : "no stand with glowstone in it seen yet") + (st.last ? "; last round: " + st.last : "") + (st.err && st.state === "done" ? "; last problem: " + st.err : "") +
               (st.loreErr ? "; tooltip line: " + st.loreErr : "") + (st.noField ? "; progress arrow: " + st.fieldErr : "")
@@ -359,9 +450,9 @@
     } catch (e8) { try { console.log("[Brewing+] server code failed: " + e8); } catch (e9) { /* ignore */ } }
   }
   /** The text that goes into the worker. */
-  function serverSource() { return "(" + brewServerMain.toString() + ")(" + JSON.stringify({ maxAmp: MAX_AMP, round: ROUND_TICKS }) + ")"; }
+  function serverSource() { return "(" + brewServerMain.toString() + ")(" + JSON.stringify({ maxAmp: MAX_AMP, round: ROUND_TICKS, durMax: DURATION_MAX, enchLevel: ENCH_LEVEL }) + ")"; }
 
-  var api = { roman: roman, brewServerMain: brewServerMain, serverSource: serverSource, VERSION: VERSION, MAX_AMP: MAX_AMP, ROUND_TICKS: ROUND_TICKS };
+  var api = { roman: roman, brewServerMain: brewServerMain, serverSource: serverSource, VERSION: VERSION, MAX_AMP: MAX_AMP, ROUND_TICKS: ROUND_TICKS, DURATION_MAX: DURATION_MAX, ENCH_LEVEL: ENCH_LEVEL };
   if (typeof module === "object" && module && module.exports) module.exports = api;
 
   /* ---------------------------------------------------------------- the client part ---------- */
@@ -389,7 +480,7 @@
     if (typeof window !== "undefined") {
       if (window.__brewPlusRunning) {
         var older = String(window.__brewPlusRunning), shown = false;
-        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=5) and reload. This copy did not start.", false);
+        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=6) and reload. This copy did not start.", false);
         try { ModAPI.require("player"); } catch (e1) { /* optional */ }
         try { ModAPI.require("world"); } catch (e2) { /* optional */ }
         ModAPI.addEventListener("update", function () {                    /* the box is gone after 12 seconds: say it in the chat, once, when you are in a world */
@@ -442,8 +533,9 @@
             try {
               for (i = 0; i < arguments.length; i++) {
                 if (arguments[i] === r && r != null) {                /* the game found no words for this key and returned the key itself */
-                  m = /^potion\.potency\.(\d+)$/.exec(jstr(r));
-                  if (m && +m[1] >= 1) { info.potencyHits++; return ModAPI.util.str(roman(+m[1] + 1)); }
+                  m = /^(potion\.potency|enchantment\.level)\.(\d+)$/.exec(jstr(r));
+                  if (m && m[1] === "potion.potency" && +m[2] >= 1) { info.potencyHits++; return ModAPI.util.str(roman(+m[2] + 1)); }
+                  if (m && m[1] === "enchantment.level" && +m[2] >= 1) { info.potencyHits++; return ModAPI.util.str(+m[2] <= 10 ? roman(+m[2]) : String(+m[2])); }      /* the game has words for 1 to 10; 11 and up are shown as plain numbers */
                   break;
                 }
               }
@@ -478,14 +570,14 @@
         if (typeof m !== "string" || m.charAt(0) !== "/") return;
         if (m.slice(1).trim().split(/\s+/)[0].toLowerCase() !== "brewing") return;
         ev.preventDefault = true;
-        say(S + "6Brewing+ " + VERSION + S + "7: the game makes level II with the first glowstone dust, every further dust in a brewing stand makes the potion one level stronger (III, IV ... up to 128), 20 seconds a round. Fermented Glowstone (a slimeball + a glowstone dust, needs Redsteel) sets the potion to level 128 in one round: the game cannot store more than that in a potion.");
+        say(S + "6Brewing+ " + VERSION + S + "7: the game makes level II with the first glowstone dust, every further dust in a brewing stand makes the potion one level stronger (III, IV ... up to 128), 20 seconds a round. Fermented Glowstone (a slimeball + a glowstone dust, needs Redsteel) sets the potion to level 128 in one round: the game cannot store more than that in a potion. Fermented Redstone (slimeball + redstone) makes every effect last 1000 hours. Fermented Lapis (slimeball + lapis lazuli) as the lapis in an enchanting table sets the enchantments you get to level 1000 (a few are held back: Fortune and Looting 100, Knockback and Punch 20, Lure and Luck of the Sea 3, one-level ones stay 1).");
         say(S + "7Server part: " + info.inject + (info.rearm ? " (queued again " + info.rearm + "x)" : "") + ". Level numerals: " + info.potency + (info.potencyHits ? " (used " + info.potencyHits + "x)" : "") + ".");
         say(S + "7Asking the server what it found (four lines follow in the chat; if you see \"Unknown command\" or nothing follows, the server part is not running: in Mods click Clear All Mods, add your mods again, reload)...");
         info.asked++;
         ModAPI.player.sendChatMessage(ModAPI.util.str("/brewcheck"));
       } catch (e) { say(S + "cBrewing+: " + e); }
     });
-    banner("Brewing+ " + VERSION + " loaded. Glowstone dust raises a potion one level in a brewing stand; Fermented Glowstone sets it to level 128.", true);
+    banner("Brewing+ " + VERSION + " loaded. Glowstone dust raises a potion one level in a brewing stand; Fermented Glowstone sets it to level 128, Fermented Redstone makes it last, Fermented Lapis in an enchanting table gives level 1000.", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Brewing+] failed to start", err);
     banner("Brewing+ failed to start: " + err, false);

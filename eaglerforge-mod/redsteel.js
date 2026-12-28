@@ -43,7 +43,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v17";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v18";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -53,7 +53,6 @@
   //   ench = [[enchantment, level]], unb = Unbreakable, dye = leather colour (11674146 = red).
   // ======================================================================================================
   var INGOT_ITEM = "netherbrick";
-  var FERMENTED_OUT = { base: "sugar", name: "Fermented Glowstone", color: "e", marker: "FermentedGlowstone" };
   /** Every way a slimeball (S) and a glowstone dust (G) can lie in a 3x3 crafting grid, as rows of a shaped recipe. A shaped recipe needs the exact layout, so "any arrangement" means one recipe per layout: next to each other,
    *  above each other, diagonal, with a gap. The game mirrors a shaped recipe sideways by itself, so a layout and its mirror image are counted once. The first one is "SG". 14 layouts. */
   function fermentedShapes() {
@@ -77,10 +76,21 @@
     }
     return out;
   }
-  var FERMENTED_RECIPES = fermentedShapes().map(function (rows, n) {
-    var r = { key: n === 0 ? "fermented" : "fermented_" + n, rows: rows, ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT };
-    if (n > 0) r.hidden = true;                          /* the same recipe in another layout: not listed, not a /forge product */
-    return r;
+  /* THE THREE FERMENTED INGREDIENTS (each is a slimeball plus one more ingredient, anywhere in the grid). The potion two are SUGAR (of all potion ingredients the one the game's own brewing leaves alone on a potion
+     that has an effect: it changes only an awkward potion; and white, so the paint shows), the enchanting one is LAPIS LAZULI itself (the enchanting table only takes lapis in its lapis slot). Each has a hidden
+     byte tag that tells it from the plain item. Brewing+ reads the tags: Glowstone = the level of a potion to the top, Redstone = its duration to the longest, Lapis = the enchantments of what you enchant. */
+  var FERMENTED = [
+    { key: "fermented", G: "glowstone_dust", out: { base: "sugar", name: "Fermented Glowstone", color: "e", marker: "FermentedGlowstone" } },
+    { key: "fermentedredstone", G: "redstone", out: { base: "sugar", name: "Fermented Redstone", color: "4", marker: "FermentedRedstone" } },
+    { key: "fermentedlapis", G: "dye:4", out: { base: "dye", meta: 4, name: "Fermented Lapis", color: "9", marker: "FermentedLapis" } }          /* dye:4 = lapis lazuli (damage 4), not any dye */
+  ];
+  var FERMENTED_RECIPES = [];
+  FERMENTED.forEach(function (f) {
+    fermentedShapes().forEach(function (rows, n) {
+      var r = { key: n === 0 ? f.key : f.key + "_" + n, rows: rows, ing: { S: "slime_ball", G: f.G }, out: f.out };
+      if (n > 0) r.hidden = true;                        /* the same recipe in another layout: not listed, not a /forge product */
+      FERMENTED_RECIPES.push(r);
+    });
   });
   var RECIPES = [
     { key: "ingot", rows: ["RRR", "RIR", "RRR"], ing: { R: "redstone_block", I: "iron_block" },
@@ -127,13 +137,11 @@
        ignore NBT, so any red sandstone would be accepted. */
     { key: "block", rows: ["III", "III", "III"], ing: { I: "@ingot" },
       out: { base: "red_sandstone", meta: 2, name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } }
-    /* FERMENTED GLOWSTONE (the ingredient that Brewing+ turns into "level 128, the most a potion can carry"): a slimeball and a glowstone dust, ANYWHERE in the crafting grid: next to each other, above each other,
-       diagonal or with a gap (14 layouts, generated: see fermentedShapes). Built on SUGAR: of all the potion ingredients it is the one that does nothing to a potion that already has an effect (the game lets sugar
-       change only an AWKWARD potion), so the game's own brewing leaves it alone and Brewing+ can take over; and it is white, so the lime paint (see TINT_LIME) shows. A hidden marker tag tells it from plain sugar. */
+    /* + the FERMENTED recipes (42: three products, 14 layouts each, generated above) */
   ].concat(FERMENTED_RECIPES);
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
   var ITEM_IDS = { netherbrick: 405, golden_sword: 283, iron_shovel: 256, iron_axe: 258, iron_hoe: 292,
-    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, red_sandstone: 179, redstone_block: 152, sugar: 353 };
+    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, red_sandstone: 179, redstone_block: 152, sugar: 353, dye: 351 };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
   var BLOCK_MARKER = "RedsteelBlock";   // the hidden tag on a Redsteel Block
   var LEGACY_BLOCK = "redstone_block";   // what a Redsteel Block was built on in v14: those can still be turned back into ingots
@@ -146,6 +154,11 @@
     for (var i = 0; i < RECIPES.length; i++) if (RECIPES[i].key === key && !RECIPES[i].hidden) return RECIPES[i];
     return null;
   }
+  /** An ingredient or cost key is an item name, or "name:damage" for one particular kind (dye:4 = lapis lazuli: any other dye must NOT count). */
+  function itemNameOf(key) { var i = String(key).indexOf(":"); return i < 0 ? String(key) : String(key).slice(0, i); }
+  function itemMetaOf(key) { var i = String(key).indexOf(":"); return i < 0 ? null : parseInt(String(key).slice(i + 1), 10); }
+  var PRETTY = { "dye:4": "lapis lazuli" };
+  function prettyItem(k) { return PRETTY[k] || k; }
   function itemOfLetter(rec, ch) { var n = rec.ing[ch]; return n === "@ingot" ? INGOT_ITEM : n; }
   /** { item: count } needed for one craft of rec. */
   function costOf(rec) {
@@ -165,12 +178,12 @@
     var out = [];
     Object.keys(need).forEach(function (k) {
       var h = have[k] || 0;
-      if (h < need[k]) out.push((need[k] - h) + " more " + k + " (have " + h + ", need " + need[k] + ")");
+      if (h < need[k]) out.push((need[k] - h) + " more " + prettyItem(k) + " (have " + h + ", need " + need[k] + ")");
     });
     return out;
   }
   function clearCommands(need) {
-    return Object.keys(need).filter(function (k) { return need[k] > 0; }).map(function (k) { return "/clear @p " + k + " 0 " + need[k]; });
+    return Object.keys(need).filter(function (k) { return need[k] > 0; }).map(function (k) { var m = itemMetaOf(k); return "/clear @p " + itemNameOf(k) + " " + (m === null ? 0 : m) + " " + need[k]; });
   }
   /** The flat recipe description sent to both realms (plain JSON, no quotes or backslashes inside the strings). */
   function makeSpec() {
@@ -313,6 +326,9 @@
     function wrap(o) { try { return ModAPI.util.wrap(o) || o; } catch (e) { return o; } }
     function jstr(x) { try { if (x == null) return ""; var r = raw(x); return typeof r === "string" ? r : String(ModAPI.util.unstr(r)); } catch (e) { return ""; } }
     function str(s) { return ModAPI.util.str(s); }
+    /* an ingredient key is an item name, or name:damage for one particular kind (dye:4 = lapis lazuli). These copies live INSIDE the kit: the kit's text alone is what the server worker gets, so anything it uses must be in it. */
+    function nameOfKey(key) { var i = String(key).indexOf(":"); return i < 0 ? String(key) : String(key).slice(0, i); }
+    function metaOfKey(key) { var i = String(key).indexOf(":"); return i < 0 ? null : parseInt(String(key).slice(i + 1), 10); }
     function need(obj, name, what) {
       if (!obj || typeof obj[name] !== "function") throw new Error(what + "." + name + " is missing in this client");
       return obj[name].bind(obj);
@@ -460,7 +476,7 @@
         for (var i = 0; i < w; i++) {
           var ch = i < row.length ? row.charAt(i) : " ";
           if (ch === " ") { flat.push(null); continue; }
-          if (!cache[ch]) cache[ch] = raw(makeStack(rec.ing[ch], 1, 32767));
+          if (!cache[ch]) { var meta = metaOfKey(rec.ing[ch]); cache[ch] = raw(makeStack(nameOfKey(rec.ing[ch]), 1, meta === null ? 32767 : meta)); }
           flat.push(cache[ch]);
         }
       });
@@ -721,7 +737,7 @@
        Ours = a golden sword or Nether brick that carries NBT (only this mod makes those), or a stack named Redsteel Sword / Over Blade /
        Redsteel Ingot. "/forge tint all" paints EVERY item red for a test: if everything turns red the hooks work. UNVERIFIED in the game. */
     var TINT = 0xFFFF3C3C | 0, TINT_RGB = 0xFF3C3C, TINT_NAME = /Redsteel (Sword|Ingot|Block|Pickaxe|Axe|Shovel|Hoe|Bow|Helmet|Chestplate|Leggings|Boots)|Over Blade/, tintOn = true, tintAll = false;
-    var TINT_LIME = 0xFFB4F03C | 0, TINT_LIME_RGB = 0xB4F03C, LIME_NAME = /Fermented Glowstone/;                      /* sugar is white: this multiplies it to a lime green */
+    var FERM_TINTS = [{ re: /Fermented Glowstone/, argb: 0xFFB4F03C | 0, rgb: 0xB4F03C }, { re: /Fermented Redstone/, argb: 0xFFD01818 | 0, rgb: 0xD01818 }, { re: /Fermented Lapis/, argb: 0xFF40E0D0 | 0, rgb: 0x40E0D0 }];   /* sugar is white: lime, crimson; lapis is dark blue: a teal */
     var tintInfo = { state: "not tried", hooked: [], hits: 0, errors: 0, seen: 0, ours: 0, calls: {}, sig: "" };
     var tintCache = typeof WeakMap === "function" ? new WeakMap() : null;
     var goldRaw, brickRaw, refTries = 0;
@@ -730,9 +746,9 @@
       refTries++;
       try { goldRaw = kit.itemRaw("golden_sword"); brickRaw = kit.itemRaw("netherbrick"); } catch (e) { goldRaw = undefined; brickRaw = undefined; }
     }
-    /** 0 = not ours, 1 = a Redsteel item (red), 2 = Fermented Glowstone (lime), by its display name. */
+    /** 0 = not ours, 1 = a Redsteel item (red), 2 / 3 / 4 = Fermented Glowstone / Redstone / Lapis (lime / crimson / teal), by its display name. */
     function tintName(o) {
-      try { var n = kit.jstr(kit.wrap(o).getDisplayName()).replace(/\u00a7./g, ""); return TINT_NAME.test(n) ? 1 : LIME_NAME.test(n) ? 2 : 0; } catch (e) { return 0; }
+      try { var n = kit.jstr(kit.wrap(o).getDisplayName()).replace(/\u00a7./g, ""), i; if (TINT_NAME.test(n)) return 1; for (i = 0; i < FERM_TINTS.length; i++) if (FERM_TINTS[i].re.test(n)) return 2 + i; return 0; } catch (e) { return 0; }
     }
     function isTinted(o) {
       var t = o.$stackTagCompound !== undefined ? o.$stackTagCompound : o.stackTagCompound;
@@ -765,7 +781,7 @@
                   if (tintAll) { a[ci] = TINT; tintInfo.hits++; }
                   else for (i = 1; i < a.length; i++) {
                     o = a[i];
-                    if (i !== ci && o && typeof o === "object" && (tv = isTinted(o))) { a[ci] = tv === 2 ? TINT_LIME : TINT; tintInfo.hits++; break; }
+                    if (i !== ci && o && typeof o === "object" && (tv = isTinted(o))) { a[ci] = tv === 1 ? TINT : FERM_TINTS[tv - 2].argb; tintInfo.hits++; break; }
                   }
                   if (!tintInfo.sig) tintInfo.sig = k + "(" + Array.prototype.map.call(a, function (x) { return x === null ? "null" : typeof x === "number" ? "int" : typeof x; }).join(",") + ")";
                 }
@@ -785,7 +801,7 @@
               if (tintOn && stack && typeof stack === "object") {
                 if (tintAll) { tintInfo.hits++; return TINT_RGB; }
                 var cv = isTinted(stack);
-                if (cv) { tintInfo.hits++; return cv === 2 ? TINT_LIME_RGB : TINT_RGB; }
+                if (cv) { tintInfo.hits++; return cv === 1 ? TINT_RGB : FERM_TINTS[cv - 2].rgb; }
               }
             } catch (e) { tintInfo.errors++; }
             return orig.apply(this, arguments);
@@ -1004,17 +1020,25 @@
     var neededItems = [];
     RECIPES.forEach(function (r) { Object.keys(costOf(r)).forEach(function (k) { if (neededItems.indexOf(k) < 0) neededItems.push(k); }); });
     /** { ok, counts, err }: how many of each ingredient item the player carries (slots 0-35). */
+    /** the damage value of a stack (lapis lazuli is dye with damage 4): getItemDamage(), else getMetadata(), else the field; -1 when none can be read (so it never counts as lapis) */
+    function damageOf(st) {
+      var v;
+      try { v = st.getItemDamage(); } catch (e1) { v = undefined; }
+      if (typeof v !== "number") { try { v = st.getMetadata(); } catch (e2) { v = undefined; } }
+      if (typeof v !== "number") { try { v = st.itemDamage; } catch (e3) { v = undefined; } }
+      return typeof v === "number" ? v : -1;
+    }
     function readInventory() {
       var out = { ok: false, counts: {}, err: "" };
       try {
         var arr = ModAPI.player.inventory.mainInventory, ids = {};
         if (!arr) throw new Error("mainInventory is missing");
-        neededItems.forEach(function (k) { out.counts[k] = 0; try { ids[k] = kit.itemRaw(k); } catch (e) { ids[k] = null; } });
+        neededItems.forEach(function (k) { out.counts[k] = 0; try { ids[k] = kit.itemRaw(itemNameOf(k)); } catch (e) { ids[k] = null; } });
         for (var i = 0; i < 36; i++) {
           var st = arr[i];
           if (!st) continue;
           var it = raw(st.getItem());
-          neededItems.forEach(function (k) { if (ids[k] && it === ids[k]) out.counts[k] += stackCount(st); });
+          neededItems.forEach(function (k) { if (ids[k] && it === ids[k] && (itemMetaOf(k) === null || damageOf(st) === itemMetaOf(k))) out.counts[k] += stackCount(st); });
         }
         out.ok = true;
       } catch (e) { out.err = String(e && e.message || e); }
@@ -1158,11 +1182,11 @@
       say(S + "6Redsteel recipes (craft them in a crafting table, or type /forge <name>):");
       RECIPES.forEach(function (r) {
         if (r.hidden) return;                                /* the same recipe in another shape */
-        var c = costOf(r), parts = Object.keys(c).map(function (k) { return c[k] + " " + (k === INGOT_ITEM ? "ingot" : k); });
+        var c = costOf(r), parts = Object.keys(c).map(function (k) { return c[k] + " " + (k === INGOT_ITEM ? "ingot" : prettyItem(k)); });
         say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
       });
       say(S + "7Redsteel Block: 9 ingots (a full 3x3). It is a block of smooth red sandstone (painted red in your hand): the redsteel portal in realm.js needs exactly these, plain redstone blocks do not work. /forge unblock [n] gives 9 ingots per block back.");
-      say(S + "7Fermented Glowstone: a slimeball and a glowstone dust, anywhere in the crafting grid, next to each other or not (or /forge fermented). Painted lime. As the ingredient in a brewing stand with Brewing+ it sets a potion to the highest level a potion can carry (128) in one 20-second round.");
+      say(S + "7Fermented Glowstone (slimeball + glowstone dust), Fermented Redstone (slimeball + redstone), Fermented Lapis (slimeball + lapis lazuli): each anywhere in the crafting grid, next to each other or not, or /forge fermented, /forge fermentedredstone, /forge fermentedlapis. With Brewing+: in a brewing stand Glowstone sets a potion to the highest level a potion can carry (128), Redstone makes its duration insanely long (1000 hours); as the lapis in an enchanting table, Lapis sets the enchantments you get to level 1000 (a few are held back).");
       say(S + "7Tools and bow: red, no enchantments (no shimmer). Holding a pickaxe, axe, shovel or hoe gives Haste. The bow shoots like any bow (Power would be an enchantment). Iron cannot mine obsidian.");
       say(S + "7Armour: iron model, no enchantments (no shimmer), +100 max health per piece (420 in all). All four worn = Resistance V + Regeneration III + Water Breathing. /forge bonus off, /forge heal.");
       say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
