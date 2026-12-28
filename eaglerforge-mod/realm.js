@@ -1,5 +1,5 @@
 /*
- * Sky Realm v6 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v7 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -15,7 +15,17 @@
  *   It needs to READ blocks to see the frame and the lava (this works in the real game: it lit a frame in testing; /realm portal says what it sees).
  *   SAFE MODE (on by default, /realm safe off): up in the realm you get Resistance V and Saturation, so a fall, a monster or hunger cannot hurt you.
  *
+ * THE KITTEN ROOM (v7): at the end of the parkour, next to the finish island, there is a ROOM OF BEDROCK (11 long, 9 wide, 4 high inside; a 3-wide doorway in line with the finish island's
+ *   middle; sea lanterns in the ceiling so nothing spawns in it) with a chest of raw fish and a KITTEN (a wild baby ocelot that stays a kitten for a very long time). It is built when you
+ *   come within 14 blocks of the finish island (never from farther: its far corner would be on land the game has not loaded). Tame the kitten like in vanilla (hold raw fish, stand still,
+ *   right-click it with the fish; one try in three works). Once it is tamed, EVERY piece of fish you feed it gives you an AITHERIGHT SHARD (nether quartz named "Aitheright Shard", painted
+ *   red and blue: the paint swaps between the two colours about twice a second, because a mod can only paint one colour at a time). A fed fish is noticed by hooking the game's "right-click a
+ *   cat" method (UNVERIFIED in the real game; /realm kitten says whether the hook was found); if it is not there, a drop in the fish you carry while you stand next to the tamed kitten counts.
+ *
  * COMMANDS (typed in chat, never sent to the server):
+ *   /realm room          build the kitten room now (you must be within 20 blocks of the finish island)
+ *   /realm kitten [summon]  where the kitten is, whether it is tamed, how many shards you got; summon puts a new kitten in the room
+ *   /realm shard [n]     gives you n Aitheright Shards (to see what they look like)
  *   /realm portal        look for a redsteel portal frame near you (and light it if lava is in it); says what is missing, or that blocks cannot be read
  *   /realm safe [on|off] you cannot be damaged in the realm (default on)
  *   /realm build [n]     build a Sky Gate and realm where you stand (stay in the middle of the gate until it says it is done); a course of n islands (8-200, default 40)
@@ -38,7 +48,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v6";
+  var VERSION = "v7";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -56,6 +66,7 @@
   var GATES_KEY = "realm.gates2", FLAG_KEY = "realm.feedbackOff", SAFE_KEY = "realm.safe";
   var ID_AIR = 0, ID_FLOWING_LAVA = 10, ID_LAVA = 11, ID_STAINED_GLASS = 95, ID_REDSTONE_BLOCK = 152, ID_REDSTEEL = 179;      /* the 1.8 block ids the portal looks at: 179 = red sandstone (a Redsteel Block), 152 = plain redstone (does NOT count) */
   var SAFE_EVERY_MS = 60000, SCAN_EVERY_MS = 500, ARM_MS = 8000;
+  var SHARD_KEY = "realm.shards", KITTEN_SCAN_MS = 1000, SHARD_FLIP_MS = 600, SHARD_RED = 0xFFFF3C3C | 0, SHARD_BLUE = 0xFF4C7CFF | 0, CREATIVE_FEED_MS = 300;
 
   /* ---------------------------------------------------------------- pure part: physics, the course, the commands (exported for tests) ---------- */
   function scaleFor(chunks) {
@@ -183,6 +194,69 @@
     }
     return c;
   }
+
+  /* ---------------------------------------------------------------- the kitten room and the Aitheright Shard (pure) ---------- */
+  var ROOM_L = 11, ROOM_W = 9, ROOM_TALL = 6;             /* the outside of the room: 11 long (away from the finish island), 9 wide, 6 tall (the floor, 4 blocks of room, the roof) */
+  var ROOM_R = 14, ROOM_MANUAL_R = 16;                     /* it is built when you are this close to the finish island's centre (the far corner of the room is then at most ~30 blocks from you) */
+  var KITTEN_NAME = "Aitheright Kitten", SHARD_NAME = "Aitheright Shard", KITTEN_AGE = -9999999;
+  var CHEST_FACING = [4, 3, 2];                            /* the chest at the far wall looks back at the doorway: the room is east of the island (d 0): west = 4; north (d 1): south = 3; south (d 2): north = 2 */
+  var LAMPS = [[2, -2], [2, 2], [5, -2], [5, 2], [8, -2], [8, 2]];
+  /** The room goes next to the finish island F (7 x 7): d = 0 east (+x), 1 north (-z), 2 south (+z). u runs away from the island (u 0 is the wall with the doorway), v across (the middle
+   *  of the island is v 0, the walls are at v -4 and 4), y from the island's top block (the floor) up. at(u, v, y) -> [x, y, z]. */
+  function roomFrame(F, d) {
+    var mx = Math.floor((F.x0 + F.x1) / 2), mz = Math.floor((F.z0 + F.z1) / 2), y0 = F.y, half = (ROOM_W - 1) / 2;
+    var at = function (u, v, y) { return d === 0 ? [F.x1 + 1 + u, y, mz + v] : d === 1 ? [mx + v, y, F.z0 - 1 - u] : [mx + v, y, F.z1 + 1 + u]; };
+    var a = at(0, -half, y0), b = at(ROOM_L - 1, half, y0 + ROOM_TALL - 1);
+    return { d: d, at: at, y0: y0, y1: y0 + ROOM_TALL - 1, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), z0: Math.min(a[2], b[2]), z1: Math.max(a[2], b[2]) };
+  }
+  /** Does the room box (a block more all round) touch any island other than F, or the main island? (Heights are ignored: that is the careful way.) */
+  function roomFits(R, F, isl, cx, cz) {
+    var list = isl.filter(function (k) { return k !== F; }).concat([{ x0: cx - MAIN_R, x1: cx + MAIN_R, z0: cz - MAIN_R, z1: cz + MAIN_R }]), j, k;
+    for (j = 0; j < list.length; j++) { k = list[j]; if (R.x0 - 1 <= k.x1 && R.x1 + 1 >= k.x0 && R.z0 - 1 <= k.z1 && R.z1 + 1 >= k.z0) return false; }
+    return true;
+  }
+  function kittenSpot(R) { var q = R.at(5, 0, R.y0 + 1); return { x: q[0], y: q[1], z: q[2] }; }
+  /** The two commands that put the kitten in: a wild baby ocelot that does not despawn and stays a kitten for a very long time, then its name (a name in the summon would make the line too long). */
+  function kittenCommands(R) {
+    var k = kittenSpot(R);
+    return ["/summon Ozelot " + (k.x + 0.5) + " " + k.y + " " + (k.z + 0.5) + " {Age:" + KITTEN_AGE + ",PersistenceRequired:1b}",
+      "/entitydata @e[type=Ozelot,x=" + k.x + ",y=" + k.y + ",z=" + k.z + ",r=2,c=1] {CustomName:\"" + KITTEN_NAME + "\"}"];
+  }
+  /** Everything for the room, in the order it is built: the hollow bedrock box, the doorway, the lamps, the chest of fish, the kitten. */
+  function roomCommands(F, d, noKitten) {
+    var R = roomFrame(F, d), at = R.at, y0 = R.y0, half = (ROOM_W - 1) / 2, c = [], a, b, ch;
+    a = at(0, -half, y0); b = at(ROOM_L - 1, half, R.y1);
+    c.push(fill(a[0], a[1], a[2], b[0], b[1], b[2], "bedrock", "0 hollow"));
+    a = at(0, -1, y0 + 1); b = at(0, 1, y0 + 3);
+    c.push(fill(a[0], a[1], a[2], b[0], b[1], b[2], "air"));
+    LAMPS.forEach(function (q) { var l = at(q[0], q[1], R.y1); c.push(setb(l[0], l[1], l[2], "sea_lantern")); });
+    ch = at(ROOM_L - 2, 0, y0 + 1);
+    c.push(setb(ch[0], ch[1], ch[2], "chest " + CHEST_FACING[d]));
+    c.push("/replaceitem block " + ch[0] + " " + ch[1] + " " + ch[2] + " slot.container.0 fish 32");
+    c.push("/replaceitem block " + ch[0] + " " + ch[1] + " " + ch[2] + " slot.container.1 fish 16 1");
+    if (!noKitten) kittenCommands(R).forEach(function (x) { c.push(x); });
+    return c;
+  }
+  /** The room at the end of a course: { d, box, commands, centre (for the pause rule), door (the middle of the doorway, on the floor), kitten } or null when there is no free side. It prefers the
+   *  direction of the last jump, then east, north, south. */
+  function roomPlan(cx, cz, ry, seed, len) {
+    var isl = courseOf(cx, cz, ry, seed, len), F = isl[isl.length - 1], order, i, d, R;
+    if (!F || F.kind !== "finish") return null;
+    order = [F.heading, 0, 1, 2].filter(function (v, j, arr) { return arr.indexOf(v) === j; });
+    for (i = 0; i < order.length; i++) {
+      d = order[i]; R = roomFrame(F, d);
+      if (roomFits(R, F, isl, cx, cz)) {
+        var door = R.at(0, 0, R.y0), mid = R.at((ROOM_L - 1) / 2, 0, R.y0);
+        return { d: d, F: F, box: { x0: R.x0, x1: R.x1, z0: R.z0, z1: R.z1, y0: R.y0, y1: R.y1 }, commands: roomCommands(F, d), kittenCommands: kittenCommands(R), kitten: kittenSpot(R),
+          centre: { x: mid[0] + 0.5, z: mid[2] + 0.5 }, door: { x: door[0], y: door[1], z: door[2] }, frame: R };
+      }
+    }
+    return null;
+  }
+  /** The give command for n Aitheright Shards: nether quartz with a name and a hidden marker (the name carries no colour: a section sign in a command would kick you; the mod paints it). */
+  function shardGiveCommand(n) { return "/give @p quartz " + Math.max(1, Math.min(64, Math.floor(n) || 1)) + " 0 {display:{Name:\"" + SHARD_NAME + "\"},AitherightShard:1b}"; }
+  /** Raw fish in any of its four kinds (the only thing an ocelot takes), by the name the game shows. */
+  function isFishName(nm) { return /^(Raw Fish|Raw Salmon|Clownfish|Pufferfish)$/.test(String(nm || "")); }
 
   /** The main island: a grass square, a dirt square under it (corners cut), then a stepped pyramid of stone. Every layer is ONE /fill and the top is placed first. */
   function islandCommands(cx, cy, cz, r) {
@@ -365,7 +439,9 @@
     courseIslandCommands: courseIslandCommands, islandCommands: islandCommands, treeCommands: treeCommands, gateCommands: gateCommands, realmCommands: realmCommands, buildPlan: buildPlan,
     batch: batch, checkCommands: checkCommands, cmdBox: cmdBox, blocksOf: blocksOf, waitFor: waitFor, inOpening: inOpening, realmReturnGate: realmReturnGate, arrivalPoint: arrivalPoint,
     homePoint: homePoint, checkpointPoint: checkpointPoint, tpCommand: tpCommand, portalCells: portalCells, portalCentre: portalCentre, portalKey: portalKey, portalSide: portalSide, inPortalZone: inPortalZone,
-    portalHome: portalHome, portalLightCommands: portalLightCommands, inspectPortal: inspectPortal, findPortals: findPortals, bestPartialPortal: bestPartialPortal, parseLen: parseLen, RISE: RISE, MAIN_R: MAIN_R, CP_EVERY: CP_EVERY, ZMAX: ZMAX, Y_LO: Y_LO, Y_HI: Y_HI, INIT_R: INIT_R,
+    portalHome: portalHome, portalLightCommands: portalLightCommands, inspectPortal: inspectPortal, findPortals: findPortals, bestPartialPortal: bestPartialPortal,
+    roomFrame: roomFrame, roomFits: roomFits, roomCommands: roomCommands, roomPlan: roomPlan, kittenCommands: kittenCommands, kittenSpot: kittenSpot, shardGiveCommand: shardGiveCommand, isFishName: isFishName,
+    ROOM_L: ROOM_L, ROOM_W: ROOM_W, ROOM_TALL: ROOM_TALL, ROOM_R: ROOM_R, LAMPS: LAMPS, KITTEN_NAME: KITTEN_NAME, SHARD_NAME: SHARD_NAME, parseLen: parseLen, RISE: RISE, MAIN_R: MAIN_R, CP_EVERY: CP_EVERY, ZMAX: ZMAX, Y_LO: Y_LO, Y_HI: Y_HI, INIT_R: INIT_R,
     LOAD_R: LOAD_R, PAUSE_R: PAUSE_R, AHEAD: AHEAD, ZONES: ZONES, VERSION: VERSION };
   if (typeof module === "object" && module && module.exports) module.exports = api;
 
@@ -399,7 +475,8 @@
 
     var st = { gates: [], queue: [], building: null, ticks: 0, wasIn: false, sent: 0, feedbackOff: false, inGate: 0, armed: false, cooldown: 0, inRealm: null, paused: false,
       inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0, hudEl: null, hudText: "", hudUntil: 0,
-      lastTop: 0, falls: 0, hudPlay: false, armedUntil: 0, scanAt: 0, readerNote: false, safeAt: 0, safe: true, portalAt: 0 };
+      lastTop: 0, falls: 0, hudPlay: false, armedUntil: 0, scanAt: 0, readerNote: false, safeAt: 0, safe: true, portalAt: 0,
+      kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0 };
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     function int(v, lo, hi, dflt) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : dflt; }
     function cleanPortal(P) {
@@ -415,7 +492,8 @@
             if (cp % CP_EVERY !== 0 || cp >= len || cp > best) cp = 0;                  /* a checkpoint is every 8th island, never the last one, and one you have reached */
             out.push({ x: Math.floor(g.x), y: y, z: Math.floor(g.z), built: !!g.built, ready: !!g.built || !!g.ready, rd: typeof g.rd === "number" ? g.rd : 2,
               ry: typeof g.ry === "number" && isFinite(g.ry) ? Math.floor(g.ry) : y + RISE, len: len, seed: int(g.seed, 0, 4294967295, 0), n: int(g.n, 0, len, 0),
-              cp: cp, best: best, fin: !!g.fin && len > 0 && best === len, portal: cleanPortal(g.portal), side: g.side < 0 ? -1 : 1 });
+              cp: cp, best: best, fin: !!g.fin && len > 0 && best === len, portal: cleanPortal(g.portal), side: g.side < 0 ? -1 : 1,
+              room: len > 0 && (g.room === 1 || g.room === 2) ? g.room : 0 });
           }
         });
         return out;
@@ -424,6 +502,7 @@
     function saveGates() { store(GATES_KEY, JSON.stringify(st.gates)); }
     st.gates = loadGates();
     st.safe = store(SAFE_KEY) !== "0";
+    st.shards = int(parseInt(store(SHARD_KEY), 10), 0, 1000000000, 0);
 
     var courseCache = {}, courseKeys = 0;
     function courseFor(g) {
@@ -529,7 +608,7 @@
       if (resume) list = list.filter(function (c) { return c.indexOf("/summon ") !== 0; });        /* the animals of the first attempt may already be there */
       try { cmds = checkCommands(batch(list)); } catch (e) { say(S + "cCould not prepare the build: " + e); return false; }
       cmds.forEach(function (c) { ms += waitFor(c); });
-      gate.built = false; gate.rd = plan.scale.rd; gate.ry = plan.ry; gate.len = plan.len; gate.seed = plan.seed; gate.n = 0; gate.cp = 0; gate.best = 0; gate.fin = false;
+      gate.built = false; gate.rd = plan.scale.rd; gate.ry = plan.ry; gate.len = plan.len; gate.seed = plan.seed; gate.n = 0; gate.cp = 0; gate.best = 0; gate.fin = false; gate.room = 0;
       if (st.gates.indexOf(gate) < 0) st.gates.push(gate);
       saveGates();
       st.building = { gate: gate, kind: "init", total: cmds.length, done: 0, readyIdx: 1 + plan.readyCount, courseN: plan.courseN,
@@ -636,19 +715,22 @@
         S + "7render distance: " + (renderChunks() === null ? "unknown (counted as 2 chunks)" : renderChunks() + " chunks") + ". Safe mode: " + (st.safe ? "on" : "off") + ". Game speed: " + (slow ? S + "cslow" + S + "7" : "fine") + " (" + Math.round(st.ema) + " ms per update, " + st.stalls + " stall(s) seen)"]
         .concat(st.gates.map(function (g, i) {
           return S + "7  gate " + (i + 1) + ": x " + g.x + ", y " + g.y + ", z " + g.z + (g.portal ? " (redsteel portal)" : "") + (g.built ? "" : g.ready ? " (works, but is not finished: stand next to it and type /realm build)" : " (NOT finished: stand next to it and type /realm build)") +
-            (g.len ? "; parkour: island " + g.best + "/" + g.len + ", built to " + g.n + ", checkpoint " + (g.cp ? Math.floor(g.cp / CP_EVERY) + "/" + cpCount(g) : "none yet") + (g.fin ? ", FINISHED" : "") : "; no parkour (/realm parkour adds one)") +
+            (g.len ? "; parkour: island " + g.best + "/" + g.len + ", built to " + g.n + ", checkpoint " + (g.cp ? Math.floor(g.cp / CP_EVERY) + "/" + cpCount(g) : "none yet") + (g.fin ? ", FINISHED" : "") + (g.room === 1 ? ", kitten room built" : g.room === 2 ? ", no space for a kitten room" : "") : "; no parkour (/realm parkour adds one)") +
             (p ? ", " + Math.round(Math.hypot(p.x - g.x, p.z - g.z)) + " blocks away" : "");
         }));
     }
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
-      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
+      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm room (the kitten room at the finish), /realm kitten, /realm shard, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
       if (sub === "status" || sub === "list") { statusLines().forEach(say); return; }
       if (sub === "build") { startBuild(args[1]); return; }
       if (sub === "portal") {
         if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
         scanPortal(p, true, args[1]); return;
       }
+      if (sub === "room") { roomCommand(p); return; }
+      if (sub === "kitten") { kittenCommand(args[1], p); return; }
+      if (sub === "shard") { shardCommand(args[1]); return; }
       if (sub === "safe") {
         var sa = String(args[1] || "").toLowerCase();
         if (sa === "on" || sa === "off") { st.safe = sa === "on"; store(SAFE_KEY, st.safe ? "1" : "0"); st.safeAt = 0; }
@@ -708,7 +790,7 @@
           if (i > g.best) {
             g.best = i;
             if (k.kind === "cp" && i > g.cp) { g.cp = i; say(S + "aCheckpoint " + Math.floor(i / CP_EVERY) + " reached! (island " + i + "/" + g.len + ") If you fall you are put back here."); }
-            if (k.kind === "finish" && !g.fin) { g.fin = true; say(S + "6" + S + "lPARKOUR COMPLETE! " + S + "r" + S + "7You jumped all " + g.len + " islands (" + st.falls + " fall" + (st.falls === 1 ? "" : "s") + " this session). The chest next to the emerald block is yours."); }
+            if (k.kind === "finish" && !g.fin) { g.fin = true; say(S + "6" + S + "lPARKOUR COMPLETE! " + S + "r" + S + "7You jumped all " + g.len + " islands (" + st.falls + " fall" + (st.falls === 1 ? "" : "s") + " this session). The chest next to the emerald block is yours." + (g.room === 1 ? " A bedrock room with a kitten waits just past the island: walk through the doorway." : "")); }
             saveGates();
           }
           return;
@@ -731,9 +813,295 @@
       cmds.forEach(function (x) { st.queue.push(x); });
       st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0;
     }
+    /* ---------------------------------------------------------------- the kitten room, the kitten and the shards (runtime) ---------- */
+    var roomCache = {}, roomKeys = 0;
+    function roomFor(g) {
+      if (!g.len) return null;
+      var key = [g.x, g.z, g.ry, g.seed, g.len].join(",");
+      if (!(key in roomCache)) { if (roomKeys > 6) { roomCache = {}; roomKeys = 0; } roomCache[key] = roomPlan(g.x, g.z, g.ry, g.seed, g.len); roomKeys++; }
+      return roomCache[key];
+    }
+    function toBool(v) { return v === true || v === 1 ? true : v === false || v === 0 ? false : null; }
+    var ocelotCls;
+    /** The ocelots in (or within `margin` blocks of) the box of a room, as [{ tamed (true, false, or null = unknown), x, y, z, name }]; null when the entity list cannot be read.
+     *  UNVERIFIED in the game: the same loadedEntityList / instanceOf reading villagetown.js and pigmen.js use; isTamed() and getCustomNameTag() are vanilla methods. */
+    function ocelotsNear(box, margin) {
+      try {
+        if (!inWorld()) return null;
+        if (ocelotCls === undefined) { try { ocelotCls = ModAPI.reflect.getClassById("net.minecraft.entity.passive.EntityOcelot") || null; } catch (e) { ocelotCls = null; } }
+        if (!ocelotCls) return null;
+        var list = ModAPI.world.loadedEntityList, size = list.size(), out = [], i, e, x, y, z, tamed, nm;
+        if (typeof size !== "number") return null;
+        for (i = 0; i < size && i < 4000; i++) {
+          e = list.get(i);
+          x = num(e.posX); y = num(e.posY); z = num(e.posZ);
+          if (x === null || y === null || z === null) return null;
+          if (x < box.x0 - margin || x > box.x1 + 1 + margin || z < box.z0 - margin || z > box.z1 + 1 + margin || y < box.y0 - 3 || y > box.y1 + 6) continue;
+          if (!ocelotCls.instanceOf(rawOf(e))) continue;
+          try { tamed = toBool(e.isTamed()); } catch (e2) { tamed = null; }
+          try { nm = jstr(e.getCustomNameTag()); } catch (e3) { nm = ""; }
+          out.push({ tamed: tamed, x: x, y: y, z: z, name: nm });
+        }
+        return out;
+      } catch (e4) { return null; }
+    }
+    function startRoom(g, kittenOnly) {
+      var rm = roomFor(g), list, cmds, ms = 0, near;
+      if (!rm) { g.room = 2; saveGates(); say(S + "cThere is no free side of the finish island for the kitten room (other islands are in the way)."); return false; }
+      list = kittenOnly ? rm.kittenCommands : rm.commands;
+      near = kittenOnly ? null : ocelotsNear(rm.box, 12);
+      if (near && near.length) list = roomCommands(rm.F, rm.d, true);                    /* a kitten is already there (an earlier try was cut short): not a second one */
+      try { cmds = checkCommands(batch(list)); } catch (e) { say(S + "cCould not prepare the kitten room: " + e); return false; }
+      cmds.forEach(function (c) { ms += waitFor(c); });
+      st.building = { gate: g, kind: "room", kittenOnly: !!kittenOnly, total: cmds.length, done: 0, readyIdx: 1e9, upTo: 0, pts: [rm.centre], maxDist: PAUSE_R };
+      cmds.forEach(function (c) { st.queue.push(c); });
+      st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0;
+      say(kittenOnly ? S + "dA new kitten is arriving in the room (a few seconds)."
+        : S + "dA room of bedrock is appearing next to the finish island (about " + Math.ceil(ms / 1000) + " seconds). " + S + "7Something is waiting inside...");
+      return true;
+    }
+    /** The room is built once you are close to the finish island, and only then: its far corner has to be on land the game has loaded. */
+    function maybeBuildRoom(g, p) {
+      if (st.building || st.queue.length || !g.len || !g.built || g.n < g.len || g.room) return;
+      var F = courseFor(g)[g.len - 1];
+      if (!F) return;
+      var c = centreOf(F), rdn = renderChunks(), R = Math.min(ROOM_R, (rdn === null ? 2 : rdn) * 16 - 16);
+      if (Math.max(Math.abs(c.x - p.x), Math.abs(c.z - p.z)) > R) return;
+      startRoom(g, false);
+    }
+    function roomCommand(p) {
+      if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
+      var best = null, bd = 1e9;
+      st.gates.forEach(function (g) {
+        if (!g.len || !g.built) return;
+        var F = courseFor(g)[g.len - 1], c, d;
+        if (!F) return;
+        c = centreOf(F); d = Math.max(Math.abs(c.x - p.x), Math.abs(c.z - p.z));
+        if (d < bd) { bd = d; best = g; }
+      });
+      if (!best || bd > ROOM_MANUAL_R) { say(S + "cStand on the finish island (within " + ROOM_MANUAL_R + " blocks of it): the room is built next to it. The course has to be built up to the finish first, so jump along it."); return; }
+      if (best.n < best.len) { say(S + "cThe finish island is not built yet (the course is built up to island " + best.n + " of " + best.len + "): jump along the course first."); return; }
+      if (best.room === 1) { say(S + "7The kitten room is already built. Type /realm kitten to look for the kitten."); return; }
+      if (st.building || st.queue.length) { say(S + "cA build is running: wait until it is done."); return; }
+      best.room = 0; startRoom(best, false);
+    }
+    /* ---- feeding the kitten ---- */
+    var feed = { state: "not tried", hooked: [], calls: 0, ours: 0, fed: 0, errors: 0 }, fishRaw;
+    function fishItem() { if (fishRaw === undefined) { try { fishRaw = rawOf(ModAPI.items.fish) || null; } catch (e) { fishRaw = null; } } return fishRaw; }
+    /** What is in your hand: { fish (raw fish of any kind), n (how many) }, or null when it cannot be read. */
+    function heldInfo() {
+      try {
+        var inv = ModAPI.player.inventory, i = inv.currentItem, stk, n, fish = false, fi;
+        if (typeof i !== "number") i = inv.getCorrective().currentItem;
+        stk = inv.mainInventory[i];
+        if (!stk) return { fish: false, n: 0 };
+        n = stk.stackSize;
+        if (typeof n !== "number") { try { n = stk.getCorrective().stackSize; } catch (e) { n = 1; } }
+        fi = fishItem();
+        try { fish = !!fi && rawOf(stk.getItem()) === fi; } catch (e2) { fish = false; }
+        if (!fish) { try { fish = isFishName(jstr(stk.getDisplayName()).replace(/\u00a7./g, "")); } catch (e3) { fish = false; } }
+        return { fish: fish, n: typeof n === "number" ? n : 1 };
+      } catch (e4) { return null; }
+    }
+    /** The raw fish in your inventory, all kinds added up, or null when it cannot be read. */
+    function countFish() {
+      try {
+        var arr = ModAPI.player.inventory.mainInventory, n = 0, i, stk, fi = fishItem();
+        for (i = 0; i < 36; i++) {
+          stk = arr[i];
+          if (!stk) continue;
+          var isF = false;
+          try { isF = !!fi && rawOf(stk.getItem()) === fi; } catch (e) { isF = false; }
+          if (!isF) { try { isF = isFishName(jstr(stk.getDisplayName()).replace(/\u00a7./g, "")); } catch (e2) { isF = false; } }
+          if (isF) { var c = stk.stackSize; if (typeof c !== "number") { try { c = stk.getCorrective().stackSize; } catch (e3) { c = 1; } } n += typeof c === "number" ? c : 1; }
+        }
+        return n;
+      } catch (e4) { return null; }
+    }
+    function creativeMode() {
+      try { var c = toBool(ModAPI.player.capabilities.isCreativeMode); if (c !== null) return c; } catch (e) { /* next */ }
+      try { return !!ModAPI.mc.playerController.isInCreativeMode(); } catch (e2) { return null; }
+    }
+    /** Is this ocelot THE kitten of a room? By its name, or by standing in or near a room. */
+    function isOurKitten(e) {
+      var nm = "", x, z;
+      try { nm = jstr(e.getCustomNameTag()); } catch (e1) { nm = ""; }
+      if (nm === KITTEN_NAME) return true;
+      x = num(e.posX); z = num(e.posZ);
+      if (x === null || z === null) return false;
+      return st.gates.some(function (g) {
+        if (g.room !== 1) return false;
+        var rm = roomFor(g), b = rm && rm.box;
+        return !!b && x >= b.x0 - 12 && x <= b.x1 + 13 && z >= b.z0 - 12 && z <= b.z1 + 13;
+      });
+    }
+    function addShards(n) { st.shardsPending = Math.min(st.shardsPending + n, 640); }
+    /** Gives n shards now (no more than 64 in one command); counted = they are shards the kitten gave you (they are added to the total). */
+    function sendShards(n, counted) {
+      try {
+        if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback false");
+        sendCmd(shardGiveCommand(n));
+        if (!st.feedbackOff) sendCmd("/gamerule sendCommandFeedback true");
+        if (counted) { st.shards += n; store(SHARD_KEY, String(st.shards)); }
+        return true;
+      } catch (e) { return false; }
+    }
+    function flushShards(now) {
+      if (!st.shardsPending || now < st.shardAt || !inWorld()) return;
+      var n = Math.min(st.shardsPending, 64);
+      st.shardsPending -= n; st.shardAt = now + 400;
+      if (sendShards(n, true)) say(S + "dThe kitten purrs and gives you " + (n === 1 ? "an Aitheright Shard" : n + " Aitheright Shards") + "! " + S + "7(" + st.shards + " so far)");
+    }
+    function feedBefore(self) {
+      feed.calls++;
+      var e = ModAPI.util.wrap(self), held, tamed = null;
+      if (!isOurKitten(e)) return null;
+      feed.ours++;
+      held = heldInfo();
+      if (!held || !held.fish) return null;
+      try { tamed = toBool(e.isTamed()); } catch (e2) { tamed = null; }
+      if (tamed === null) tamed = st.kit.tamed;
+      return { tamed: tamed, n0: held.n, creative: creativeMode() };
+    }
+    /** After the game handled the click: a fish fed to the TAMED kitten is a shard. In survival the fish has to have been taken from your hand (an adult cat that is already in love does not take it);
+     *  in creative nothing is ever taken, so every click counts, at most about 3 a second. A fish that only tried to tame it gives nothing. */
+    function feedAfter(pre) {
+      if (pre.tamed !== true) return;
+      var h = heldInfo(), eaten = !h || !h.fish || h.n < pre.n0, now = Date.now();
+      if (pre.creative === true) { if (now - st.creativeFeedAt < CREATIVE_FEED_MS) return; st.creativeFeedAt = now; }
+      else if (pre.creative === false && !eaten) return;
+      feed.fed++; addShards(1);
+    }
+    function installFeedHook() {
+      try {
+        var H = ModAPI.hooks && ModAPI.hooks.methods;
+        if (!H) { feed.state = "unavailable (no hook table)"; return; }
+        Object.keys(H).filter(function (k) { return /_EntityOcelot_interact$/.test(k) && typeof H[k] === "function"; }).forEach(function (k) {
+          var orig = H[k];
+          if (orig.__aitherightFeed) return;
+          var wrapped = function () {
+            var pre = null, r;
+            try { pre = feedBefore(arguments[0]); } catch (e) { feed.errors++; }
+            r = orig.apply(this, arguments);
+            try { if (pre) feedAfter(pre); } catch (e2) { feed.errors++; }
+            return r;
+          };
+          wrapped.__aitherightFeed = true;
+          H[k] = wrapped; feed.hooked.push(k);
+        });
+        feed.state = feed.hooked.length ? "hooked " + feed.hooked.join(", ") : "not found (no EntityOcelot.interact in the hook table), so the fish you carry are counted instead";
+      } catch (e) { feed.state = "failed: " + String(e && e.message || e).slice(0, 60); }
+    }
+    /** Every second near a room: where is the kitten, is it tamed (a message when you tame it); also the fish count when the feeding hook is missing. */
+    function kittenTick(g, p, now) {
+      var rm = roomFor(g), b, list, me = null, d, best = 1e9, i, k;
+      if (!rm) return;
+      b = rm.box;
+      if (!st.hinted && p.x >= b.x0 && p.x <= b.x1 + 1 && p.z >= b.z0 && p.z <= b.z1 + 1 && p.y >= b.y0 && p.y <= b.y1 + 1) {
+        st.hinted = true;
+        say(S + "dThe kitten room. " + S + "7Hold raw fish (there is a chest of it at the far wall), stand still, and right-click the kitten with it: one try in three tames it. Then every fish you feed it gives you an Aitheright Shard.");
+      }
+      if (now - st.kit.at >= KITTEN_SCAN_MS) {
+        st.kit.at = now;
+        if (Math.max(Math.abs(p.x - rm.centre.x), Math.abs(p.z - rm.centre.z)) <= 30) {
+          list = ocelotsNear(b, 12); st.kit.found = list;
+          if (list) {
+            for (i = 0; i < list.length; i++) { k = list[i]; d = Math.hypot(k.x - p.x, k.z - p.z); if (d < best) { best = d; me = k; } }
+            if (me && me.tamed === true && st.kit.seen && st.kit.tamed === false) say(S + "dYou tamed the kitten! " + S + "7From now on, every fish you feed it gives you an Aitheright Shard.");
+            st.kit.seen = !!me; st.kit.tamed = me ? me.tamed : false;
+            st.kit.near = !!me && me.tamed === true && best <= 5;
+          } else st.kit.near = false;
+        }
+      }
+      if (!feed.hooked.length && st.kit.near && st.ticks % 2 === 0) {                  /* no hook: a drop in the fish you carry, next to the tamed kitten, is a fed fish (survival only) */
+        var fn = countFish();
+        if (fn !== null) { if (st.fishPrev !== null && fn < st.fishPrev) addShards(st.fishPrev - fn); st.fishPrev = fn; }
+      } else if (!st.kit.near) st.fishPrev = null;
+    }
+    /* ---- the red and blue of the shard ---- */
+    var shardPaint = { state: "not tried", hooked: [], hits: 0, errors: 0, seen: 0 }, shardCache = typeof WeakMap === "function" ? new WeakMap() : null;
+    function isShardStack(o) {
+      var t = o.$stackTagCompound !== undefined ? o.$stackTagCompound : o.stackTagCompound, c, r = false;
+      if (t == null) return false;                                          /* no NBT: not one of ours (this is also true of the model argument) */
+      c = shardCache && shardCache.get(o);
+      if (c && c.t === t) return c.r;
+      try { r = jstr(ModAPI.util.wrap(o).getDisplayName()).replace(/\u00a7./g, "") === SHARD_NAME; } catch (e) { r = false; }
+      shardPaint.seen++;
+      if (shardCache) shardCache.set(o, { t: t, r: r });
+      return r;
+    }
+    function shardColour() { return Math.floor(Date.now() / SHARD_FLIP_MS) % 2 ? SHARD_BLUE : SHARD_RED; }
+    /** The colour the game draws an item with is the argument that is -1 (white) in RenderItem.renderModel; a Redsteel mod does the same for its items (the two mods leave each other's items alone). */
+    function installShardPaint() {
+      try {
+        var H = ModAPI.hooks && ModAPI.hooks.methods;
+        if (!H) { shardPaint.state = "unavailable (no hook table)"; return; }
+        Object.keys(H).filter(function (k) { return /_RenderItem_renderModel/.test(k) && typeof H[k] === "function"; }).forEach(function (k) {
+          var orig = H[k];
+          if (orig.__aitherightPaint) return;
+          var wrapped = function () {
+            try {
+              var a = arguments, ci = -1, i, o;
+              for (i = 1; i < a.length; i++) if (a[i] === -1) { ci = i; break; }
+              if (ci > 0) for (i = 1; i < a.length; i++) { o = a[i]; if (i !== ci && o && typeof o === "object" && isShardStack(o)) { a[ci] = shardColour(); shardPaint.hits++; break; } }
+            } catch (e) { shardPaint.errors++; }
+            return orig.apply(this, arguments);
+          };
+          wrapped.__aitherightPaint = true;
+          H[k] = wrapped; shardPaint.hooked.push(k);
+        });
+        shardPaint.state = shardPaint.hooked.length ? "hooked " + shardPaint.hooked.length + " draw function(s)" : "unavailable (no RenderItem.renderModel in the hook table): the shard is plain nether quartz";
+      } catch (e) { shardPaint.state = "failed: " + String(e && e.message || e).slice(0, 60); }
+    }
+    function kittenLines() {
+      var out = [], p = posf(), best = null, bd = 1e9;
+      st.gates.forEach(function (g) {
+        if (!g.len) return;
+        var F = courseFor(g)[g.len - 1], c, d;
+        if (!F) return;
+        c = centreOf(F); d = p ? Math.max(Math.abs(c.x - p.x), Math.abs(c.z - p.z)) : 0;
+        if (d < bd) { bd = d; best = g; }
+      });
+      if (!best) out.push(S + "7Kitten room: no gate with a parkour yet (/realm build makes one; the room is at its finish island).");
+      else {
+        var rm = roomFor(best), list;
+        out.push(S + "7Kitten room: " + (best.room === 1 ? "built" : best.room === 2 ? "not possible (no free side of the finish island)" : "not built yet (it is built when you come within " + ROOM_R + " blocks of the finish island, which is " + (best.n >= best.len ? "built" : "not built yet: you are at island " + best.best + " of " + best.len) + ")") +
+          (rm ? "; doorway at x " + rm.door.x + ", y " + (rm.door.y + 1) + ", z " + rm.door.z : "") + ".");
+        if (rm && best.room === 1) {
+          list = ocelotsNear(rm.box, 12);
+          out.push(S + "7Kitten: " + (list === null ? "I cannot read the entity list here, so I cannot tell." : !list.length ? "not found near the room (it may have wandered off or been lost): /realm kitten summon puts a new one in the room."
+            : list.length + " found; the nearest: " + (list[0].tamed === true ? "TAMED" : list[0].tamed === false ? "wild" : "tamed? (unknown)") + " at x " + Math.floor(list[0].x) + ", y " + Math.floor(list[0].y) + ", z " + Math.floor(list[0].z) + "."));
+        }
+      }
+      out.push(S + "7Feeding: " + feed.state + "; right-clicks on ocelots seen " + feed.calls + ", on the kitten " + feed.ours + ", fish fed to the tamed kitten " + feed.fed + ", errors " + feed.errors + ".");
+      out.push(S + "7Aitheright Shards given so far: " + st.shards + ". Paint: " + shardPaint.state + "; painted " + shardPaint.hits + " times, errors " + shardPaint.errors + ".");
+      return out;
+    }
+    function kittenCommand(arg, p) {
+      if (String(arg || "").toLowerCase() !== "summon") { kittenLines().forEach(say); return; }
+      if (!inWorld() || !p) { say(S + "cJoin a world first."); return; }
+      var best = null, bd = 1e9, rm;
+      st.gates.forEach(function (g) {
+        if (g.room !== 1) return;
+        var r = roomFor(g), d = r ? Math.max(Math.abs(r.centre.x - p.x), Math.abs(r.centre.z - p.z)) : 1e9;
+        if (d < bd) { bd = d; best = g; }
+      });
+      if (!best || bd > 24) { say(S + "cStand in or next to the kitten room first (within 24 blocks of it)."); return; }
+      if (st.building || st.queue.length) { say(S + "cA build is running: wait until it is done."); return; }
+      rm = roomFor(best);
+      var list = ocelotsNear(rm.box, 12);
+      if (list && list.length) { say(S + "7There is already a kitten near the room. Type /realm kitten to see where."); return; }
+      startRoom(best, true);
+    }
+    function shardCommand(arg) {
+      if (!inWorld()) { say(S + "cJoin a world first."); return; }
+      var n = Math.max(1, Math.min(64, parseInt(arg, 10) || 1));
+      if (sendShards(n, false)) say(S + "dHere " + (n === 1 ? "is an Aitheright Shard" : "are " + n + " Aitheright Shards") + ". " + S + "7It paints red and blue; if it looks like plain white quartz, type /realm kitten and read the Paint line.");
+      else say(S + "cCould not give the shard(s).");
+    }
     function playHud(g) {
       var txt = "Sky Parkour: island " + g.best + "/" + g.len + (g.cp ? "  checkpoint " + Math.floor(g.cp / CP_EVERY) + "/" + cpCount(g) : "  no checkpoint yet") + "  falls " + st.falls + (g.fin ? "  FINISHED" : "") +
-        (st.building && st.building.kind === "ext" ? "  (building ahead)" : "");
+        (st.building && st.building.kind === "ext" ? "  (building ahead)" : st.building && st.building.kind === "room" ? "  (building the kitten room)" : "");
       st.hudPlay = true; hud(txt, g.fin ? "#2e7d32" : "#37474f");
     }
 
@@ -755,6 +1123,7 @@
         if (!st.wasIn) {
           st.wasIn = true; st.ticks = 0; st.queue = []; st.building = null; st.inGate = 0; st.cooldown = 60; st.armed = false; st.inRealm = null; st.inRealmTicks = 0; st.belowTicks = 0;
           st.lastMs = 0; st.ema = 50; st.calmUntil = 0; st.nextAt = 0; st.stalls = 0; st.falls = 0; hud(null);
+          st.kit = { seen: false, tamed: false, found: null, at: 0, near: false }; st.fishPrev = null; st.shardsPending = 0; st.hinted = false;                 /* a new world: the kitten of the last one is not this one's */
           st.gates = loadGates();                                               /* an unfinished gate is kept: it can be finished with /realm build next to it */
           st.gates.forEach(function (g) { if (g.built && g.len) g.n = Math.max(0, g.n - 2); });      /* the last islands may not have been finished when the game stopped: they are built again (harmless if they were) */
           if (store(FLAG_KEY) === "1") { try { sendCmd("/gamerule sendCommandFeedback true"); } catch (e) { /* ignore */ } store(FLAG_KEY, null); st.feedbackOff = false; }
@@ -769,6 +1138,7 @@
           if (gap > STALL_MS) { st.calmUntil = now + CALM_MS; st.stalls++; }
         }
         st.lastMs = now;
+        flushShards(now);
         var p = posf();
         /* ---- building (the first part, or the next islands of the course): only while you are within reach of what it builds (the land around you is loaded); one command at a time,
                 waiting after each according to its size (3 or 6 times longer while the game is slow), holding back for 3 seconds after a stall, but never for more than MAX_HOLD_MS ---- */
@@ -801,6 +1171,9 @@
               say(g0.portal ? S + "aThe Sky Realm is ready! Step back, then walk up to the blue and hold still for a second." + (g0.len ? " The parkour starts at the east edge of the big island." : "")
                 : S + "aThe Sky Gate is ready! Step out of it, then walk back in and hold still for a second." + (g0.len ? " The parkour starts at the east edge of the big island." : ""));
               hud(g0.portal ? "Sky Realm ready! Step back, then walk up to the blue and hold still." : "Sky Realm ready! Step out of the gate, then walk back in and hold still.", "#2e7d32", now + HUD_DONE_MS);
+            } else if (b.kind === "room") {
+              g0.room = 1; saveGates();
+              say(b.kittenOnly ? S + "aThe new kitten is in the room." : S + "aThe kitten room is ready, right next to the finish island: walk through the doorway. " + S + "7Hold raw fish (a chest of it stands at the far wall), stand still, and right-click the kitten with it.");
             } else { g0.n = Math.max(g0.n, b.upTo); saveGates(); }
           } else if (b.kind === "init") {
             if (st.paused) hud("Sky Realm: PAUSED - go back to the middle of the gate (" + b.done + "/" + b.total + ")", "#b71c1c");
@@ -860,12 +1233,16 @@
               }
             } else st.belowTicks = 0;
             if (st.inRealm === gR && st.ticks % 10 === 0) maybeExtend(gR, p, now);
-            if (st.inRealm === gR && gR.len && gR.built && (!st.building || st.building.kind === "ext")) playHud(gR);
+            if (st.inRealm === gR && st.ticks % 10 === 5) maybeBuildRoom(gR, p);
+            if (st.inRealm === gR && gR.room === 1) kittenTick(gR, p, now);
+            if (st.inRealm === gR && gR.len && gR.built && (!st.building || st.building.kind === "ext" || st.building.kind === "room")) playHud(gR);
           } else { st.safeAt = 0; if (st.hudPlay) hud(null); }
         } else { st.inRealmTicks = 0; st.belowTicks = 0; st.inRealm = null; st.safeAt = 0; if (st.hudPlay) hud(null); }
       } catch (e) { /* never break the game loop */ }
     });
 
+    installFeedHook();
+    installShardPaint();
     banner("Sky Realm " + VERSION + " loaded. Stand on open ground and type /realm build", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Realm] failed to start", err);

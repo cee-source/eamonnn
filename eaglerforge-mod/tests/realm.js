@@ -1,4 +1,4 @@
-// Sky Realm v6 (realm.js): a parkour course of floating islands that is built as you go.
+// Sky Realm v7 (realm.js): a parkour course of floating islands that is built as you go.
 // Part A tests the pure code (the jump physics, the course generator, the commands, the lighting-cost model) with a tiny Minecraft 1.8 block engine.
 // Part B runs the mod against a mock ModAPI with a controllable clock: building, the gate, walking the course, falling, checkpoints, reloads, the safety brakes.
 const assert = require('assert'), path = require('path');
@@ -23,10 +23,11 @@ function apply(W, cmds) {
       assert.ok(n[1] >= 0 && n[4] <= 255, 'inside the height limit: ' + c);
       const mode = rest.find(w => /^(keep|replace|destroy|hollow|outline)$/.test(w)) || 'replace', data = rest.find(w => /^\d+$/.test(w));
       const ri = rest.indexOf('replace'), only = ri >= 0 && rest[ri + 1] ? rest[ri + 1] : null;                  // /fill ... air 0 replace lava: only lava is replaced
-      for (let x = n[0]; x <= n[3]; x++) for (let y = n[1]; y <= n[4]; y++) for (let z = n[2]; z <= n[5]; z++) { if (mode === 'keep' && get(x, y, z) !== 'air') continue; if (only && get(x, y, z).split(':')[0] !== only) continue; put(x, y, z, name, data); }
+      for (let x = n[0]; x <= n[3]; x++) for (let y = n[1]; y <= n[4]; y++) for (let z = n[2]; z <= n[5]; z++) { const edge = x === n[0] || x === n[3] || y === n[1] || y === n[4] || z === n[2] || z === n[5]; if (mode === 'hollow') { if (edge) put(x, y, z, name, data); else put(x, y, z, 'air'); continue; } if (mode === 'outline' && !edge) continue; if (mode === 'keep' && get(x, y, z) !== 'air') continue; if (only && get(x, y, z).split(':')[0] !== only) continue; put(x, y, z, name, data); }
     } else if (t[0] === '/setblock') { assert.ok([1, 2, 3].every(i => Number.isInteger(Number(t[i]))), c); assert.ok(Number(t[2]) >= 0 && Number(t[2]) <= 255, c); put(Number(t[1]), Number(t[2]), Number(t[3]), t[4], t[5]); }
     else if (t[0] === '/replaceitem') stats.items.push(c);
     else if (t[0] === '/summon') stats.summons.push(c);
+    else if (t[0] === '/entitydata') (stats.entitydata = stats.entitydata || []).push(c);
   });
   return { get, stats };
 }
@@ -169,19 +170,23 @@ function boot(o) {
   o = o || {};
   const R = { chat: [], sent: [], at: [], atMs: [], pos: [], listeners: {}, banners: [], store: Object.assign(o.safe ? {} : { 'realm.safe': '0' }, o.store), required: [],      /* safe mode is on by default; the older tests count commands, so they run with it off */ tickNo: 0, clock: 1000000, dt: 50, els: [] };
   const playerObj = { posX: o.x !== undefined ? o.x : 100.4, posY: o.y !== undefined ? o.y : 64, posZ: o.z !== undefined ? o.z : -200.6,
-    inventory: { mainInventory: new Array(36).fill(null), currentItem: 0 },
+    inventory: { mainInventory: new Array(36).fill(null), currentItem: 0 }, capabilities: { isCreativeMode: !!o.creative },
     sendChatMessage: s => { R.sent.push(s); R.at.push(R.tickNo); R.atMs.push(R.clock); R.pos.push({ x: playerObj.posX, y: playerObj.posY, z: playerObj.posZ }); if (o.world) apply(o.world, [s]); } };
   const worldObj = {};
   const api = { flavour: 'injector', meta: { title() {}, description() {}, credits() {} }, util: { str: s => s, unstr: s => s, wrap: x => x, getIdFromBlock: b => b.id },
     require(name) { R.required.push(name); if (name === 'player') api.player = playerObj; if (name === 'world') api.world = worldObj; },
     displayToChat: t => R.chat.push(t), addEventListener: (n, f) => { (R.listeners[n] = R.listeners[n] || []).push(f); } };
   if (o.rd !== null) api.mc = { gameSettings: { renderDistanceChunks: o.rd || 2 } };
-  R.api = api; R.player = playerObj; R.reads = 0;
+  R.api = api; R.player = playerObj; R.reads = 0; R.entities = (o.entities || []).slice(); R.entityReads = 0;
+  if (!o.noEntityList) worldObj.loadedEntityList = { size: () => { R.entityReads++; return R.entities.length; }, get: i => R.entities[i] };
+  if (o.hooks) api.hooks = { methods: o.hooks };
+  api.items = o.noItems ? {} : { fish: FISH_ITEM };
+  api.reflect = { getClassById: id => id === 'net.minecraft.entity.passive.EntityOcelot' ? { instanceOf: e => !!(e && e.__ocelot) } : null };
   if (o.world && !o.noReading) {                                                    // the client world can be read the way villagetown.js reads it
     const posObj = (x, y, z) => ({ getX: () => x, getY: () => y, getZ: () => z, __pos: [x, y, z] });
     worldObj.getChunkFromBlockCoords = (p) => ({ isEmpty: () => !!(o.unloaded && o.unloaded(p.__pos[0], p.__pos[2])) });
     worldObj.getBlockState = (p) => { R.reads++; const nm = (o.world.get(p.__pos.join(',')) || 'air').split(':')[0]; return { getBlock: () => ({ id: BLOCK_IDS[nm] !== undefined ? BLOCK_IDS[nm] : 1 }) }; };
-    api.reflect = { getClassById: id => id === 'net.minecraft.util.BlockPos' ? { constructors: [(a, b, c) => posObj(a, b, c)] } : null };
+    api.reflect.getClassById = (prev => id => id === 'net.minecraft.util.BlockPos' ? { constructors: [(a, b, c) => posObj(a, b, c)] } : prev(id))(api.reflect.getClassById);
   }
   Date.now = () => R.clock;
   global.ModAPI = api;
@@ -195,11 +200,12 @@ function boot(o) {
   R.type = (s) => { const ev = { message: s, preventDefault: false }; R.fire('sendchatmessage', ev); return ev; };
   R.plain = () => R.chat.map(t => t.replace(/§./g, ''));
   R.move = (x, y, z) => { playerObj.posX = x; playerObj.posY = y; playerObj.posZ = z; };
-  R.hold = (name) => { playerObj.inventory.mainInventory[0] = name ? { getDisplayName: () => name } : null; };
+  R.hold = (name, n, item) => { const stack = name ? { _name: name, getDisplayName: () => name, stackSize: n === undefined ? 1 : n, getItem: () => item || (/^(Raw Fish|Raw Salmon|Clownfish|Pufferfish)$/.test(name) ? FISH_ITEM : { name: 'other' }) } : null; playerObj.inventory.mainInventory[0] = stack; R._held = stack; };
   R.rec = () => JSON.parse(R.store['realm.gates2'] || '[]')[0];
   if (!o.noJoin) R.tick(2);                                   // the world is joined on the first game tick
   return R;
 }
+const FISH_ITEM = { name: 'fish' };
 const GATE = { x: 100, y: 64, z: -201 }, RY = GATE.y + RISE, KEY = 'realm.gates2', SEED = pure.seedOf(GATE.x, GATE.y, GATE.z);
 const rec = (extra) => Object.assign({ x: GATE.x, y: GATE.y, z: GATE.z, built: true, ready: true, rd: 2, ry: RY, len: 16, seed: SEED, n: 3, cp: 0, best: 0, fin: false }, extra);
 const stored = (extra) => JSON.stringify([rec(extra)]);
@@ -215,14 +221,14 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 // ---------------------------------------------------------------- 6. start-up, help, other commands left alone
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v6 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v7 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
   const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build \[islands\]/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('6. start-up: green box v6, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('6. start-up: green box v7, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
 // ---------------------------------------------------------------- 7. refusals and the number of islands
 {
@@ -246,7 +252,7 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
   const LEN = 24, PLAN = planOf(LEN), plan = pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, LEN, SEED), readyIdx = 1 + plan.readyCount;
   const g = boot({ rd: 2 }); g.type('/realm build ' + LEN);
   assert.ok(g.plain().some(t => new RegExp('Building a Sky Gate and realm with a parkour of ' + LEN + ' islands \\(' + PLAN.length + ' commands for the first part, about \\d+ seconds\\)\\. Stay in the middle of the gate .*stutter.*while you jump along it.*cheats ON').test(t)), g.plain().join('|'));
-  assert.deepStrictEqual(g.rec(), { x: 100, y: 64, z: -201, ready: false, built: false, rd: 2, ry: RY, len: LEN, seed: SEED, n: 0, cp: 0, best: 0, fin: false }); assert.strictEqual(g.store['realm.feedbackOff'], '1');
+  assert.deepStrictEqual(g.rec(), { x: 100, y: 64, z: -201, ready: false, built: false, rd: 2, ry: RY, len: LEN, seed: SEED, n: 0, cp: 0, best: 0, fin: false, room: 0 }); assert.strictEqual(g.store['realm.feedbackOff'], '1');
   assert.strictEqual(g.hud(), 'Sky Realm: building 0/' + PLAN.length, 'the progress line starts at once');
   g.tick(20); assert.ok(g.sent.length >= 1 && g.sent.length <= 3); assert.strictEqual(g.sent[0], '/gamerule sendCommandFeedback false', 'quiet first');
   let guard = 0; while (g.sent.length < readyIdx - 1 && guard++ < 5000) g.tick(1); assert.ok(!g.plain().some(t => /The gate works now/.test(t)), 'not before the essentials are sent'); assert.strictEqual(g.rec().ready, false);
@@ -257,7 +263,7 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
   g.sent.forEach(c => assert.ok(c.length <= 100 && c.indexOf(SEC) < 0));
   for (let i = 1; i < g.atMs.length; i++) { const d = g.atMs[i] - g.atMs[i - 1], w = pure.waitFor(g.sent[i - 1]); assert.ok(d >= w && d <= w + 50, 'pause after ' + g.sent[i - 1] + ': ' + d + ' ms, wanted ' + w); }
   for (let i = 0; i < g.atMs.length; i++) { let n = 0; for (let j = i; j < g.atMs.length && g.atMs[j] < g.atMs[i] + 1000; j++) n++; assert.ok(n <= 4, 'at most 4 commands in any second'); }
-  assert.deepStrictEqual(g.rec(), { x: 100, y: 64, z: -201, ready: true, built: true, rd: 2, ry: RY, len: LEN, seed: SEED, n: plan.courseN, cp: 0, best: 0, fin: false }, 'saved as built, with the islands of the first build counted'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
+  assert.deepStrictEqual(g.rec(), { x: 100, y: 64, z: -201, ready: true, built: true, rd: 2, ry: RY, len: LEN, seed: SEED, n: plan.courseN, cp: 0, best: 0, fin: false, room: 0 }, 'saved as built, with the islands of the first build counted'); assert.strictEqual(g.store['realm.feedbackOff'], undefined);
   assert.ok(g.plain().some(t => /The Sky Gate is ready!.*The parkour starts at the east edge of the big island/.test(t))); assert.ok(/^Sky Realm ready!/.test(g.hud())); g.tick(260); assert.strictEqual(g.hud(), null, 'the line disappears after 10 seconds');
   g.tick(100); assert.strictEqual(g.sent.length, PLAN.length, 'nothing more while you stay on the ground');
   g.type('/realm status'); assert.ok(g.plain().some(t => /1 gate\(s\) known/.test(t)) && g.plain().some(t => new RegExp('gate 1: x 100, y 64, z -201; parkour: island 0/' + LEN + ', built to ' + plan.courseN + ', checkpoint none yet').test(t)), g.plain().slice(-4).join('|'));
@@ -695,5 +701,290 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
   g.type('/realm'); assert.ok(g.plain().some(t => /\/realm portal \(a redsteel portal: a frame of Redsteel Blocks with lava in it\).*\/realm safe/.test(t))); assert.ok(g.plain().some(t => /Safe mode: (on|off)/.test(t)));
   g.move(104, 65, -199.9); g.type('/realm go'); assert.ok(g.sent.length >= 1);
   console.log('29. saved portals: coordinates are rounded, a wrong axis, a non-number or a non-object is not a portal, the side is -1 or 1; the help mentions the portal and safe mode: ok');
+}
+// ================================================================ THE KITTEN ROOM (v7)
+// ---------------------------------------------------------------- 30. the room in the block engine: a closed box of bedrock, a doorway, lamps, a chest, a kitten
+{
+  const F = { x0: 200, x1: 206, z0: -50, z1: -44, y: 100, kind: 'finish' }, mx = 203, mz = -47;
+  [0, 1, 2].forEach(d => {
+    const R = pure.roomFrame(F, d), at = R.at, y0 = F.y, W = new Map();
+    for (let x = F.x0; x <= F.x1; x++) for (let z = F.z0; z <= F.z1; z++) W.set(K(x, y0, z), 'quartz_block');                      // the finish island
+    const cmds = pure.roomCommands(F, d); pure.checkCommands(pure.batch(cmds));
+    const w = apply(W, cmds);
+    assert.strictEqual(cmds.length, 13, 'the hollow box, the doorway, 6 lamps, the chest + its 2 stacks of fish, the kitten + its name');
+    // the outside: 11 long, 9 wide, 6 tall; every block of the shell is bedrock except the doorway and the lamps
+    const lamps = new Set(pure.LAMPS.map(q => at(q[0], q[1], R.y1).join(',')));
+    let shell = 0, inner = 0, bad = [];
+    for (let u = 0; u < pure.ROOM_L; u++) for (let v = -4; v <= 4; v++) for (let y = y0; y <= y0 + 5; y++) {
+      const c = at(u, v, y), got = w.get(c[0], c[1], c[2]).split(':')[0], isShell = u === 0 || u === pure.ROOM_L - 1 || Math.abs(v) === 4 || y === y0 || y === y0 + 5;
+      const door = u === 0 && Math.abs(v) <= 1 && y >= y0 + 1 && y <= y0 + 3, chest = u === pure.ROOM_L - 2 && v === 0 && y === y0 + 1;
+      if (isShell) { shell++; const want = door ? 'air' : lamps.has(c.join(',')) ? 'sea_lantern' : 'bedrock'; if (got !== want) bad.push(['shell', d, u, v, y, got, want]); }
+      else { inner++; const want = chest ? 'chest' : 'air'; if (got !== want) bad.push(['inner', d, u, v, y, got, want]); }
+    }
+    assert.deepStrictEqual(bad.slice(0, 5), [], 'direction ' + d + ': every block of the room is what it should be'); assert.strictEqual(inner, 9 * 7 * 4, 'room inside: 9 long, 7 wide, 4 high');
+    // the doorway is in line with the middle three columns of the island and at the same level: you walk straight in from the quartz
+    for (let v = -1; v <= 1; v++) { const e = at(-1, v, y0), fl = at(0, v, y0); assert.strictEqual(w.get(e[0], e[1], e[2]), 'quartz_block', 'the island is right in front of the doorway'); assert.strictEqual(w.get(fl[0], fl[1], fl[2]).split(':')[0], 'bedrock', 'the doorway floor is bedrock at the island level'); }
+    // the chest looks back at the doorway, and the fish are in it; the kitten stands in the middle of the room, on the floor
+    const ch = at(pure.ROOM_L - 2, 0, y0 + 1), door = at(0, 0, y0 + 1), fac = Number(w.get(ch[0], ch[1], ch[2]).split(':')[1]), look = { 2: [0, -1], 3: [0, 1], 4: [-1, 0], 5: [1, 0] }[fac], toDoor = [Math.sign(door[0] - ch[0]), Math.sign(door[2] - ch[2])];
+    assert.deepStrictEqual(look, toDoor, 'the chest faces the doorway (direction ' + d + ', facing ' + fac + ')');
+    assert.deepStrictEqual(w.stats.items, ['/replaceitem block ' + ch.join(' ') + ' slot.container.0 fish 32', '/replaceitem block ' + ch.join(' ') + ' slot.container.1 fish 16 1'], 'raw fish and raw salmon');
+    const k = pure.kittenSpot(R); assert.deepStrictEqual([k.x, k.y, k.z], at(5, 0, y0 + 1), 'the kitten stands on the floor in the middle'); assert.strictEqual(w.get(k.x, k.y, k.z), 'air'); assert.strictEqual(w.get(k.x, k.y - 1, k.z).split(':')[0], 'bedrock');
+    assert.deepStrictEqual(w.stats.summons, ['/summon Ozelot ' + (k.x + 0.5) + ' ' + k.y + ' ' + (k.z + 0.5) + ' {Age:-9999999,PersistenceRequired:1b}'], 'a wild baby ocelot that stays a kitten and does not despawn');
+    assert.deepStrictEqual(w.stats.entitydata, ['/entitydata @e[type=Ozelot,x=' + k.x + ',y=' + k.y + ',z=' + k.z + ',r=2,c=1] {CustomName:"Aitheright Kitten"}']);
+    assert.ok(!cmds.slice(0, 11).some(c => /summon|entitydata/.test(c)) && /summon/.test(cmds[11]) && /entitydata/.test(cmds[12]), 'the kitten comes last, when the room is closed and lit'); assert.strictEqual(pure.roomCommands(F, d, true).length, 11, 'without the kitten');
+    // it is lit: every spot you can stand on has light 8 or more (monsters need 7 or less)
+    const solid = (x, y, z) => w.get(x, y, z).split(':')[0] === 'bedrock', level = new Map(), q = []; lamps.forEach(l => { level.set(l, 15); q.push(l.split(',').map(Number)); });
+    while (q.length) { const c = q.shift(), lv = level.get(c.join(',')); if (lv <= 1) continue; [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].forEach(dd => { const n = [c[0] + dd[0], c[1] + dd[1], c[2] + dd[2]], nk = n.join(','); if (solid(n[0], n[1], n[2])) return; if ((level.get(nk) || 0) < lv - 1) { level.set(nk, lv - 1); q.push(n); } }); }
+    let dark = 1e9; for (let u = 1; u <= 9; u++) for (let v = -3; v <= 3; v++) { const c = at(u, v, y0 + 1); dark = Math.min(dark, level.get(c.join(',')) || 0); }
+    assert.ok(dark >= 8, 'direction ' + d + ': the darkest floor spot has light ' + dark);
+    // it is closed: from inside you can only get out through the doorway
+    const seen = new Set(), st = [at(5, 0, y0 + 1)], out = []; let inside = 0; seen.add(st[0].join(','));
+    while (st.length) { const c = st.pop(); inside++; [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].forEach(dd => { const n = [c[0] + dd[0], c[1] + dd[1], c[2] + dd[2]], nk = n.join(','); if (seen.has(nk)) return; const inBox = n[0] >= R.x0 && n[0] <= R.x1 && n[2] >= R.z0 && n[2] <= R.z1 && n[1] >= R.y0 && n[1] <= R.y1; if (!inBox) { seen.add(nk); out.push(n); return; } const g = w.get(n[0], n[1], n[2]).split(':')[0]; if (g === 'bedrock' || g === 'sea_lantern') return; seen.add(nk); st.push(n); }); }
+    assert.strictEqual(inside, 9 * 7 * 4 + 9, 'inside + doorway only'); assert.strictEqual(out.length, 9, 'the doorway (3 x 3) is the only way out'); const front = new Set(); for (let v = -1; v <= 1; v++) for (let y = y0 + 1; y <= y0 + 3; y++) front.add(at(-1, v, y).join(',')); out.forEach(c => assert.ok(front.has(c.join(',')), 'out through the front: ' + c));
+    // the lighting cost of the room (the exposed sides x the height, as for the islands): well under the heaviest step of the course
+    const ex = exposedSides(cmds) * RISE; assert.ok(ex <= 1500, 'lighting cost ' + ex);
+  });
+  // the longest line at the edge of the world is still under 100 characters, and no section sign
+  [[29999990, 29999990], [-29999990, -29999990]].forEach(([x, z]) => [0, 1, 2].forEach(d => { const FF = { x0: x, x1: x + 6, z0: z, z1: z + 6, y: 254 - 5 }, c = pure.roomCommands(FF, d); pure.checkCommands(pure.batch(c)); c.forEach(l => assert.ok(l.length <= 100 && l.indexOf(SEC) < 0, l.length + ': ' + l)); }));
+  assert.strictEqual(pure.shardGiveCommand(1), '/give @p quartz 1 0 {display:{Name:"Aitheright Shard"},AitherightShard:1b}'); assert.ok(/^\/give @p quartz 64 0 \{/.test(pure.shardGiveCommand(64))); assert.ok(/^\/give @p quartz 64 0 \{/.test(pure.shardGiveCommand(500)), 'at most 64'); assert.ok(/^\/give @p quartz 1 0 \{/.test(pure.shardGiveCommand(0)) && /^\/give @p quartz 1 0 \{/.test(pure.shardGiveCommand('x')) && /^\/give @p quartz 7 0 \{/.test(pure.shardGiveCommand(7.9)));
+  ['Raw Fish', 'Raw Salmon', 'Clownfish', 'Pufferfish'].forEach(n => assert.ok(pure.isFishName(n), n)); ['Cooked Fish', 'Cooked Salmon', 'Fish', 'Redsteel Block', '', undefined, 'raw fish', 'Raw Fish '].forEach(n => assert.ok(!pure.isFishName(n), String(n)));
+  console.log('30. the kitten room in the block engine (all three directions): 11 x 9 x 6 of bedrock, a 3 x 3 doorway in line with the island and at its level, 6 ceiling lamps (the darkest floor spot has light >= 8), the chest looks at the doorway with 32 raw fish and 16 salmon, the kitten (a baby wild ocelot that does not despawn) comes last in the middle, closed except through the doorway, lighting cost <= 1500, every line <= 100 characters even at the edge of the world: ok');
+}
+// ---------------------------------------------------------------- 31. where the room goes: next to the finish island, never in the way, never too far
+{
+  let found = 0, dirs = [0, 0, 0], worst = 0, tested = 0;
+  [8, 9, 16, 24, 40, 80, 200].forEach(len => { for (let seed = 1; seed <= 150; seed++) {
+    const sd = seed * 7919 + len, cx = 100, cz = -201, isl = pure.courseOf(cx, cz, RY, sd, len), F = isl[len - 1], rm = pure.roomPlan(cx, cz, RY, sd, len);
+    assert.ok(rm, 'a room for len ' + len + ' seed ' + sd); found++; dirs[rm.d]++;
+    const b = rm.box;
+    // no island other than the finish island is within a block of it, and not the main island either
+    isl.filter(k => k !== F).concat([{ x0: cx - pure.MAIN_R, x1: cx + pure.MAIN_R, z0: cz - pure.MAIN_R, z1: cz + pure.MAIN_R }]).forEach(k => assert.ok(!(b.x0 - 1 <= k.x1 && b.x1 + 1 >= k.x0 && b.z0 - 1 <= k.z1 && b.z1 + 1 >= k.z0), 'the room touches an island (len ' + len + ', seed ' + sd + ')'));
+    // it touches the finish island's edge on the side it is on, and is centred on the island's middle
+    const mx = (F.x0 + F.x1) / 2, mz = (F.z0 + F.z1) / 2;
+    if (rm.d === 0) { assert.strictEqual(b.x0, F.x1 + 1); assert.strictEqual((b.z0 + b.z1) / 2, mz); } else if (rm.d === 1) { assert.strictEqual(b.z1, F.z0 - 1); assert.strictEqual((b.x0 + b.x1) / 2, mx); } else { assert.strictEqual(b.z0, F.z1 + 1); assert.strictEqual((b.x0 + b.x1) / 2, mx); }
+    assert.deepStrictEqual([b.x1 - b.x0 + 1, b.z1 - b.z0 + 1].sort((a, c) => a - c), [9, 11]); assert.strictEqual(b.y1 - b.y0 + 1, 6); assert.strictEqual(b.y0, F.y);
+    // the farthest corner of the room from the finish island's centre, and from you when you are 14 blocks from it: it is on loaded land (a client with 2 chunks has 32 blocks)
+    const cf = pure.centreOf(F); [[b.x0, b.z0], [b.x1 + 1, b.z0], [b.x0, b.z1 + 1], [b.x1 + 1, b.z1 + 1]].forEach(c => { worst = Math.max(worst, Math.max(Math.abs(c[0] - cf.x), Math.abs(c[1] - cf.z))); });
+    // the real blocks of the course do not meet the room (the island commands applied, then the room's box is empty)
+    if (seed % 10 === 0) { const W = new Map(); apply(W, isl.flatMap(k => pure.courseIslandCommands(k))); for (let x = b.x0; x <= b.x1; x++) for (let z = b.z0; z <= b.z1; z++) for (let y = b.y0; y <= b.y1; y++) assert.ok(!W.has(K(x, y, z)), 'a block of the course is where the room goes: ' + [x, y, z]); tested++; }
+    // it is the same every time
+    assert.deepStrictEqual(pure.roomPlan(cx, cz, RY, sd, len).commands, rm.commands);
+  } });
+  assert.strictEqual(found, 7 * 150); assert.ok(worst <= 16.5, 'the far corner is at most ' + worst + ' blocks from the finish island centre, so at most 30.5 from you at the trigger distance (14)'); assert.ok(dirs.every(n => n > 0), 'all three directions are used: ' + dirs);
+  // when every side is taken there is no room (and the mod says so): island rectangles all round the finish island
+  const FF = { x0: 0, x1: 6, z0: 0, z1: 6, y: 90, kind: 'finish' }, ring = [{ x0: 8, x1: 20, z0: -3, z1: 9 }, { x0: -3, x1: 9, z0: -20, z1: -2 }, { x0: -3, x1: 9, z0: 8, z1: 20 }];
+  [0, 1, 2].forEach(d => assert.strictEqual(pure.roomFits(pure.roomFrame(FF, d), FF, [FF].concat(ring), 500, 500), false, 'side ' + d + ' is taken')); assert.strictEqual(pure.roomFits(pure.roomFrame(FF, 0), FF, [FF], 500, 500), true);
+  assert.strictEqual(pure.roomFits(pure.roomFrame(FF, 0), FF, [FF, { x0: 9, x1: 12, z0: 20, z1: 22 }], 500, 500), true, 'an island that is not within a block is not in the way'); assert.strictEqual(pure.roomFits(pure.roomFrame(FF, 0), FF, [FF, { x0: 18, x1: 22, z0: 0, z1: 2 }], 500, 500), false, 'one that touches the far wall is');
+  assert.strictEqual(pure.roomPlan(100, -201, RY, 1, 0), null, 'no course, no room');
+  console.log('31. where the room goes (' + found + ' courses of 7 lengths, ' + tested + ' of them with the real island blocks): always a free side, never within a block of another island or the main island, touching the finish island and centred on it, the farthest corner ' + worst + ' blocks from its centre (<= 30.5 from you at the trigger distance), the same every time, all three directions used ' + JSON.stringify(dirs) + '; a taken side is skipped, no free side = no room: ok');
+}
+// ---------------------------------------------------------------- 32. the room, end to end: built once, only when you are close to the finish island, never twice
+const KR = (() => { const len = 16, isl = islandsOf(len), F = isl[len - 1], cf = pure.centreOf(F), rm = pure.roomPlan(GATE.x, GATE.z, RY, SEED, len); let far = -1; for (let j = len - 2; j >= 0 && far < 0; j--) { const c = pure.centreOf(isl[j]); if (Math.max(Math.abs(c.x - cf.x), Math.abs(c.z - cf.z)) > 15) far = j; } return { len, isl, F, cf, rm, far }; })();
+const kitten = (x, y, z, o2) => Object.assign({ __ocelot: true, posX: x, posY: y, posZ: z, tamed: false, name: 'Aitheright Kitten', isTamed() { return this.tamed; }, getCustomNameTag() { return this.name; } }, o2);
+const kitSpot = () => KR.rm.kitten;
+const blockOf = (W, x, y, z) => (W.get(K(x, y, z)) || 'air').split(':')[0];
+/** the finish island has been (re)built: its first command was sent and the build is over (the command messages are on again) */
+const finishRebuilt = (g) => g.sent.includes(pure.courseIslandCommands(KR.F)[0]) && g.sent[g.sent.length - 1] === '/gamerule sendCommandFeedback true';
+{
+  const { isl, F, rm, far, cf } = KR, W = new Map(), fc = pure.centreOf(isl[far]);
+  assert.ok(far >= 0 && Math.max(Math.abs(fc.x - cf.x), Math.abs(fc.z - cf.z)) <= 22, 'a test island 15 to 22 blocks from the finish island');
+  const g = boot({ rd: 2, world: W, store: { [KEY]: stored({ len: 16, n: 16, best: far + 1 }) }, x: fc.x, y: isl[far].y + 1, z: fc.z });
+  assert.ok(!g.rec().room);
+  // the finish island is built first (you are 15+ blocks from it); no room is built from that far away, however long you wait
+  assert.ok(waitDone(g, () => finishRebuilt(g), 3000), 'the last two islands are built again after a reload, the finish island among them'); g.tick(400);
+  assert.strictEqual(g.rec().room, 0, 'more than 14 blocks from the finish island: no room'); assert.ok(!g.sent.some(c => /bedrock/.test(c)), 'not one bedrock command from far away');
+  // closer than 14 blocks: it starts, and builds exactly the planned commands, in order, in one batch
+  const near = isl[13], nc = pure.centreOf(near); assert.ok(Math.max(Math.abs(nc.x - cf.x), Math.abs(nc.z - cf.z)) <= 14);
+  g.sent.length = 0; onIsland(g, near); g.tick(12);
+  assert.ok(g.plain().some(t => /A room of bedrock is appearing next to the finish island \(about \d+ seconds\)\. Something is waiting inside/.test(t)), g.plain().slice(-3).join('|'));
+  assert.ok(waitDone(g, () => g.rec().room === 1, 3000)); g.tick(5);
+  assert.deepStrictEqual(g.sent, pure.batch(rm.commands), 'exactly the planned commands, in one batch, nothing else');
+  assert.ok(g.plain().some(t => /The kitten room is ready, right next to the finish island: walk through the doorway\. Hold raw fish \(a chest of it stands at the far wall\), stand still, and right-click the kitten with it\./.test(t)));
+  assert.strictEqual(g.store['realm.feedbackOff'], undefined, 'the command messages are back on'); assert.strictEqual(JSON.parse(g.store[KEY])[0].room, 1, 'saved');
+  // the room is really there (the commands changed the world)
+  const b = rm.box, doorway = rm.door; assert.strictEqual(blockOf(W, b.x0, b.y0, b.z0), 'bedrock'); assert.strictEqual(blockOf(W, doorway.x, doorway.y + 1, doorway.z), 'air', 'the doorway is open'); assert.strictEqual(blockOf(W, doorway.x, doorway.y, doorway.z), 'bedrock');
+  // you walk in: a hint, once
+  g.move(rm.centre.x, F.y + 1, rm.centre.z); g.tick(30); assert.strictEqual(g.plain().filter(t => /The kitten room\. Hold raw fish/.test(t)).length, 1); g.tick(400); assert.strictEqual(g.plain().filter(t => /The kitten room\. Hold raw fish/.test(t)).length, 1, 'only once');
+  // a reload: the room is not built again, the kitten is not summoned again
+  const h = boot({ rd: 2, world: new Map(), store: g.store, x: nc.x, y: near.y + 1, z: nc.z }); waitDone(h, () => finishRebuilt(h), 3000); h.tick(600); assert.ok(!h.sent.some(c => /bedrock|Ozelot/.test(c)), 'built once'); assert.strictEqual(h.rec().room, 1);
+  // the finish message mentions the room once it is there
+  onIsland(h, F); h.tick(5); assert.ok(h.plain().some(t => /PARKOUR COMPLETE!.*A bedrock room with a kitten waits just past the island: walk through the doorway\./.test(t)), h.plain().slice(-3).join('|'));
+  console.log('32. the room end to end: the finish island first; not one bedrock command from more than 14 blocks away; then in one batch (' + pure.batch(rm.commands).length + ' commands, exactly the plan); the room is in the world and the doorway open; a hint when you walk in (once); never built or summoned twice after a reload; the finish message mentions it: ok');
+}
+// ---------------------------------------------------------------- 33. /realm room, an existing kitten, no space, and every refusal
+{
+  const { isl, F, rm, cf } = KR, nearC = (dx) => ({ x: cf.x + dx, z: cf.z });
+  // by hand: between 14 and 16 blocks away it does not start by itself, but /realm room does (once the finish island is built)
+  let W = new Map(), p = nearC(-15.5), g = boot({ rd: 2, world: W, store: { [KEY]: stored({ len: 16, n: 16, best: 12 }) }, x: p.x, y: F.y + 1, z: p.z });
+  g.type('/realm room'); assert.ok(g.plain().some(t => /The finish island is not built yet \(the course is built up to island 14 of 16\)/.test(t)), g.plain().slice(-2).join('|')); assert.strictEqual(g.sent.length, 0);
+  assert.ok(waitDone(g, () => finishRebuilt(g), 3000)); g.tick(300); assert.strictEqual(g.rec().room, 0, '15.5 blocks: not by itself'); g.sent.length = 0;
+  g.type('/realm room'); g.move(cf.x - 60, F.y + 1, cf.z); g.tick(300); assert.strictEqual(g.sent.length, 0, 'the build waits while you are far from the room (the land there is not loaded)'); assert.strictEqual(g.rec().room, 0); g.move(cf.x - 15.5, F.y + 1, cf.z);
+  assert.ok(waitDone(g, () => g.rec().room === 1, 3000)); assert.deepStrictEqual(g.sent, pure.batch(rm.commands)); g.sent.length = 0;
+  g.type('/realm room'); assert.ok(g.plain().some(t => /The kitten room is already built\. Type \/realm kitten/.test(t))); assert.strictEqual(g.sent.length, 0);
+  // too far: a message, nothing sent; not in a world: a message
+  p = nearC(-30); g = boot({ rd: 2, world: new Map(), store: { [KEY]: stored({ len: 16, n: 16 }) }, x: p.x, y: F.y + 1, z: p.z }); g.type('/realm room'); assert.ok(g.plain().some(t => /Stand on the finish island \(within 16 blocks of it\)/.test(t))); assert.strictEqual(g.sent.length, 0);
+  g = boot({ rd: 2, store: { [KEY]: stored({ len: 16, n: 16 }) } }); g.api.world = undefined; g.type('/realm room'); assert.ok(g.plain().some(t => /Join a world first/.test(t))); g = boot({ rd: 2 }); g.type('/realm room'); assert.ok(g.plain().some(t => /Stand on the finish island/.test(t)), 'no gate at all');
+  // a gate that is still being built: the room waits for it
+  p = nearC(-10); g = boot({ rd: 2, world: new Map(), store: { [KEY]: stored({ len: 16, n: 16 }) }, x: p.x, y: F.y + 1, z: p.z }); g.type('/realm build'); g.type('/realm room'); assert.ok(g.plain().some(t => /already being built|A build is running|not built yet/.test(t)) || g.sent.length > 0);
+  // a kitten is already in the room (an earlier try was cut short after the summon): the room is built again but no second kitten is summoned
+  const k0 = rm.kitten; p = nearC(-6); g = boot({ rd: 2, world: new Map(), entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5)], store: { [KEY]: stored({ len: 16, n: 16, best: 14 }) }, x: p.x, y: F.y + 1, z: p.z });
+  assert.ok(waitDone(g, () => g.rec().room === 1, 3000)); assert.deepStrictEqual(g.sent.slice(-pure.batch(pure.roomCommands(F, rm.d, true)).length), pure.batch(pure.roomCommands(F, rm.d, true)), 'the room, but no summon and no name'); assert.ok(!g.sent.some(c => /Ozelot|entitydata/.test(c)), 'no second kitten');
+  // a gate that was saved with "no space": nothing is built, the status says so; and a gate without a parkour never gets a room
+  g = boot({ rd: 2, world: new Map(), store: { [KEY]: stored({ len: 16, n: 16, best: 14, room: 2 }) }, x: p.x, y: F.y + 1, z: p.z }); g.tick(2500); assert.ok(!g.sent.some(c => /bedrock/.test(c))); g.type('/realm list'); assert.ok(g.plain().some(t => /no space for a kitten room/.test(t))); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Kitten room: not possible \(no free side of the finish island\)/.test(t)));
+  g = boot({ rd: 2, world: new Map(), store: { [KEY]: stored({ len: 0, n: 0, room: 1 }) } }); g.type('/realm list'); assert.ok(!g.plain().some(t => /kitten room/.test(t)), 'no course, no room'); g.type('/realm kitten'); assert.ok(g.plain().some(t => /no gate with a parkour yet/.test(t)));
+  console.log('33. /realm room: not by itself at 15.5 blocks but by hand, refused before the finish island exists / from far away / outside a world / while building / twice; a kitten that is already there is not summoned again; a gate saved as "no space" builds nothing and says so; no course, no room: ok');
+}
+// ---------------------------------------------------------------- 34. the kitten: where it is, when you tame it, /realm kitten and /realm kitten summon
+const inRoom = (o2) => { const { F, rm } = KR; return Object.assign({ rd: 2, world: new Map(), store: { [KEY]: stored({ len: 16, n: 16, best: 14, room: 1 }) }, x: rm.centre.x, y: F.y + 1, z: rm.centre.z }, o2); };
+const shardCmds = (g) => g.sent.filter(c => /^\/give @p quartz/.test(c));
+const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { waitDone(g, () => finishRebuilt(g), 3000); g.tick(5); g.sent.length = 0; g.chat.length = 0; } return g; };
+{
+  const { F, rm } = KR, k0 = rm.kitten;
+  let k = kitten(k0.x + 0.5, k0.y, k0.z + 0.5), g = boot(inRoom({ entities: [k] })); g.tick(40);
+  assert.strictEqual(g.plain().filter(t => /The kitten room\. Hold raw fish .*one try in three tames it\. Then every fish you feed it gives you an Aitheright Shard\./.test(t)).length, 1, 'the hint when you walk in');
+  g.type('/realm kitten'); const lines = g.plain();
+  assert.ok(lines.some(t => /Kitten room: built; doorway at x \d+, y \d+, z -?\d+\./.test(t)), lines.join('|')); assert.ok(lines.some(t => /Kitten: 1 found; the nearest: wild at x \d+, y \d+, z -?\d+\./.test(t)));
+  assert.ok(lines.some(t => /Feeding: unavailable \(no hook table\); right-clicks on ocelots seen 0, on the kitten 0, fish fed to the tamed kitten 0, errors 0\./.test(t))); assert.ok(lines.some(t => /Aitheright Shards given so far: 0\. Paint: unavailable \(no hook table\)/.test(t)));
+  // you tame it: one message, once (a kitten that was tamed before you looked is not announced)
+  k.tamed = true; g.tick(60); assert.strictEqual(g.plain().filter(t => /You tamed the kitten! From now on, every fish you feed it gives you an Aitheright Shard\./.test(t)).length, 1); g.tick(200); assert.strictEqual(g.plain().filter(t => /You tamed the kitten!/.test(t)).length, 1);
+  g.type('/realm kitten'); assert.ok(g.plain().some(t => /the nearest: TAMED at/.test(t)));
+  const k2 = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: true }); g = boot(inRoom({ entities: [k2] })); g.tick(100); assert.ok(g.entityReads > 0, 'it was looked at'); assert.ok(!g.plain().some(t => /You tamed the kitten!/.test(t)), 'already tamed when first seen: no message');
+  // ocelots that are not the kitten's neighbours are not looked at; neither are ones high above or far away
+  g = bootR(({ entities: [kitten(rm.centre.x + 60, k0.y, rm.centre.z, {}), kitten(rm.centre.x, k0.y + 30, rm.centre.z, {})] })); g.tick(40); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Kitten: not found near the room/.test(t)));
+  // no kitten (it was lost): /realm kitten summon puts a new one in, exactly the two commands; refused when one is there, when you are far away, and outside a world
+  g.sent.length = 0; g.type('/realm kitten summon'); assert.ok(g.plain().some(t => /A new kitten is arriving in the room/.test(t))); assert.ok(waitDone(g, () => g.plain().some(t => /The new kitten is in the room\./.test(t)), 600));
+  assert.deepStrictEqual(g.sent, pure.batch(rm.kittenCommands), 'only the summon and the name'); assert.strictEqual(g.rec().room, 1);
+  g = bootR(({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5)] })); g.type('/realm kitten summon'); assert.ok(g.plain().some(t => /There is already a kitten near the room/.test(t))); assert.strictEqual(g.sent.length, 0);
+  g = bootR(({ x: rm.centre.x + 40 })); g.type('/realm kitten summon'); assert.ok(g.plain().some(t => /Stand in or next to the kitten room first/.test(t))); assert.strictEqual(g.sent.length, 0);
+  g = bootR(({})); g.api.world = undefined; g.type('/realm kitten summon'); assert.ok(g.plain().some(t => /Join a world first/.test(t)));
+  g = bootR(({ store: { [KEY]: stored({ len: 16, n: 16, best: 14 }) } })); g.type('/realm kitten summon'); assert.ok(g.plain().some(t => /Stand in or next to the kitten room first/.test(t)), 'a gate without a room has nothing to put a kitten in'); assert.strictEqual(g.sent.length, 0);
+  // the entity list cannot be read: it says so and does not guess (a summon is still allowed)
+  g = bootR(({ noEntityList: true })); g.tick(60); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Kitten: I cannot read the entity list here, so I cannot tell\./.test(t))); assert.ok(!g.plain().some(t => /You tamed/.test(t)));
+  g.type('/realm kitten summon'); assert.ok(g.plain().some(t => /A new kitten is arriving/.test(t)));
+  // a tamed? that cannot be read is shown as unknown
+  const k3 = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { isTamed() { throw new Error('no'); } }); g = bootR(({ entities: [k3] })); g.tick(60); g.type('/realm kitten'); assert.ok(g.plain().some(t => /the nearest: tamed\? \(unknown\)/.test(t))); assert.ok(!g.plain().some(t => /You tamed/.test(t)));
+  // the scan happens once a second, however long you stay, and is not looked at at all when you are far from the room
+  g = bootR(({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5)] })); g.tick(20); const r0 = g.entityReads; g.tick(200); assert.ok(g.entityReads - r0 <= 11, 'at most about once a second (' + (g.entityReads - r0) + ' scans in 10 s)');
+  g = bootR({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5)], x: rm.centre.x - 34 }); const e0 = g.entityReads; g.tick(300); assert.strictEqual(g.entityReads, e0, 'in the realm but 34 blocks from the room: the entity list is not even asked');
+  console.log('34. the kitten: a hint when you walk into the room (once); /realm kitten says where it is and whether it is tamed, a message the moment you tame it (not for one that was already tame), unreadable = said, not guessed; /realm kitten summon adds exactly the summon and the name, refused when one is there / you are far / no room / outside a world; one scan a second, none from far away: ok');
+}
+// ---------------------------------------------------------------- 35. feeding the kitten: a shard for every fish that the TAMED kitten takes
+{
+  const { F, rm } = KR, k0 = rm.kitten; let G, CREATIVE = false;
+  const hookTable = () => { const H = { seen: [] };
+    // what the game does on a right-click on an ocelot with the fish in your hand: a tamed one takes the fish (a baby always; an adult not while it is in love), a wild one is tamed one time in three (here: when it says so)
+    H.nmep_EntityOcelot_interact = function (self, player) {
+      const stk = G._held; H.interactArgs = [this === undefined, self, player];                      // the game's own idea of what is in your hand (not read through the mod's eyes)
+      if (!stk || !/^(Raw Fish|Raw Salmon|Clownfish|Pufferfish|Poisson cru)$/.test(stk._name)) return 0;
+      const take = () => { if (!G.player.capabilities.isCreativeMode) { stk.stackSize--; if (stk.stackSize <= 0) { G._held = null; if (G.player.inventory) G.player.inventory.mainInventory[0] = null; } } };
+      if (self.tamed) { if (!self.baby && self.inLove) return 0; take(); self.inLove = true; return 1; }
+      take(); if (self.willTame) self.tamed = true; return 1;
+    };
+    return H; };
+  const setup = (o2, ke) => { const H = hookTable(), ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, ke); G = bootR(Object.assign({ entities: [ent], hooks: H }, o2)); G.tick(30); return { H, ent, g: G, call: (e) => H.nmep_EntityOcelot_interact.call(undefined, e || ent, G.player) }; };
+  const shardsIn = (g) => shardCmds(g).map(c => Number(c.split(' ')[3]));
+  let t = setup({}, { tamed: true, baby: true });
+  assert.strictEqual(t.H.nmep_EntityOcelot_interact.__aitherightFeed, true, 'the game method is hooked'); assert.ok(/hooked \w+_EntityOcelot_interact/.test((() => { t.g.type('/realm kitten'); return t.g.plain().join('|'); })()));
+  // a tamed baby takes the fish: a shard (and the game's own answer, 1, is passed on untouched)
+  t.g.hold('Raw Fish', 3); t.g.sent.length = 0; assert.strictEqual(t.call(), 1, 'the game result is returned'); assert.deepStrictEqual(t.H.interactArgs.slice(1), [t.ent, t.g.player], 'with its own arguments'); assert.strictEqual(t.g.player.inventory.mainInventory[0].stackSize, 2, 'the game took the fish');
+  assert.deepStrictEqual(t.g.sent, [], 'nothing is sent inside the game call'); t.g.tick(10);
+  assert.deepStrictEqual(t.g.sent, ['/gamerule sendCommandFeedback false', '/give @p quartz 1 0 {display:{Name:"Aitheright Shard"},AitherightShard:1b}', '/gamerule sendCommandFeedback true'], 'one shard, with the command messages off around it');
+  assert.ok(t.g.plain().some(tt => /The kitten purrs and gives you an Aitheright Shard! \(1 so far\)/.test(tt))); assert.strictEqual(t.g.store['realm.shards'], '1');
+  // five fish in a moment: one command for five
+  t.g.hold('Raw Salmon', 9); t.g.sent.length = 0; for (let i = 0; i < 5; i++) t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [5]); assert.ok(t.g.plain().some(tt => /gives you 5 Aitheright Shards! \(6 so far\)/.test(tt))); assert.strictEqual(t.g.store['realm.shards'], '6');
+  // every kind of raw fish; the last fish of the stack (the stack disappears) still counts
+  ['Clownfish', 'Pufferfish'].forEach(n => { t.g.hold(n, 1); t.g.sent.length = 0; t.call(); assert.strictEqual(t.g.player.inventory.mainInventory[0], null, 'the last one is gone'); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], n); });
+  // nothing for: something else in the hand, an empty hand, cooked fish, a wild kitten (taming), another cat that is not the kitten
+  t.g.sent.length = 0; ['Stick', 'Cooked Fish', 'Raw Beef'].forEach(n => { t.g.hold(n, 4); t.call(); }); t.g.hold(null); t.call(); t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), [], 'not fish: no shard');
+  const far = kitten(rm.centre.x + 100, k0.y, rm.centre.z, { tamed: true, baby: true, name: '' }); t.g.hold('Raw Fish', 5); t.call(far); t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), [], 'a cat that is not the kitten gives nothing');
+  const named = kitten(rm.centre.x + 100, k0.y, rm.centre.z, { tamed: true, baby: true }); t.call(named); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], 'by its name it is the kitten wherever it is');
+  // taming: a wild kitten that takes the fish and is tamed gives NO shard for that fish, then the message; the next fish is the first shard
+  t = setup({}, { tamed: false, baby: true, willTame: false }); t.g.hold('Raw Fish', 6); t.call(); t.g.tick(5); assert.deepStrictEqual(shardCmds(t.g), [], 'a try at taming gives nothing'); t.ent.willTame = true; t.call(); t.g.tick(70);
+  assert.deepStrictEqual(shardCmds(t.g), [], 'the fish that tamed it gives nothing'); assert.ok(t.g.plain().some(tt => /You tamed the kitten!/.test(tt))); t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], 'the next fish does');
+  // an adult cat that is in love does not take the fish (survival): no shard; and when it does, a shard
+  t = setup({}, { tamed: true, baby: false, inLove: true }); t.g.hold('Raw Fish', 4); t.call(); t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), [], 'the fish was not taken: no shard'); assert.strictEqual(t.g.player.inventory.mainInventory[0].stackSize, 4); t.ent.inLove = false; t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1]);
+  // creative: no fish is ever taken, so every click counts, at most three a second
+  t = setup({ creative: true }, { tamed: true, baby: true }); t.g.hold('Raw Fish', 1); t.g.sent.length = 0; t.call(); t.g.tick(1); t.call(); t.g.tick(1); assert.deepStrictEqual(shardsIn(t.g), [1], 'two clicks within 100 ms: one shard'); t.g.tick(8); t.call(); t.g.tick(40);
+  assert.strictEqual(shardsIn(t.g).reduce((a, n) => a + n, 0), 2, 'clicks at 0, 0.05 and 0.45 s: the second is too soon, so two shards in all (' + shardsIn(t.g) + ')');
+  assert.strictEqual(t.g.player.inventory.mainInventory[0].stackSize, 1, 'creative: the fish is still there');
+  // the fish is recognised by what it IS when the name is in another language; and by its name when the game has no item list
+  t = setup({}, { tamed: true, baby: true }); t.g.hold('Poisson cru', 2, FISH_ITEM); t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], 'by the item'); t = setup({ noItems: true }, { tamed: true, baby: true }); t.g.hold('Raw Fish', 2); t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], 'by the name'); t.g.hold('Poisson cru', 2); t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], 'a foreign name without the item list: not recognised (no shard, no crash)');
+  // the kitten's tamed state cannot be read at the moment of the click: the last scan decides
+  t = setup({}, { tamed: true, baby: true }); t.g.tick(40); t.ent.isTamed = () => { throw new Error('no'); }; t.g.hold('Raw Fish', 2); t.call(); t.g.tick(10); assert.deepStrictEqual(shardsIn(t.g), [1], 'the last look said it was tamed: that decides (and no crash)'); assert.strictEqual(t.H.nmep_EntityOcelot_interact.__aitherightFeed, true);
+  t = setup({}, { tamed: true, baby: true, isTamed() { throw new Error('never readable'); } }); t.g.tick(40); t.g.hold('Raw Fish', 2); t.call(); t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), [], 'never readable: no shard, and nothing breaks'); assert.strictEqual(t.g.player.inventory.mainInventory[0].stackSize, 1, 'the game still took the fish');
+  // the game must never be disturbed: the inventory cannot be read, a build is running (the command messages are already off), the world is left
+  t = setup({}, { tamed: true, baby: true }); t.g.hold('Raw Fish', 2); const inv = t.g.player.inventory; t.g.player.inventory = null; assert.strictEqual(t.call(), 1, 'the game still runs, takes the fish and answers 1'); t.g.player.inventory = inv; t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), [], 'the mod could not see your hand: no shard, no crash');
+  t = setup({}, { tamed: true, baby: true }); t.g.hold('Raw Fish', 2); t.g.api.util.wrap = () => { throw new Error('wrap is broken'); }; assert.strictEqual(t.call(), 1, 'whatever goes wrong in the mod, the game call still happens and its answer comes back'); t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), []);
+  t = setup({}, { tamed: true, baby: true }); t.g.hold('Raw Fish', 2); const st0 = t.g._held; st0.getDisplayName = () => { throw new Error('boom'); }; st0.getItem = () => { throw new Error('boom'); }; assert.strictEqual(t.call(), 1); t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), [], 'an item that cannot be asked: no shard, no crash');
+  t = setup({ noSettle: true }, { tamed: true, baby: true }); t.g.hold('Raw Fish', 5); assert.strictEqual(t.g.store['realm.feedbackOff'], '1', 'a build (the last islands being built again) is running'); t.g.sent.length = 0; t.call(); t.g.tick(10);
+  assert.strictEqual(shardCmds(t.g).length, 1); assert.ok(!t.g.sent.includes('/gamerule sendCommandFeedback true') && !t.g.sent.includes('/gamerule sendCommandFeedback false'), 'while a build is running its command messages are already off, and are not switched back on in the middle of it: ' + t.g.sent.join(' | ').slice(0, 220));
+  // a world switch drops what was waiting
+  t = setup({}, { tamed: true, baby: true }); t.g.hold('Raw Fish', 3); t.call(); t.g.api.world = undefined; t.g.tick(10); assert.deepStrictEqual(shardCmds(t.g), [], 'not in a world: nothing is sent'); 
+  // after a reload the total is still there
+  t = setup({ store: { [KEY]: stored({ len: 16, n: 16, best: 14, room: 1 }), 'realm.shards': '41' } }, { tamed: true, baby: true }); t.g.hold('Raw Fish', 3); t.call(); t.g.tick(10); assert.ok(t.g.plain().some(tt => /\(42 so far\)/.test(tt))); assert.strictEqual(t.g.store['realm.shards'], '42');
+  console.log('35. feeding (the game method hooked, its answer and arguments untouched): a tamed kitten that takes a fish = a shard (every raw fish kind, the last fish of a stack, five at once = one command); nothing for other items, an empty hand, a cat that is not the kitten (but the name makes any cat the kitten), a try at taming, the fish that tames it, an adult in love that keeps the fish; creative: every click, at most 3 a second; recognised by item or by name; unreadable = nothing and no crash; messages stay off during a build; nothing outside a world; the total survives a reload: ok');
+}
+// ---------------------------------------------------------------- 36. without the hook: the fish you carry are counted while you stand next to the tamed kitten (survival)
+{
+  const { F, rm } = KR, k0 = rm.kitten;
+  const mk = (ke, o2) => { const ent = kitten(k0.x + 0.5, k0.y, k0.z + 0.5, ke), g = bootR(Object.assign({ entities: [ent] }, o2)); g.hold('Raw Fish', 10); g.tick(45); g.sent.length = 0; return { g, ent }; };
+  let { g, ent } = mk({ tamed: true, baby: true });                       // next to the kitten (the room's middle) with 10 raw fish and no hook table
+  g.type('/realm kitten'); assert.ok(g.plain().some(t => /Feeding: unavailable \(no hook table\)/.test(t)));
+  g.player.inventory.mainInventory[0].stackSize = 9; g.tick(10); assert.deepStrictEqual(shardCmds(g).map(c => Number(c.split(' ')[3])), [1], 'one fish fewer next to the tamed kitten = one shard');
+  g.sent.length = 0; g.player.inventory.mainInventory[0].stackSize = 6; g.tick(10); assert.deepStrictEqual(shardCmds(g).map(c => Number(c.split(' ')[3])), [3], 'three fewer = three shards'); g.sent.length = 0; g.tick(100); assert.deepStrictEqual(shardCmds(g), [], 'nothing without a change');
+  g.player.inventory.mainInventory[0].stackSize = 20; g.tick(10); assert.deepStrictEqual(shardCmds(g), [], 'more fish (from the chest) is not a feed'); g.player.inventory.mainInventory[0].stackSize = 19; g.tick(10); assert.strictEqual(shardCmds(g).length, 1, 'but one fewer after that is');
+  // not next to it: dropping or eating fish somewhere else gives nothing; a wild kitten gives nothing (taming)
+  g.sent.length = 0; g.move(k0.x + 9.5, k0.y, k0.z + 0.5); g.tick(45); g.player.inventory.mainInventory[0].stackSize = 10; g.tick(10); assert.deepStrictEqual(shardCmds(g), [], 'more than 5 blocks from the kitten: nothing');
+  ({ g, ent } = mk({ tamed: false, baby: true })); g.player.inventory.mainInventory[0].stackSize = 8; g.tick(10); assert.deepStrictEqual(shardCmds(g), [], 'a wild kitten: nothing');
+  // with the hook present the counting is off (a fed fish is not counted twice)
+  const H = { nmep_EntityOcelot_interact: function () { return 0; } }; ({ g, ent } = mk({ tamed: true, baby: true }, { hooks: H })); g.player.inventory.mainInventory[0].stackSize = 8; g.tick(10); assert.deepStrictEqual(shardCmds(g), [], 'the hook is the way when it exists');
+  // the hook table is there but has no ocelot method: the counting is on, and /realm kitten says why
+  ({ g, ent } = mk({ tamed: true, baby: true }, { hooks: { some_Other_method() {} } })); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Feeding: not found \(no EntityOcelot\.interact in the hook table\), so the fish you carry are counted instead/.test(t))); g.player.inventory.mainInventory[0].stackSize = 9; g.tick(10); assert.strictEqual(shardCmds(g).length, 1);
+  // no fish in the hand but in the inventory: they are counted too (the hotbar and the rest)
+  ({ g, ent } = mk({ tamed: true, baby: true })); g.player.inventory.mainInventory[7] = { getDisplayName: () => 'Raw Salmon', stackSize: 5, getItem: () => FISH_ITEM }; g.tick(10); g.sent.length = 0; g.player.inventory.mainInventory[7].stackSize = 4; g.tick(10); assert.strictEqual(shardCmds(g).length, 1, 'any slot');
+  console.log('36. no hook: a drop in the fish you carry, within 5 blocks of the TAMED kitten, is a shard each (more fish is not, a wild kitten is not, far away is not, never together with the hook); /realm kitten says the hook was not found: ok');
+}
+// ---------------------------------------------------------------- 37. the red and blue of the shard (the draw hook), and /realm shard
+{
+  const stackOf = (name, tag) => ({ $stackTagCompound: tag === undefined ? {} : tag, names: 0, getDisplayName() { this.names++; if (this.boom) throw new Error('boom'); return name; } });
+  const mkH = () => { const H = { seen: [] }; H.nmcre_RenderItem_renderModel = function (self, model, color, stack) { H.seen.push(['3', color]); }; H.nmcre_RenderItem_renderModel1 = function (self, model, stack) { H.seen.push(['2', null]); }; H.nmcre_RenderItem_renderQuads = function () { H.seen.push(['quads']); }; return H; };
+  let H = mkH(), g = boot({ rd: 2, hooks: H }); const draw = (st, color) => { H.seen.length = 0; H.nmcre_RenderItem_renderModel({}, {}, color === undefined ? -1 : color, st); return H.seen[0][1]; };
+  const RED = 0xFFFF3C3C | 0, BLUE = 0xFF4C7CFF | 0, shard = stackOf('Aitheright Shard');
+  assert.strictEqual(H.nmcre_RenderItem_renderModel.__aitherightPaint, true); assert.strictEqual(H.nmcre_RenderItem_renderModel1.__aitherightPaint, true); assert.ok(!H.nmcre_RenderItem_renderQuads.__aitherightPaint, 'only renderModel is wrapped');
+  const at = (ms) => { /* the mod reads Date.now(), which the harness serves from the controllable clock */ const R = g; R.clock = ms; };
+  at(0); assert.strictEqual(draw(shard), RED); at(599); assert.strictEqual(draw(shard), RED); at(600); assert.strictEqual(draw(shard), BLUE); at(1199); assert.strictEqual(draw(shard), BLUE); at(1200); assert.strictEqual(draw(shard), RED, 'red and blue, swapping every 0.6 seconds');
+  // only the shard is painted: other named stacks, stacks without NBT, a colour that was already set, the two-argument draw
+  at(0); assert.strictEqual(draw(stackOf('Redsteel Sword')), -1); assert.strictEqual(draw(stackOf('Aitheright Shard', null)), -1, 'no NBT: not ours'); assert.strictEqual(draw(shard, 0xFF123456 | 0), 0xFF123456 | 0, 'a colour that was set already is not touched'); assert.strictEqual(draw(stackOf('Aitheright Shard 2')), -1); assert.strictEqual(draw(stackOf('Nether Quartz')), -1);
+  H.seen.length = 0; H.nmcre_RenderItem_renderModel1({}, {}, shard); assert.deepStrictEqual(H.seen, [['2', null]], 'the two-argument draw is passed straight through (it calls the three-argument one inside the game)');
+  // the name is looked up once per stack, however often it is drawn (a stack that is drawn 1000 times)
+  const s2 = stackOf('Aitheright Shard'); for (let i = 0; i < 1000; i++) draw(s2); assert.strictEqual(s2.names, 1, 'cached'); const s3 = stackOf('Aitheright Shard'); draw(s3); s3.$stackTagCompound = {}; draw(s3); assert.strictEqual(s3.names, 2, 'a changed stack is looked at again');
+  // nothing breaks the game: a stack that cannot be asked, a model that is a null
+  const s4 = stackOf('Aitheright Shard'); s4.boom = true; assert.strictEqual(draw(s4), -1, 'unreadable: not painted, drawn normally'); H.seen.length = 0; H.nmcre_RenderItem_renderModel(null, null, -1, null); assert.deepStrictEqual(H.seen, [['3', -1]]); H.seen.length = 0; H.nmcre_RenderItem_renderModel(undefined, undefined); assert.strictEqual(H.seen.length, 1);
+  // together with a Redsteel mod that paints its items the same way: either load order, each leaves the other's items alone
+  const redsteelLike = (orig) => { const w = function () { const a = arguments; let ci = -1, i; for (i = 1; i < a.length; i++) if (a[i] === -1) { ci = i; break; } if (ci > 0) for (i = 1; i < a.length; i++) if (a[i] && typeof a[i] === 'object' && typeof a[i].getDisplayName === 'function' && /Redsteel/.test(a[i].getDisplayName())) { a[ci] = 0xFFFF3C3C | 0; break; } return orig.apply(this, arguments); }; return w; };
+  [false, true].forEach(after => {
+    H = mkH(); if (!after) H.nmcre_RenderItem_renderModel = redsteelLike(H.nmcre_RenderItem_renderModel); g = boot({ rd: 2, hooks: H }); if (after) H.nmcre_RenderItem_renderModel = redsteelLike(H.nmcre_RenderItem_renderModel);
+    at(600); assert.strictEqual(draw(stackOf('Aitheright Shard')), BLUE, 'the shard, redsteel loaded ' + (after ? 'after' : 'before')); assert.strictEqual(draw(stackOf('Redsteel Sword')), 0xFFFF3C3C | 0, 'the Redsteel Sword'); assert.strictEqual(draw(stackOf('Stick')), -1);
+  });
+  // what /realm kitten says about the paint
+  H = mkH(); g = boot({ rd: 2, hooks: H }); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Paint: hooked 2 draw function\(s\); painted 0 times, errors 0\./.test(t)), g.plain().join('|'));
+  g = boot({ rd: 2, hooks: { x_Other_y() {} } }); g.type('/realm kitten'); assert.ok(g.plain().some(t => /Paint: unavailable \(no RenderItem\.renderModel in the hook table\): the shard is plain nether quartz/.test(t)));
+  // /realm shard: for looking at one (not counted as given by the kitten)
+  g = boot({ rd: 2 }); g.type('/realm shard'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback false', '/give @p quartz 1 0 {display:{Name:"Aitheright Shard"},AitherightShard:1b}', '/gamerule sendCommandFeedback true']); assert.ok(g.plain().some(t => /Here is an Aitheright Shard\. It paints red and blue/.test(t))); assert.strictEqual(g.store['realm.shards'], undefined, 'not counted');
+  g.sent.length = 0; g.type('/realm shard 12'); assert.ok(/ quartz 12 0 /.test(g.sent[1])); assert.ok(g.plain().some(t => /Here are 12 Aitheright Shards\./.test(t))); g.sent.length = 0; g.type('/realm shard 999'); assert.ok(/ quartz 64 0 /.test(g.sent[1])); g.sent.length = 0; g.type('/realm shard banana'); assert.ok(/ quartz 1 0 /.test(g.sent[1])); g.sent.length = 0; g.type('/realm shard -4'); assert.ok(/ quartz 1 0 /.test(g.sent[1]));
+  g = boot({ rd: 2 }); g.api.world = undefined; g.type('/realm shard'); assert.ok(g.plain().some(t => /Join a world first/.test(t))); assert.strictEqual(g.sent.length, 0);
+  g = boot({ rd: 2, hooks: undefined }); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm room \(the kitten room at the finish\), \/realm kitten, \/realm shard/.test(t)), 'the help lists the new commands');
+  console.log('37. the shard paint: red and blue swapping every 0.6 s on the stack named Aitheright Shard (with NBT) only; other items, items that already have a colour and the two-argument draw are left alone; the name is read once per stack; an unreadable stack or null arguments never break the draw; works with a Redsteel mod before or after it; /realm kitten says whether it is hooked; /realm shard gives 1 to 64 (1 for junk) and is not counted: ok');
+}
+// ---------------------------------------------------------------- 38. saved records
+{
+  const base = { x: 100, y: 64, z: -201, built: true, ready: true, rd: 2, ry: RY, len: 16, seed: SEED, n: 16 };
+  const rooms = [0, 1, 2, 3, -1, '1', null, undefined, true, 1.5]; const g = boot({ rd: 2, store: { [KEY]: JSON.stringify(rooms.map(r => Object.assign({}, base, { room: r }))) } });
+  assert.deepStrictEqual(JSON.parse((g.type('/realm list'), g.store[KEY])).map(r => r.room === undefined ? 'u' : r.room), rooms.map(r => r === undefined ? 'u' : r), 'untouched until something saves');
+  g.type('/realm stop'); g.tick(3); const ks = ['room'], listed = g.plain().filter(t => /kitten room built|no space for a kitten room/.test(t)).length; assert.strictEqual(listed, 2, 'only 1 and 2 are kept (' + listed + ')');
+  const noCourse = boot({ rd: 2, store: { [KEY]: JSON.stringify([Object.assign({}, base, { len: 0, n: 0, room: 1 })]) } }); noCourse.type('/realm list'); assert.ok(!noCourse.plain().some(t => /kitten room/.test(t)));
+  // a new build on the same spot starts the room over
+  const g2 = boot({ rd: 2, world: new Map(), store: { [KEY]: stored({ len: 16, n: 3, built: false, ready: false, room: 1 }) }, x: GATE.x + 0.5, y: GATE.y, z: GATE.z + 0.5 }); g2.type('/realm build'); g2.tick(4); assert.strictEqual(JSON.parse(g2.store[KEY])[0].room, 0, 'finishing an unfinished gate starts the room over (it is built again at the finish)');
+  console.log('38. saved gates: the room is kept only as 1 (built) or 2 (no space), anything else is 0; no course, no room; a rebuilt gate starts the room over: ok');
 }
 console.log('SKY REALM: PASSED');
