@@ -181,22 +181,22 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
 // ---------------------------------------------------------------- 2. registration in both realms, once
 {
   const g = boot();
-  assert.strictEqual(g.client.recipes.length, 15, 'client registered 12 recipes at load');
+  assert.strictEqual(g.client.recipes.length, 26, 'client registered 12 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v16 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v17 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
-  assert.strictEqual(g.server.recipes.length, 15, 'server registered 12 recipes (bootstrap then serverstart fire: no duplicates)');
+  assert.strictEqual(g.server.recipes.length, 26, 'server registered 12 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
   g.server.fire('bootstrap', {}); g.server.fire('serverstart', {});
-  assert.strictEqual(g.server.recipes.length, 15, 'running the server code twice does not register twice');
+  assert.strictEqual(g.server.recipes.length, 26, 'running the server code twice does not register twice');
   // the same script loaded again in the same page: nothing new
   delete require.cache[FILE]; global.ModAPI = g.client.api; require(FILE);
-  assert.strictEqual(g.client.recipes.length, 15, 'loading the script again does not register again');
+  assert.strictEqual(g.client.recipes.length, 26, 'loading the script again does not register again');
   // shapes and outputs, both realms identical
   [g.client, g.server].forEach(R => {
     const by = {}; R.recipes.forEach(r => { by[r.out.tag.map.display.v.map.Name.v.slice(2)] = r; });
     const ing = r => r.ing.map(s => (s ? s.item.name : '.')).join(',');
-    assert.strictEqual(R.recipes.length, 15);
+    assert.strictEqual(R.recipes.length, 26);
     let r = by['Redsteel Ingot'];
     assert.strictEqual(r.w + 'x' + r.h, '3x3'); assert.strictEqual(ing(r), 'redstone_block,redstone_block,redstone_block,redstone_block,iron_block,redstone_block,redstone_block,redstone_block,redstone_block');
     assert.strictEqual(r.out.item.name, 'netherbrick');
@@ -231,11 +231,11 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   g.client.api.player.sendChatMessage = g.client.api.player.sendChatMessage; // already wired
   g.tick(PROBE = 90);
   const msg = g.plain().find(l => /crafting recipes registered/.test(l));
-  assert.ok(/registered: yes \(client 15, server yes\)/.test(msg), msg);
+  assert.ok(/registered: yes \(client 26, server yes\)/.test(msg), msg);
   assert.ok(g.client.sent.indexOf('/redsteelprobe') >= 0);
   const noServer = boot({ noServer: true }); noServer.tick(200);
   const m2 = noServer.plain().find(l => /crafting recipes registered/.test(l));
-  assert.ok(/registered: no \(client 15, server no answer\)/.test(m2), m2);
+  assert.ok(/registered: no \(client 26, server no answer\)/.test(m2), m2);
   const blind = boot({ noServer: true, client: { chatUnreadable: true } }); blind.tick(200);
   assert.ok(/registered: no .*server unknown/.test(blind.plain().find(l => /crafting recipes registered/.test(l)) || ''), 'chat unreadable -> unknown, never "yes"');
   // server realm that failed to register says so
@@ -347,7 +347,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v16', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 15 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v17', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 26 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -401,9 +401,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v16/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v17/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v16 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v17 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -419,15 +419,15 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v16/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  assert.ok(/REDSTEEL REPORT v17/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
   console.log('v15: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v16/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v17/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v16 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  assert.ok(g.banners.some(b => /Redsteel v17 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
   console.log('v15: clean game: green banner, guard "unavailable" without the hook: ok');
 }
 // ================================================================ v7: the red tint (no texture pack needed), two independent hooks
@@ -787,26 +787,55 @@ console.log('REDSTEEL TEST: PASSED');
   const g = boot({}); g.tick(5); const m = require(FILE);
   const ing = r => r.ing.map(s => (s ? s.item.name : '.')).join(',');
   const isFerm = r => r.out && r.out.tag && r.out.tag.map.display && /Fermented Glowstone/.test(r.out.tag.map.display.v.map.Name.v);
-  // the same recipe in the three shapes a crafting grid can show, in the client and in the server
+  // the same recipe in EVERY layout a crafting grid can show (14), in the client and in the server
   g.startServer();
+  /* the game's own matching rule (ShapedRecipes.matches / checkMatch, 1.8.8): the recipe may sit anywhere in the 3x3 grid, as it is or mirrored sideways, and every other cell must be empty */
+  const matches = (r, grid) => {
+    for (let i = 0; i <= 3 - r.w; i++) for (let j = 0; j <= 3 - r.h; j++) for (const mirror of [true, false]) {
+      let ok = true;
+      for (let k = 0; k < 3 && ok; k++) for (let l = 0; l < 3 && ok; l++) {
+        const i1 = k - i, j1 = l - j; let want = null;
+        if (i1 >= 0 && j1 >= 0 && i1 < r.w && j1 < r.h) want = mirror ? r.ing[r.w - i1 - 1 + j1 * r.w] : r.ing[i1 + j1 * r.w];
+        const have = grid[l][k];            // rows are y, columns are x
+        if (have !== null || want !== null) { if ((have === null) !== (want === null)) ok = false; else if (want.item.name !== have) ok = false; }
+      }
+      if (ok) return true;
+    }
+    return false;
+  };
   [g.client, g.server].forEach((R, i) => {
-    const f = R.recipes.filter(isFerm); assert.strictEqual(f.length, 3, (i ? 'server' : 'client') + ': three shapes');
-    assert.deepStrictEqual(f.map(r => r.w + 'x' + r.h + ':' + ing(r)).sort(), ['1x2:glowstone_dust,slime_ball', '1x2:slime_ball,glowstone_dust', '2x1:slime_ball,glowstone_dust'], 'a slimeball and a glowstone dust side by side (either way round: the game mirrors it), one above the other, and the other way up');
+    const f = R.recipes.filter(isFerm); assert.strictEqual(f.length, 14, (i ? 'server' : 'client') + ': 14 layouts');
     f.forEach(r => {
       assert.strictEqual(r.out.item.name, 'sugar', 'built on sugar: the one ingredient the game\'s brewing leaves alone on a potion that has an effect'); assert.strictEqual(r.out.tag.map.display.v.map.Name.v, SEC + 'eFermented Glowstone', 'yellow name');
       assert.strictEqual(r.out.tag.map.FermentedGlowstone.v, 1, 'the hidden marker that Brewing+ looks for'); assert.strictEqual(r.out.stackSize, 1);
       ['ench', 'AttributeModifiers', 'Unbreakable', 'HideFlags'].forEach(k => assert.strictEqual(r.out.tag.map[k], undefined, 'nothing but a name and the marker: ' + k));
     });
+    // EVERY way of putting a slimeball and a glowstone dust into the 3x3 table (72 ways) crafts it, and in exactly one layout
+    let placements = 0, grids = [];
+    for (let a = 0; a < 9; a++) for (let b = 0; b < 9; b++) {
+      if (a === b) continue;
+      const grid = [[null, null, null], [null, null, null], [null, null, null]]; grid[Math.floor(a / 3)][a % 3] = 'slime_ball'; grid[Math.floor(b / 3)][b % 3] = 'glowstone_dust'; grids.push(grid); placements++;
+      const hits = f.filter(r => matches(r, grid)).length; assert.ok(hits >= 1, 'slimeball in cell ' + a + ' and glowstone dust in cell ' + b + ' does craft it'); assert.strictEqual(hits, 1, 'in exactly one layout (cell ' + a + ', ' + b + ')');
+    }
+    assert.strictEqual(placements, 72);
+    // the 2x2 grid in your inventory is the top left of the table: all 12 ways there craft it too (covered above: cells 0, 1, 3, 4)
+    // and nothing else does: one item alone, two of a kind, a third item anywhere, the wrong items
+    const put = (cells) => { const grid = [[null, null, null], [null, null, null], [null, null, null]]; Object.keys(cells).forEach(c => { grid[Math.floor(c / 3)][c % 3] = cells[c]; }); return grid; };
+    [put({ 4: 'slime_ball' }), put({ 4: 'glowstone_dust' }), put({ 0: 'slime_ball', 1: 'slime_ball' }), put({ 0: 'glowstone_dust', 1: 'glowstone_dust' }), put({ 0: 'slime_ball', 1: 'glowstone_dust', 2: 'stick' }), put({ 0: 'slime_ball', 4: 'glowstone_dust', 8: 'slime_ball' }),
+      put({ 0: 'slime_ball', 1: 'redstone_block' }), put({ 3: 'glowstone_dust', 4: 'sugar' }), put({})].forEach((grid, n) => assert.strictEqual(f.filter(r => matches(r, grid)).length, 0, 'wrong contents ' + n + ' craft nothing'));
+    // the redsteel recipes are not disturbed: an ingot recipe (8 redstone blocks around an iron block) still matches, and does not match the fermented layouts
+    const ingot = R.recipes.find(r => r.out.item.name === 'netherbrick' && r.w === 3 && r.h === 3); assert.ok(matches(ingot, [['redstone_block', 'redstone_block', 'redstone_block'], ['redstone_block', 'iron_block', 'redstone_block'], ['redstone_block', 'redstone_block', 'redstone_block']]));
   });
   // it is a product like the others, in ONE listing line; the other two shapes are not products
-  assert.deepStrictEqual(m.costOf(m.findRecipe('fermented')), { slime_ball: 1, glowstone_dust: 1 }); assert.strictEqual(m.findRecipe('fermented_up'), null); assert.strictEqual(m.findRecipe('fermented_down'), null);
-  g.type('/forge'); const lines = g.plain(); assert.ok(lines.some(l => / fermented: 1 slime_ball, 1 glowstone_dust {2}\[SG\]/.test(l)), lines.join('|')); assert.ok(!lines.some(l => /fermented_(up|down)/.test(l)), 'the other shapes are not listed');
-  assert.ok(lines.some(l => /Fermented Glowstone: a slimeball and a glowstone dust, any way round in the crafting grid \(or \/forge fermented\)\. Painted lime\..*highest level a potion can carry \(128\)/.test(l)), 'the listing says what it is for');
+  assert.deepStrictEqual(m.costOf(m.findRecipe('fermented')), { slime_ball: 1, glowstone_dust: 1 }); [1, 2, 7, 13].forEach(n => assert.strictEqual(m.findRecipe('fermented_' + n), null, 'the other layouts are not products'));
+  g.type('/forge'); const lines = g.plain(); assert.ok(lines.some(l => / fermented: 1 slime_ball, 1 glowstone_dust {2}\[SG\]/.test(l)), lines.join('|')); assert.ok(!lines.some(l => /fermented_\d/.test(l)), 'the other layouts are not listed');
+  assert.ok(lines.some(l => /Fermented Glowstone: a slimeball and a glowstone dust, anywhere in the crafting grid, next to each other or not \(or \/forge fermented\)\. Painted lime\..*highest level a potion can carry \(128\)/.test(l)), 'the listing says what it is for');
   // the /give fallback (numeric id of sugar), within 100 characters, no section sign
   const c = m.giveCommand(m.findRecipe('fermented'), 2); assert.ok(c.ok && c.len <= 100 && c.cmd.indexOf(SEC) < 0); assert.strictEqual(c.cmd, '/give @p 353 2 0 {display:{Name:"Fermented Glowstone"},FermentedGlowstone:1b}');
   // the unknown shapes are never "ingredients" of the costs listing: the inventory scan reads slime_ball and glowstone_dust too
-  assert.ok(m.RECIPES.filter(r => r.hidden).length === 2 && m.RECIPES.filter(r => !r.hidden).length === 13);
-  console.log('v16: Fermented Glowstone: three crafting shapes (client and server), built on sugar with the hidden marker and only a name, one listing line, /give fallback, costs: ok');
+  assert.ok(m.RECIPES.filter(r => r.hidden).length === 13 && m.RECIPES.filter(r => !r.hidden).length === 13, 'one listed Fermented Glowstone and 13 more layouts that are not listed');
+  assert.strictEqual(m.RECIPES.length, 26);
+  console.log('v17: Fermented Glowstone: 14 crafting layouts (client and server; all 72 ways to lay a slimeball and a glowstone dust in the table craft it, each in exactly one layout, nothing else does), built on sugar with the hidden marker and only a name, one listing line, /give fallback, costs: ok');
 }
 // the lime paint: only Fermented Glowstone, red stays red, plain sugar is plain, the name is read once
 {
@@ -831,4 +860,4 @@ console.log('REDSTEEL TEST: PASSED');
   g.type('/forge tint on'); assert.strictEqual(draw(stack(SEC + 'eFermented Glowstone', true, SUGAR)).color, LIME, 'on again');
   console.log('v16: lime paint: Fermented Glowstone only (draw and colour hook), red items stay red, plain sugar plain, explicit colours kept, name read once, off/on: ok');
 }
-console.log('REDSTEEL v16 TESTS: PASSED');
+console.log('REDSTEEL v17 TESTS: PASSED');

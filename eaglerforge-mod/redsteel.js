@@ -43,7 +43,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v16";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v17";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -54,6 +54,34 @@
   // ======================================================================================================
   var INGOT_ITEM = "netherbrick";
   var FERMENTED_OUT = { base: "sugar", name: "Fermented Glowstone", color: "e", marker: "FermentedGlowstone" };
+  /** Every way a slimeball (S) and a glowstone dust (G) can lie in a 3x3 crafting grid, as rows of a shaped recipe. A shaped recipe needs the exact layout, so "any arrangement" means one recipe per layout: next to each other,
+   *  above each other, diagonal, with a gap. The game mirrors a shaped recipe sideways by itself, so a layout and its mirror image are counted once. The first one is "SG". 14 layouts. */
+  function fermentedShapes() {
+    var seen = {}, out = [], x1, y1, x2, y2;
+    function rowsOf(cells) {
+      var minx = 9, miny = 9, maxx = -1, maxy = -1, rows = [], x, y, r, c, k;
+      for (k = 0; k < cells.length; k++) { c = cells[k]; if (c.x < minx) minx = c.x; if (c.y < miny) miny = c.y; if (c.x > maxx) maxx = c.x; if (c.y > maxy) maxy = c.y; }
+      for (y = miny; y <= maxy; y++) {
+        r = "";
+        for (x = minx; x <= maxx; x++) { c = " "; for (k = 0; k < cells.length; k++) if (cells[k].x === x && cells[k].y === y) c = cells[k].ch; r += c; }
+        rows.push(r);
+      }
+      return rows;
+    }
+    function mirror(rows) { return rows.map(function (r) { return r.split("").reverse().join(""); }); }
+    for (y1 = 0; y1 < 3; y1++) for (x1 = 0; x1 < 3; x1++) for (y2 = 0; y2 < 3; y2++) for (x2 = 0; x2 < 3; x2++) {
+      if (x1 === x2 && y1 === y2) continue;
+      var rows = rowsOf([{ x: x1, y: y1, ch: "S" }, { x: x2, y: y2, ch: "G" }]), k1 = rows.join("|"), k2 = mirror(rows).join("|");
+      if (seen[k1] || seen[k2]) continue;
+      seen[k1] = true; out.push(rows);
+    }
+    return out;
+  }
+  var FERMENTED_RECIPES = fermentedShapes().map(function (rows, n) {
+    var r = { key: n === 0 ? "fermented" : "fermented_" + n, rows: rows, ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT };
+    if (n > 0) r.hidden = true;                          /* the same recipe in another layout: not listed, not a /forge product */
+    return r;
+  });
   var RECIPES = [
     { key: "ingot", rows: ["RRR", "RIR", "RRR"], ing: { R: "redstone_block", I: "iron_block" },
       out: { base: INGOT_ITEM, name: "Redsteel Ingot", color: "c" } },
@@ -98,15 +126,11 @@
        tag (RedsteelBlock:1b) tells a Redsteel Block from a plain red sandstone item, so /forge unblock can take back exactly these. There is NO reverse crafting recipe: recipes
        ignore NBT, so any red sandstone would be accepted. */
     { key: "block", rows: ["III", "III", "III"], ing: { I: "@ingot" },
-      out: { base: "red_sandstone", meta: 2, name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } },
-    /* FERMENTED GLOWSTONE (the ingredient that Brewing+ turns into "level 128, the most a potion can carry"): a slimeball and a glowstone dust, any way round, anywhere in the crafting grid.
-       Built on SUGAR: of all the potion ingredients it is the one that does nothing to a potion that already has an effect (the game lets sugar change only an AWKWARD potion), so the game's own
-       brewing leaves it alone and Brewing+ can take over; and it is white, so the lime paint (see TINT_LIME) shows. A hidden marker tag tells it from plain sugar. The three entries are the SAME recipe
-       in the three shapes a crafting grid can show: "SG" also matches "GS" (the game mirrors a shaped recipe sideways), and S above G and G above S are two more. Only the first is listed. */
-    { key: "fermented", rows: ["SG"], ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT },
-    { key: "fermented_up", hidden: true, rows: ["S", "G"], ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT },
-    { key: "fermented_down", hidden: true, rows: ["G", "S"], ing: { S: "slime_ball", G: "glowstone_dust" }, out: FERMENTED_OUT }
-  ];
+      out: { base: "red_sandstone", meta: 2, name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } }
+    /* FERMENTED GLOWSTONE (the ingredient that Brewing+ turns into "level 128, the most a potion can carry"): a slimeball and a glowstone dust, ANYWHERE in the crafting grid: next to each other, above each other,
+       diagonal or with a gap (14 layouts, generated: see fermentedShapes). Built on SUGAR: of all the potion ingredients it is the one that does nothing to a potion that already has an effect (the game lets sugar
+       change only an AWKWARD potion), so the game's own brewing leaves it alone and Brewing+ can take over; and it is white, so the lime paint (see TINT_LIME) shows. A hidden marker tag tells it from plain sugar. */
+  ].concat(FERMENTED_RECIPES);
   // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
   var ITEM_IDS = { netherbrick: 405, golden_sword: 283, iron_shovel: 256, iron_axe: 258, iron_hoe: 292,
     bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, red_sandstone: 179, redstone_block: 152, sugar: 353 };
@@ -1138,7 +1162,7 @@
         say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
       });
       say(S + "7Redsteel Block: 9 ingots (a full 3x3). It is a block of smooth red sandstone (painted red in your hand): the redsteel portal in realm.js needs exactly these, plain redstone blocks do not work. /forge unblock [n] gives 9 ingots per block back.");
-      say(S + "7Fermented Glowstone: a slimeball and a glowstone dust, any way round in the crafting grid (or /forge fermented). Painted lime. As the ingredient in a brewing stand with Brewing+ it sets a potion to the highest level a potion can carry (128) in one 20-second round.");
+      say(S + "7Fermented Glowstone: a slimeball and a glowstone dust, anywhere in the crafting grid, next to each other or not (or /forge fermented). Painted lime. As the ingredient in a brewing stand with Brewing+ it sets a potion to the highest level a potion can carry (128) in one 20-second round.");
       say(S + "7Tools and bow: red, no enchantments (no shimmer). Holding a pickaxe, axe, shovel or hoe gives Haste. The bow shoots like any bow (Power would be an enchantment). Iron cannot mine obsidian.");
       say(S + "7Armour: iron model, no enchantments (no shimmer), +100 max health per piece (420 in all). All four worn = Resistance V + Regeneration III + Water Breathing. /forge bonus off, /forge heal.");
       say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
