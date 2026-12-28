@@ -1,0 +1,23 @@
+{
+ "case8setup": [
+  "Replaced slot 0 with 1 * [Potion of Regeneration]"
+ ],
+ "case8_t0": "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]",
+ "case8_t10": "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]",
+ "case8_t20": "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]",
+ "case8_t30": "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]",
+ "case8_t40": "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]",
+ "case8_t50": "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]",
+ "give": [
+  "Given [Potion of Leaping] * 1 to YeelerEagl2443"
+ ],
+ "tooltip": [
+  {
+   "slot": 0,
+   "dmg": 8235,
+   "name": "Potion of Leaping",
+   "tooltip": "getTooltip ERR TypeError: s.getTooltip is not a function"
+  }
+ ],
+ "effects": []
+}
