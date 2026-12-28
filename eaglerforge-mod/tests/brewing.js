@@ -1,4 +1,4 @@
-// Brewing+ v3 (brewing.js): glowstone dust raises a potion one level per brewing round. The server part is run against a stand-in for the game's own objects (real method names: getStackInSlot, getMetadata,
+// Brewing+ v4 (brewing.js): glowstone dust raises a potion one level per brewing round. The server part is run against a stand-in for the game's own objects (real method names: getStackInSlot, getMetadata,
 // setItemDamage, getTagCompound, setByte, getTagList, getField, setField ...) AND for the game's own TileEntityBrewingStand.update (the private canBrew / brewPotions logic, with the game's own formulas),
 // hooked the way the mod finds it (the hook table entry whose name ends in _TileEntityBrewingStand_update).
 const assert = require('assert'), path = require('path'), vm = require('vm');
@@ -7,30 +7,37 @@ delete global.ModAPI;
 const M = require(FILE);                                            // no ModAPI yet: exports the pure parts and the server function
 
 // ---------------------------------------------------------------- the stand-in for the game's objects
+// MEASURED in the real game (realgame/BREWING-REPORT.md): ModAPI.util.wrap(x) of something that is ALREADY wrapped (every method of a wrapped object hands out wrapped objects) returns an object WITHOUT methods;
+// a wrapped object has getRef(), a raw one does not. Here: every game object below is a wrapped object, getRef() gives the raw token { __w: the wrapped object }, and wrap() behaves like the real one.
+const unraw = (t) => (t && t.__w ? t.__w : t);
 class NBT {
   constructor() { this.m = new Map(); }
   setByte(k, v) { this.m.set(k, { t: 'b', v }); } getByte(k) { const e = this.m.get(k); return e ? e.v : 0; }
   setInteger(k, v) { this.m.set(k, { t: 'i', v }); } getInteger(k) { const e = this.m.get(k); return e ? e.v : 0; }
-  setTag(k, v) { this.m.set(k, { t: v instanceof NList ? 'l' : 'c', v }); }
+  setTag(k, v) { v = unraw(v); this.m.set(k, { t: v instanceof NList ? 'l' : 'c', v }); }
   hasKey(k, type) { const e = this.m.get(k); return !!e && (type === 9 ? e.t === 'l' : type === 10 ? e.t === 'c' : true); }
   getTagList(k) { const e = this.m.get(k); return e && e.t === 'l' ? e.v : new NList(); }
   getCompoundTag(k) { const e = this.m.get(k); return e && e.t === 'c' ? e.v : new NBT(); }
 }
-class NList { constructor() { this.a = []; } appendTag(t) { this.a.push(t); } tagCount() { return this.a.length; } getCompoundTagAt(i) { return this.a[i]; } }
+class NList { constructor() { this.a = []; } appendTag(t) { this.a.push(unraw(t)); } tagCount() { return this.a.length; } getCompoundTagAt(i) { return this.a[i]; } }
 class NStr { constructor(s) { this.s = s; } }
+const REF = { getRef() { return this._raw || (this._raw = { __w: this }); } };
+[NBT, NList, NStr].forEach(C => Object.assign(C.prototype, REF));
 const UNLOC = { potion: 'item.potion', glowstone_dust: 'item.yellowDust', redstone: 'item.redstone', sugar: 'item.sugar', nether_wart: 'item.netherStalkSeeds', gunpowder: 'item.sulphur', glass_bottle: 'item.glassBottle', apple: 'item.apple' };
-const ITEMS = {}; Object.keys(UNLOC).forEach(n => { ITEMS[n] = { name: n, unloc: UNLOC[n] }; });
+const ITEMS = {}; Object.keys(UNLOC).forEach(n => { ITEMS[n] = Object.assign({ name: n, unloc: UNLOC[n] }, REF); });
 class Stack {
   constructor(item, n, meta) { this.item = item; this.stackSize = n; this.meta = meta || 0; this.tag = null; }
   getItem() { return this.item; } getMetadata() { return this.meta; } getItemDamage() { return this.meta; } setItemDamage(d) { this.meta = d; } getUnlocalizedName() { return this.item.unloc; }
-  hasTagCompound() { return !!this.tag; } getTagCompound() { return this.tag; } setTagCompound(t) { this.tag = t; }
+  hasTagCompound() { return !!this.tag; } getTagCompound() { return this.tag; } setTagCompound(t) { this.tag = unraw(t); }
   splitStack(n) { this.stackSize -= n; return new Stack(this.item, n, this.meta); }
 }
+Object.assign(Stack.prototype, REF);
 class Stand {
   constructor() { this.slots = [null, null, null, null]; this.brewTime = 0; this.ingredientItem = null; this.dirty = 0; }
   getStackInSlot(i) { return this.slots[i]; } setInventorySlotContents(i, s) { this.slots[i] = s; }
   getField(id) { return id === 0 ? this.brewTime : 0; } setField(id, v) { if (id === 0) this.brewTime = v; } markDirty() { this.dirty++; }
 }
+Object.assign(Stand.prototype, REF);
 // the base game's potions: damage value -> effects [id, amplifier, duration in ticks]. Fire resistance has no level II: the "II" potion (8227) has the very same effect.
 const E = {
   8193: [[10, 0, 900]], 8225: [[10, 1, 450]], 8257: [[10, 0, 1800]], 16385: [[10, 0, 675]], 16417: [[10, 1, 338]],
@@ -41,7 +48,7 @@ const cache = {};
 const effList = (meta) => { if (!(meta in cache)) cache[meta] = E[meta] ? E[meta].map(x => x.slice()) : null; return cache[meta]; };       // the game's effect cache: the same list for the same damage value
 const jlist = (a) => ({ size: () => a.length, get: (i) => a[i] });
 // MEASURED in the real game: a PotionEffect has the fields potionID, amplifier, duration and getAmplifier()/getDuration(), but NO getPotionID() (the compiler drops methods nothing calls). o.oldEffects = the other shape: methods only.
-const effJava = (meta, o) => { const l = effList(meta); return l ? jlist(l.map(x => (o && o.oldEffects) ? { getPotionID: () => x[0], getAmplifier: () => x[1], getDuration: () => x[2] } : { potionID: x[0], amplifier: x[1], duration: x[2], getAmplifier: () => x[1], getDuration: () => x[2] })) : null; };
+const effJava = (meta, o) => { const l = effList(meta); return l ? jlist(l.map(x => (o && o.oldEffects) ? { getPotionID: () => x[0], getAmplifier: () => x[1], getDuration: () => x[2], getRef() { return { __w: this }; } } : { potionID: x[0], amplifier: x[1], duration: x[2], getAmplifier: () => x[1], getDuration: () => x[2], getRef() { return { __w: this }; } })) : null; };
 const sameList = (a, b) => a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b));
 /** the game's own ingredient rules, as far as they matter here (the new damage value) */
 function vanilla(meta, name) {
@@ -96,19 +103,19 @@ function server(o) {
   ITEMS.potion.getEffects1 = o.noGE1 ? undefined : (meta) => effJava(meta, o);
   ITEMS.potion.getEffects = o.noGE ? undefined : (meta) => effJava(meta, o);
   const classes = {
-    'net.minecraft.nbt.NBTTagCompound': { constructors: [function () { return new NBT(); }] },
-    'net.minecraft.nbt.NBTTagList': o.noList ? { constructors: [function () { throw new Error('no lists today'); }] } : { constructors: [function () { return new NList(); }] },
-    'net.minecraft.nbt.NBTTagString': o.noString ? { constructors: [] } : { constructors: [function (s) { return new NStr(s); }] },
+    'net.minecraft.nbt.NBTTagCompound': { constructors: [function () { return new NBT().getRef(); }] },
+    'net.minecraft.nbt.NBTTagList': o.noList ? { constructors: [function () { throw new Error('no lists today'); }] } : { constructors: [function () { return new NList().getRef(); }] },
+    'net.minecraft.nbt.NBTTagString': o.noString ? { constructors: [] } : { constructors: [function (s) { return new NStr(s).getRef(); }] },
     'net.minecraft.potion.PotionHelper': o.noStatic ? { staticMethods: {} } : { staticMethods: { getPotionEffects: { method: (meta, flag) => o.badStatic ? jlist([{ potionID: 99, amplifier: 5, duration: 1, getAmplifier: () => 5, getDuration: () => 1 }]) : effJava(meta, o) } } },
     'net.minecraft.util.ChatComponentText': { constructors: [function (t) { return { text: t }; }] },
   };
   const items = o.noItems ? {} : Object.assign({}, ITEMS);
-  const api = { flavour: 'injector', util: { wrap: x => x, str: s => s, unstr: s => s }, items: items, hooks: o.noTable ? undefined : { methods: H },
+  const api = { flavour: 'injector', util: { wrap: x => (x && typeof x.getRef === 'function') ? {} : unraw(x), str: s => s, unstr: s => s }, items: items, hooks: o.noTable ? undefined : { methods: H },
     reflect: { getClassById: id => classes[id] || null }, addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); } };
   return { H, api, chat, listeners, fire: (n, ev) => (listeners[n] || []).forEach(f => f(ev)) };
 }
 /** run the server function in a world (fresh guard each time) */
-function start(o) { const w = server(o); delete globalThis.__brewPlus3; global.ModAPI = w.api; M.brewServerMain({ maxAmp: M.MAX_AMP, round: M.ROUND_TICKS }); w.state = () => globalThis.__brewPlus3; return w; }
+function start(o) { const w = server(o); delete globalThis.__brewPlus4; global.ModAPI = w.api; M.brewServerMain({ maxAmp: M.MAX_AMP, round: M.ROUND_TICKS }); w.state = () => globalThis.__brewPlus4; return w; }
 const potion = (meta, n) => new Stack(ITEMS.potion, n || 1, meta);
 const customPotion = (meta, effects) => { const p = potion(meta); const t = new NBT(), l = new NList(); effects.forEach(([id, a, d]) => { const c = new NBT(); c.setByte('Id', id); c.setByte('Amplifier', a); c.setInteger('Duration', d); l.appendTag(c); }); t.setTag('CustomPotionEffects', l); p.setTagCompound(t); return p; };
 const standOf = (slots, ing) => { const s = new Stand(); slots.forEach((p, i) => { s.slots[i] = p; }); s.slots[3] = ing ? new Stack(ITEMS[ing[0]], ing[1], 0) : null; return s; };
@@ -129,16 +136,16 @@ const ROUND = M.ROUND_TICKS;
   assert.ok(/"round":400/.test(src) && /"maxAmp":127/.test(src));
   // it runs on its own, outside everything else in the file (a variable from outside would be a ReferenceError that the function swallows: nothing would be hooked)
   const w = server(); const ctx = vm.createContext({ ModAPI: w.api, console }); vm.runInContext(src, ctx);
-  assert.ok(w.H[UPDATE].__brewPlus3, 'the standalone text hooks the game'); assert.strictEqual(vm.runInContext('globalThis.__brewPlus3.state', ctx), 'done');
+  assert.ok(w.H[UPDATE].__brewPlus4, 'the standalone text hooks the game'); assert.strictEqual(vm.runInContext('globalThis.__brewPlus4.state', ctx), 'done');
   // and it works standing alone (the whole flow inside that one world)
   const stand = standOf([potion(8225)], ['glowstone_dust', 1]); run(w, stand, ROUND + 20); assert.ok(hasCustom(stand.slots[0]), 'the standalone text raised a potion');
   console.log('1. the numerals (I ... CXXVIII ... MMMCMXCIX, anything else stays as it is); the worker text has no backslash, backtick, // or section sign and works standing alone: ok');
 }
 // ---------------------------------------------------------------- 2. hooking: found by the end of the name, wrapped once, the game's own update first, said honestly, retried
 {
-  let w = start(); assert.deepStrictEqual(w.state().hooked, [UPDATE]); assert.strictEqual(w.state().state, 'done'); assert.ok(w.H[UPDATE].__brewPlus3);
+  let w = start(); assert.deepStrictEqual(w.state().hooked, [UPDATE]); assert.strictEqual(w.state().state, 'done'); assert.ok(w.H[UPDATE].__brewPlus4);
   // the same server function a second time (a second copy of the code): not wrapped twice
-  const before = w.H[UPDATE]; delete globalThis.__brewPlus3; global.ModAPI = w.api; M.brewServerMain({ maxAmp: 127, round: 400 }); assert.strictEqual(w.H[UPDATE], before, 'no second wrapper');
+  const before = w.H[UPDATE]; delete globalThis.__brewPlus4; global.ModAPI = w.api; M.brewServerMain({ maxAmp: 127, round: 400 }); assert.strictEqual(w.H[UPDATE], before, 'no second wrapper');
   // the game's own update runs FIRST, gets the very same arguments, and its answer is passed on
   const seen = []; w = start({ update: function (stand, extra) { seen.push([stand, extra]); return 42; } }); const stand0 = standOf([potion(8235)], ['glowstone_dust', 2]);
   assert.strictEqual(w.H[UPDATE](stand0, 'x'), 42, 'the game\'s answer'); assert.strictEqual(seen[0][0], stand0); assert.strictEqual(seen[0][1], 'x');
@@ -149,15 +156,15 @@ const ROUND = M.ROUND_TICKS;
   // a similar name is not it
   w = start({ noHooks: true, extraKeys: { nmt_TileEntityBrewingStand_updateX: vanillaUpdate, nmt_TileEntityFurnace_update: vanillaUpdate } }); assert.strictEqual(w.state().state, 'failed'); assert.deepStrictEqual(w.state().hooked, []);
   // not there: said, with the keys that do mention a brewing stand; tried again at the next server start
-  const w2 = server({ noHooks: true, extraKeys: { nmt_TileEntityBrewingStand_getField: function () {}, nmt_TileEntityBrewingStand_brewPotions: function () {} } }); delete globalThis.__brewPlus3; global.ModAPI = w2.api; M.brewServerMain({ maxAmp: 127, round: 400 });
-  assert.strictEqual(globalThis.__brewPlus3.state, 'failed'); let r = reply(w2); assert.ok(r.ev.preventDefault); assert.strictEqual(r.lines.length, 4, 'four lines');
+  const w2 = server({ noHooks: true, extraKeys: { nmt_TileEntityBrewingStand_getField: function () {}, nmt_TileEntityBrewingStand_brewPotions: function () {} } }); delete globalThis.__brewPlus4; global.ModAPI = w2.api; M.brewServerMain({ maxAmp: 127, round: 400 });
+  assert.strictEqual(globalThis.__brewPlus4.state, 'failed'); let r = reply(w2); assert.ok(r.ev.preventDefault); assert.strictEqual(r.lines.length, 4, 'four lines');
   assert.strictEqual(r.lines[0], 'Brewing+ server check: NOT hooked (not found: a hook ending in _TileEntityBrewingStand_update; brewing stand keys: nmt_TileEntityBrewingStand_getField, nmt_TileEntityBrewingStand_brewPotions)');
-  w2.H[UPDATE] = vanillaUpdate; w2.fire('serverstart', {}); assert.strictEqual(globalThis.__brewPlus3.state, 'done', 'found on the next start'); assert.ok(w2.H[UPDATE].__brewPlus3);
+  w2.H[UPDATE] = vanillaUpdate; w2.fire('serverstart', {}); assert.strictEqual(globalThis.__brewPlus4.state, 'done', 'found on the next start'); assert.ok(w2.H[UPDATE].__brewPlus4);
   // no hook table at all
-  const w3 = server({ noTable: true }); delete globalThis.__brewPlus3; global.ModAPI = w3.api; M.brewServerMain({ maxAmp: 127, round: 400 }); assert.ok(/no hook table/.test(globalThis.__brewPlus3.err)); r = reply(w3); assert.ok(/^Brewing\+ server check: NOT hooked \(no hook table; brewing stand keys: none\)/.test(r.lines[0]), r.lines[0]);
+  const w3 = server({ noTable: true }); delete globalThis.__brewPlus4; global.ModAPI = w3.api; M.brewServerMain({ maxAmp: 127, round: 400 }); assert.ok(/no hook table/.test(globalThis.__brewPlus4.err)); r = reply(w3); assert.ok(/^Brewing\+ server check: NOT hooked \(no hook table; brewing stand keys: none\)/.test(r.lines[0]), r.lines[0]);
   // the short answer (what the mod asks by itself five seconds after you join a world): ONE line, green when ready, red when not
   w = start(); r = reply(w, 'short'); assert.ok(r.ev.preventDefault); assert.deepStrictEqual(r.lines, ['\u00a7aBrewing+ is ready: it watches every brewing stand.'], 'one green line');
-  const w4 = server({ noHooks: true }); delete globalThis.__brewPlus3; global.ModAPI = w4.api; M.brewServerMain({ maxAmp: 127, round: 400 }); r = reply(w4, 'short');
+  const w4 = server({ noHooks: true }); delete globalThis.__brewPlus4; global.ModAPI = w4.api; M.brewServerMain({ maxAmp: 127, round: 400 }); r = reply(w4, 'short');
   assert.deepStrictEqual(r.lines, ['\u00a7cBrewing+ is NOT ready: not found: a hook ending in _TileEntityBrewingStand_update. Type /brewing and tell Claude what it says.'], 'one red line saying what to do');
   w = start({ noStatic: true, noGE1: true, noGE: true }); const sad = standOf([potion(8235)], ['glowstone_dust', 1]); run(w, sad, 3 * ROUND); r = reply(w, 'short'); assert.strictEqual(r.lines.length, 1);
   assert.ok(/^\u00a7aBrewing\+ is ready: it watches every brewing stand\.\u00a7e \(last problem: reading a potion's effects: no way to read/.test(r.lines[0]), r.lines[0]);
@@ -303,7 +310,7 @@ const ROUND = M.ROUND_TICKS;
 }
 // ---------------------------------------------------------------- 7. the client part: the box, the queued server code, /brewing, the numerals
 function client(o) {
-  o = o || {}; delete require.cache[FILE]; delete globalThis.__brewPlus3;
+  o = o || {}; delete require.cache[FILE]; delete globalThis.__brewPlus4;
   const R = { chat: [], sent: [], banners: [], appended: [], listeners: {}, hooks: o.hooks || {}, timers: [] };
   const ds = o.noDs ? undefined : { _wasUsed: !!o.late, _data: [], appendCode(c) { this.appended.push(c); this._data.push(c); }, appended: R.appended };
   R.ds = ds;
@@ -317,7 +324,7 @@ function client(o) {
   return R;
 }
 {
-  let c = client(); assert.ok(c.banners.some(b => /Brewing\+ v3 loaded\. Glowstone dust raises a potion one level in a brewing stand\./.test(b.text) && /#2e7d32/.test(b.css)));
+  let c = client(); assert.ok(c.banners.some(b => /Brewing\+ v4 loaded\. Glowstone dust raises a potion one level in a brewing stand\./.test(b.text) && /#2e7d32/.test(b.css)));
   assert.strictEqual(c.appended.length, 1, 'the server code is queued once'); assert.strictEqual(c.appended[0], M.serverSource()); assert.ok(!c.appended[0].includes('require('), 'no outside references');
   let ev = c.type('/brewing'); assert.strictEqual(ev.preventDefault, true); assert.ok(c.plain().some(t => /Server part: queued \(\d+ chars\) for the server worker\./.test(t)), c.plain().join('|')); assert.ok(c.plain().some(t => /Level numerals: not found/.test(t)));
   assert.deepStrictEqual(c.sent, ['/brewcheck'], 'the server is asked what it found'); assert.ok(c.plain().some(t => /Asking the server what it found \(four lines follow/.test(t))); assert.ok(c.plain().some(t => /the game makes level II with the first glowstone dust/.test(t)));
@@ -334,9 +341,9 @@ function client(o) {
   // a new world: the code is queued again once the old world is left
   c = client({ late: true }); c.ds._data.length = 0; c.fire('update'); global.ModAPI.player = undefined; c.fire('update'); assert.strictEqual(c.ds._data.length, 1, 'queued again after leaving the world'); c.fire('update'); c.fire('update'); assert.strictEqual(c.ds._data.length, 1, 'but only once'); global.ModAPI.player = {}; c.fire('update'); global.ModAPI.player = undefined; c.fire('update'); assert.strictEqual(c.ds._data.length, 1, 'a second visit to a world with the code still queued does not queue it a second time'); c.type('/brewing'); assert.ok(c.plain().some(t => /\(queued again 1x\)/.test(t)));
   // loaded twice (the old v1 entry still in the list): said clearly, the second copy does not start
-  c = client({ window: { __brewPlusRunning: 'v2' } }); assert.ok(c.banners.some(b => /Brewing\+ is loaded TWICE \(v2 is already running, and this is v3\): in Mods delete the OLD Brewing\+ entry \(the one whose link does not end in \?v=3\)/.test(b.text) && /#b71c1c/.test(b.css))); assert.deepStrictEqual(Object.keys(c.listeners), ['update'], 'the second copy listens to nothing but the world join (to say it in the chat)'); assert.strictEqual(c.appended.length, 0, 'it queues no server code'); assert.strictEqual(c.sent.length, 0);
-  c.fire('update'); assert.strictEqual(c.plain().filter(t => /Brewing\+ v3 did NOT start: Brewing\+ v2 is also in your Mods list and runs instead, so potions will not go past level II\. In Mods click Clear All Mods/.test(t)).length, 1, 'said in the chat when you are in a world: ' + c.plain().join('|')); c.fire('update'); c.fire('update'); assert.strictEqual(c.plain().length, 1, 'once'); assert.deepStrictEqual(c.sent, [], 'and it does not ask the server anything');
-  c = client({ window: { __brewPlusRunning: 'v2' }, out: true }); c.fire('update'); assert.deepStrictEqual(c.plain(), [], 'not in a world: nothing yet'); global.ModAPI.player = {}; global.ModAPI.world = {}; c.fire('update'); assert.strictEqual(c.plain().length, 1, 'the moment you are');
+  c = client({ window: { __brewPlusRunning: 'v3' } }); assert.ok(c.banners.some(b => /Brewing\+ is loaded TWICE \(v3 is already running, and this is v4\): in Mods delete the OLD Brewing\+ entry \(the one whose link does not end in \?v=4\)/.test(b.text) && /#b71c1c/.test(b.css))); assert.deepStrictEqual(Object.keys(c.listeners), ['update'], 'the second copy listens to nothing but the world join (to say it in the chat)'); assert.strictEqual(c.appended.length, 0, 'it queues no server code'); assert.strictEqual(c.sent.length, 0);
+  c.fire('update'); assert.strictEqual(c.plain().filter(t => /Brewing\+ v4 did NOT start: Brewing\+ v3 is also in your Mods list and runs instead, so potions will not go past level II\. In Mods click Clear All Mods/.test(t)).length, 1, 'said in the chat when you are in a world: ' + c.plain().join('|')); c.fire('update'); c.fire('update'); assert.strictEqual(c.plain().length, 1, 'once'); assert.deepStrictEqual(c.sent, [], 'and it does not ask the server anything');
+  c = client({ window: { __brewPlusRunning: 'v3' }, out: true }); c.fire('update'); assert.deepStrictEqual(c.plain(), [], 'not in a world: nothing yet'); global.ModAPI.player = {}; global.ModAPI.world = {}; c.fire('update'); assert.strictEqual(c.plain().length, 1, 'the moment you are');
   // not the Injector
   delete require.cache[FILE]; global.document = { body: { appendChild(e) { c.banners.push({ text: e.textContent }); } }, createElement: () => ({ style: {}, textContent: '' }) }; c.banners.length = 0; global.ModAPI = { flavour: 'other' }; require(FILE); assert.ok(c.banners.some(b => /Brewing\+ cannot run here/.test(b.text)));
   console.log('7. the client: a green box, the server code queued once (and again for the next world, once), "too late" and "no appendCode" said, /brewing says it and asks the server, other commands untouched, a second copy (the old v1 entry) says what to delete and does not start, not the Injector = a red box: ok');

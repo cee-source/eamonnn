@@ -1,5 +1,5 @@
 /*
- * Brewing+ v3 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * Brewing+ v4 - an EaglerForge mod for EaglercraftX 1.8.8.
  *
  * GLOWSTONE DUST MAKES A POTION ONE LEVEL STRONGER EVERY TIME, WITHOUT A LIMIT.
  *   In a brewing stand the game itself makes level II with the first dust. Every further dust makes the potion one level stronger: III, IV, V ... up to level 128 (the game keeps the level in one byte).
@@ -20,10 +20,12 @@
  *   Items are recognised by the game's item objects, or by their unlocalized names (item.potion, item.yellowDust) when the objects cannot be compared.
  *   UNVERIFIED in the real game: the hook name (TileEntityBrewingStand.update), the NBT methods in the worker, the three ways of reading the effects. /brewing and /brewcheck say exactly which step failed.
  *
- * MEASURED IN THE REAL GAME (a helper ran v2 there; eaglerforge-mod/realgame/): the update hook is found and called for every stand (24,020 calls for 8 stands in 130 s); the game's own first level II, thick
+ * MEASURED IN THE REAL GAME (a helper ran v2 there; eaglerforge-mod/realgame/BREWING-REPORT.md): v2 had TWO bugs. (1) The game already hands out WRAPPED objects, and ModAPI.util.wrap() of a wrapped object gives
+ *   back an object without methods ("stack.getUnlocalizedName is not a function"): wrap() now leaves wrapped objects alone. (2) see below (getPotionID). The update hook is found and called for every stand (24,020 calls for 8 stands in 130 s); the game's own first level II, thick
  *   potions, extended potions and splash potions all happen as in the base game; PotionHelper.getPotionEffects(meta, 0) works and returns the effects, but a PotionEffect there has NO getPotionID() (the compiler drops
  *   methods nothing calls: v2 asked for it and gave up), only the fields potionID, amplifier, duration; ItemPotion.getEffects and getEffects1 do not exist; the items are recognised by their unlocalized names.
- *   v3 reads the fields first and the methods as a second way, for the effects and for the potion's damage value.
+ *   v4 has both fixes (v3 had only the second one and still stopped at level II in the real game): wrap() leaves wrapped objects alone, and a number is read from the fields first and the methods as a second way, for
+ *   the effects and for the potion's damage value.
  *
  * Levels above IV: the game has no words for them ("potion.potency.4" would show); a hook on StatCollector.translateToLocal turns those into numerals (V, VI, ... CXXVIII).
  *
@@ -40,7 +42,7 @@
   "use strict";
 
   var S = "\u00a7";
-  var VERSION = "v3";
+  var VERSION = "v4";
   var MAX_AMP = 127;                       /* a potion effect's amplifier is a BYTE in the game's data: level 128 is the top */
   var ROUND_TICKS = 400;                   /* a brewing round, as in the game: 20 seconds */
 
@@ -61,13 +63,15 @@
   function brewServerMain(spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__brewPlus3) return;
-      var st = G.__brewPlus3 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, raised: 0, maxed: 0, loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
+      if (G.__brewPlus4) return;
+      var st = G.__brewPlus4 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, raised: 0, maxed: 0, loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
       var MAXAMP = spec.maxAmp, ROUND = spec.round, SUFFIX = "_TileEntityBrewingStand_update";
       var states = new WeakMap(), step = "";
       function at(name) { step = name; }
       function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
-      function wrap(o) { try { return ModAPI.util.wrap(o) || o; } catch (e) { return o; } }
+      /* MEASURED in the real game: the game already hands out WRAPPED objects (stand.getStackInSlot(i), list.get(i), stack.getTagCompound() ...), and ModAPI.util.wrap() of a wrapped object gives back an object
+         WITHOUT methods (the error is: stack.getUnlocalizedName is not a function). A wrapped object has getRef(), a raw one has not: only raw ones are wrapped. */
+      function wrap(o) { try { if (o && typeof o.getRef === "function") return o; return ModAPI.util.wrap(o) || o; } catch (e) { return o; } }
       function str(s) { var f = ModAPI.util.str || ModAPI.util.string; return f(s); }
       function jstr(x) { try { if (x == null) return ""; var r = raw(x); return typeof r === "string" ? r : String(ModAPI.util.unstr(r)); } catch (e) { return ""; } }
       function need(obj, name) { if (!obj || typeof obj[name] !== "function") throw new Error(name + " is missing"); return obj[name].bind(obj); }
@@ -287,14 +291,14 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= SUFFIX.length && k.slice(k.length - SUFFIX.length) === SUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus3) return;
+          if (orig.__brewPlus4) return;
           var w = function (self) {
             var r = orig.apply(this, arguments);                /* the game's own update, first, always */
             st.updates++;
             try { driver(self); } catch (e) { st.err = "driver: " + String(e && e.message || e).slice(0, 80); }
             return r;
           };
-          w.__brewPlus3 = true;
+          w.__brewPlus4 = true;
           H[k] = w; st.hooked.push(k);
         });
         return keys.length;
@@ -366,7 +370,7 @@
     if (typeof window !== "undefined") {
       if (window.__brewPlusRunning) {
         var older = String(window.__brewPlusRunning), shown = false;
-        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=3) and reload. This copy did not start.", false);
+        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=4) and reload. This copy did not start.", false);
         try { ModAPI.require("player"); } catch (e1) { /* optional */ }
         try { ModAPI.require("world"); } catch (e2) { /* optional */ }
         ModAPI.addEventListener("update", function () {                    /* the box is gone after 12 seconds: say it in the chat, once, when you are in a world */
