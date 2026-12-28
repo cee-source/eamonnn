@@ -1,5 +1,5 @@
 /*
- * Sky Realm v10 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
+ * Sky Realm v11 - an EaglerForge (Injector build) mod. One file, no dependencies, no network, no eval.
  *
  * WHAT IT ADDS: a "realm" in the sky, reached through a gate, with a PARKOUR COURSE of floating islands.
  *   You build a Sky Gate where you stand; the mod builds a main island 32 blocks above it (trees, lamps, animals, a loot chest, a return gate). From its east edge a
@@ -16,7 +16,7 @@
  *   SAFE MODE (on by default, /realm safe off): up in the realm you get Resistance V and Saturation, so a fall, a monster or hunger cannot hurt you.
  *
  * THE KITTEN ROOM (v7): at the end of the parkour, next to the finish island, there is a ROOM OF BEDROCK (11 long, 9 wide, 4 high inside; a 3-wide doorway in line with the finish island's
- *   middle; sea lanterns in the ceiling so nothing spawns in it) with a chest of raw fish and a KITTEN (a wild baby ocelot that stays a kitten for a very long time). It is built when you
+ *   middle; sea lanterns in the ceiling so nothing spawns in it; built as six faces, in pieces) with a chest of raw fish and a KITTEN (a wild baby ocelot that stays a kitten for a very long time). It is built when you
  *   come within 14 blocks of the finish island (never from farther: its far corner would be on land the game has not loaded). Tame the kitten like in vanilla (hold raw fish, stand still,
  *   right-click it with the fish; one try in three works). Once it is tamed, EVERY piece of fish you feed it gives you an AITHERIGHT SHARD (nether quartz named "Aitheright Shard", painted
  *   red and blue: the paint swaps between the two colours about twice a second, because a mod can only paint one colour at a time). A fed fish is noticed by hooking the game's "right-click a
@@ -32,6 +32,10 @@
  *   /realm lag           the LAG METER: how much of each game tick this mod's own code uses (and which part), how long the game itself takes between ticks, the worst stalls and what
  *                        this mod had just done (a command, or nothing); /realm lag reset starts it over. It says whether this mod is the slow thing or not.
  *   /realm off | on      switches the whole mod off (nothing is built, scanned, painted or counted; saved) and on again: the quick test of whether it is what lags
+ *   GENTLE BUILDING (v11): every big /fill is sent in pieces of at most 60 blocks (60 = about the point where the game stops sending changes block by block and re-sends whole chunk
+ *                        sections), and a light source (glowstone, sea lantern: each lights up a ball of 15 blocks all round) is paced like a big fill. The piece size LEARNS: when the game
+ *                        freezes for more than 0.7 s right after a build command it is halved (down to 8), after 15 calm commands it grows by 10 (up to 120); it is saved. /realm size shows
+ *                        or sets it (/realm size 20, /realm size auto, /realm size off = no splitting). While building, the top line shows the worst freeze so far.
  *   TWO COPIES: an old Mods entry that was not deleted loads an older Sky Realm next to this one, and then everything is done twice. Every mod's box now takes its own row at the top (so every
  *                        version can be read), and when another version's "Sky Realm vN loaded" box is on the page 2.5 s after the start, this copy switches itself off and says so.
  *   /realm report        opens a panel with everything the mod knows (click in it, Cmd+A, Cmd+C) to paste to Claude
@@ -58,7 +62,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "v10";
+  var VERSION = "v11";
   var S = String.fromCharCode(167);
   var MAX_CMD = 100;
   var RISE = 32;                                           /* the grass of the main island is this many blocks above the floor of the ground gate */
@@ -76,7 +80,7 @@
   var GATES_KEY = "realm.gates2", FLAG_KEY = "realm.feedbackOff", SAFE_KEY = "realm.safe";
   var ID_AIR = 0, ID_FLOWING_LAVA = 10, ID_LAVA = 11, ID_STAINED_GLASS = 95, ID_REDSTONE_BLOCK = 152, ID_REDSTEEL = 179;      /* the 1.8 block ids the portal looks at: 179 = red sandstone (a Redsteel Block), 152 = plain redstone (does NOT count) */
   var SAFE_EVERY_MS = 60000, SCAN_EVERY_MS = 500, ARM_MS = 8000;
-  var OFF_KEY = "realm.off", STALL_NOTE_MS = 250, SHARD_KEY = "realm.shards", KITTEN_SCAN_MS = 1000, SHARD_FLIP_MS = 600, SHARD_RED = 0xFFFF3C3C | 0, SHARD_BLUE = 0xFF4C7CFF | 0, CREATIVE_FEED_MS = 300;
+  var OFF_KEY = "realm.off", CAP_KEY = "realm.cap", CAPFIX_KEY = "realm.capfix", CAP_START = 60, CAP_MIN = 8, CAP_MAX = 120, LEARN_STALL_MS = 700, LEARN_CALM_MS = 150, LEARN_CALM_N = 15, LIGHT_WEIGHT = 40, STALL_NOTE_MS = 250, SHARD_KEY = "realm.shards", KITTEN_SCAN_MS = 1000, SHARD_FLIP_MS = 600, SHARD_RED = 0xFFFF3C3C | 0, SHARD_BLUE = 0xFF4C7CFF | 0, CREATIVE_FEED_MS = 300;
 
   /* ---------------------------------------------------------------- pure part: physics, the course, the commands (exported for tests) ---------- */
   function scaleFor(chunks) {
@@ -236,7 +240,12 @@
   function roomCommands(F, d, noKitten) {
     var R = roomFrame(F, d), at = R.at, y0 = R.y0, half = (ROOM_W - 1) / 2, c = [], a, b, ch;
     a = at(0, -half, y0); b = at(ROOM_L - 1, half, R.y1);
-    c.push(fill(a[0], a[1], a[2], b[0], b[1], b[2], "bedrock", "0 hollow"));
+    /* the six faces of the box (the inside is air already): floor, roof, the two long walls, the door wall, the far wall. One hollow fill of 594 blocks was the worst thing this mod asked of the game. */
+    [[0, -half, y0, ROOM_L - 1, half, y0], [0, -half, R.y1, ROOM_L - 1, half, R.y1], [0, -half, y0 + 1, ROOM_L - 1, -half, R.y1 - 1], [0, half, y0 + 1, ROOM_L - 1, half, R.y1 - 1],
+      [0, -half + 1, y0 + 1, 0, half - 1, R.y1 - 1], [ROOM_L - 1, -half + 1, y0 + 1, ROOM_L - 1, half - 1, R.y1 - 1]].forEach(function (f) {
+      var p1 = at(f[0], f[1], f[2]), p2 = at(f[3], f[4], f[5]);
+      c.push(fill(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], "bedrock"));
+    });
     a = at(0, -1, y0 + 1); b = at(0, 1, y0 + 3);
     c.push(fill(a[0], a[1], a[2], b[0], b[1], b[2], "air"));
     LAMPS.forEach(function (q) { var l = at(q[0], q[1], R.y1); c.push(setb(l[0], l[1], l[2], "sea_lantern")); });
@@ -435,7 +444,31 @@
     return b ? (Math.abs(b.x1 - b.x0) + 1) * (Math.abs(b.y1 - b.y0) + 1) * (Math.abs(b.z1 - b.z0) + 1) : 1;
   }
   /** How long (ms of real time) to wait after sending a command before the next one: the big fills are what makes the game stall, so they get the longest pause. */
-  function waitFor(cmd) { var n = blocksOf(cmd); return n >= 100 ? WAIT_HEAVY_MS : n >= 30 ? WAIT_MEDIUM_MS : WAIT_LIGHT_MS; }
+  function waitFor(cmd) { var n = weightOf(cmd); return n >= 100 ? WAIT_HEAVY_MS : n >= 30 ? WAIT_MEDIUM_MS : WAIT_LIGHT_MS; }
+  /** How much work a command is for the game: the blocks of a fill; a light source counts as 40 blocks (it lights a ball of 15 blocks all round, which is a lot of work in this game). */
+  function weightOf(cmd) { var n = blocksOf(cmd); return /^\/setblock -?\d+ -?\d+ -?\d+ (glowstone|sea_lantern)\b/.test(cmd) ? Math.max(n, LIGHT_WEIGHT) : n; }
+  /** A box cut into pieces of at most cap blocks: halves along the longest side, again and again (a 13 x 13 layer of 169 becomes 4 pieces of 36 to 49). Every block is in exactly one piece. */
+  function splitBox(b, cap) {
+    var dx = b.x1 - b.x0 + 1, dy = b.y1 - b.y0 + 1, dz = b.z1 - b.z0 + 1, ax, lo, hi, mid, A, B;
+    if (dx * dy * dz <= cap || dx * dy * dz <= 1) return [b];
+    ax = dx >= dy && dx >= dz ? "x" : dz >= dy ? "z" : "y"; lo = ax + "0"; hi = ax + "1";
+    mid = Math.floor((b[lo] + b[hi]) / 2);
+    A = { x0: b.x0, y0: b.y0, z0: b.z0, x1: b.x1, y1: b.y1, z1: b.z1 }; B = { x0: b.x0, y0: b.y0, z0: b.z0, x1: b.x1, y1: b.y1, z1: b.z1 };
+    A[hi] = mid; B[lo] = mid + 1;
+    return splitBox(A, cap).concat(splitBox(B, cap));
+  }
+  /** A /fill cut into /fills of at most cap blocks that do exactly the same: a plain fill, a "keep" fill and a "replace <block>" fill are decided block by block, so any cut is exact. Anything else (hollow,
+   *  outline, destroy), a command that is not a fill, corners that are not plain whole numbers, and cap 0 (off) are returned as they are. */
+  function splitFill(cmd, cap) {
+    if (!(cap > 0) || cmd.indexOf("/fill ") !== 0) return [cmd];
+    var t = cmd.split(" "), n = t.slice(1, 7).map(Number), rest = t.slice(7), parts, i;
+    if (t.length < 8 || !n.every(function (v, j) { return /^-?\d+$/.test(t[1 + j]) && isFinite(v); })) return [cmd];
+    if (rest.some(function (w) { return w === "hollow" || w === "outline" || w === "destroy"; })) return [cmd];
+    parts = splitBox({ x0: Math.min(n[0], n[3]), y0: Math.min(n[1], n[4]), z0: Math.min(n[2], n[5]), x1: Math.max(n[0], n[3]), y1: Math.max(n[1], n[4]), z1: Math.max(n[2], n[5]) }, cap);
+    if (parts.length === 1) return [cmd];
+    return parts.map(function (b) { return "/fill " + b.x0 + " " + b.y0 + " " + b.z0 + " " + b.x1 + " " + b.y1 + " " + b.z1 + " " + rest.join(" "); });
+  }
+  function splitAll(list, cap) { var out = []; list.forEach(function (c) { splitFill(c, cap).forEach(function (x) { out.push(x); }); }); return out; }
   /** Is a position inside the opening of a gate (gx, gy, gz)? The opening is x = gx, z = gz-1..gz+1 (three blocks), feet from gy to gy+2. */
   function inOpening(g, px, py, pz) { return Math.abs(px - (g.x + 0.5)) <= 0.85 && pz >= g.z - 1 && pz < g.z + 2 && py >= g.y - 0.3 && py < g.y + 2.6; }
   function parseLen(arg) {
@@ -450,6 +483,7 @@
     batch: batch, checkCommands: checkCommands, cmdBox: cmdBox, blocksOf: blocksOf, waitFor: waitFor, inOpening: inOpening, realmReturnGate: realmReturnGate, arrivalPoint: arrivalPoint,
     homePoint: homePoint, checkpointPoint: checkpointPoint, tpCommand: tpCommand, portalCells: portalCells, portalCentre: portalCentre, portalKey: portalKey, portalSide: portalSide, inPortalZone: inPortalZone,
     portalHome: portalHome, portalLightCommands: portalLightCommands, inspectPortal: inspectPortal, findPortals: findPortals, bestPartialPortal: bestPartialPortal,
+    splitBox: splitBox, splitFill: splitFill, splitAll: splitAll, weightOf: weightOf, CAP_START: CAP_START,
     roomFrame: roomFrame, roomFits: roomFits, roomCommands: roomCommands, roomPlan: roomPlan, kittenCommands: kittenCommands, kittenSpot: kittenSpot, shardGiveCommand: shardGiveCommand, isFishName: isFishName,
     ROOM_L: ROOM_L, ROOM_W: ROOM_W, ROOM_TALL: ROOM_TALL, ROOM_R: ROOM_R, LAMPS: LAMPS, KITTEN_NAME: KITTEN_NAME, SHARD_NAME: SHARD_NAME, parseLen: parseLen, RISE: RISE, MAIN_R: MAIN_R, CP_EVERY: CP_EVERY, ZMAX: ZMAX, Y_LO: Y_LO, Y_HI: Y_HI, INIT_R: INIT_R,
     LOAD_R: LOAD_R, PAUSE_R: PAUSE_R, AHEAD: AHEAD, ZONES: ZONES, VERSION: VERSION };
@@ -492,7 +526,7 @@
     var st = { gates: [], queue: [], building: null, ticks: 0, wasIn: false, sent: 0, feedbackOff: false, inGate: 0, armed: false, cooldown: 0, inRealm: null, paused: false,
       inRealmTicks: 0, belowTicks: 0, lastHint: -1000, catchCd: 0, nextAt: 0, calmUntil: 0, ema: 50, lastMs: 0, stalls: 0, noteAt: 0, hudEl: null, hudText: "", hudUntil: 0,
       lastTop: 0, falls: 0, hudPlay: false, armedUntil: 0, scanAt: 0, readerNote: false, safeAt: 0, safe: true, portalAt: 0,
-      off: false, dup: "", dupSaid: false, lastCmd: "", lastCmdAt: 0, kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0, debugKit: false };
+      cap: CAP_START, capFixed: false, pieces: [], lastBuildAt: 0, watch: 0, winMax: 0, calmN: 0, buildWorst: 0, capNoteAt: -1e9, off: false, dup: "", dupSaid: false, lastCmd: "", lastCmdAt: 0, kit: { seen: false, tamed: false, found: null, at: 0 }, shards: 0, shardsPending: 0, shardAt: 0, fishPrev: null, hinted: false, creativeFeedAt: 0, feedTick: 0, debugKit: false };
     function store(k, v) { try { if (v === undefined) return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; if (typeof localStorage !== "undefined") { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch (e) { /* no storage */ } return null; }
     function int(v, lo, hi, dflt) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : dflt; }
     function cleanPortal(P) {
@@ -519,6 +553,7 @@
     st.gates = loadGates();
     st.safe = store(SAFE_KEY) !== "0";
     st.off = store(OFF_KEY) === "1";
+    (function () { var raw = store(CAP_KEY), v = raw === null || raw === undefined ? NaN : parseInt(raw, 10); st.cap = v === 0 ? 0 : isFinite(v) ? Math.max(CAP_MIN, Math.min(CAP_MAX, v)) : CAP_START; st.capFixed = st.cap === 0 || store(CAPFIX_KEY) === "1"; })();
     st.shards = int(parseInt(store(SHARD_KEY), 10), 0, 1000000000, 0);
 
     var courseCache = {}, courseKeys = 0;
@@ -569,6 +604,21 @@
       o.push(S + (good ? "a" : "e") + "  " + verdict);
       return o;
     }
+    /** The window after the last build command is over: if the game froze for a long time in it, the pieces get smaller; after a run of calm commands they get bigger. */
+    function judgeWindow(now) {
+      if (!st.lastBuildAt) return;
+      var worst = st.winMax, c;
+      st.lastBuildAt = 0; st.winMax = 0; st.watch = 0;
+      if (worst > st.buildWorst) st.buildWorst = worst;
+      if (st.capFixed || st.cap <= 0) return;
+      if (worst > LEARN_STALL_MS) {
+        st.calmN = 0; c = Math.max(CAP_MIN, Math.floor(st.cap / 2));
+        if (c < st.cap) { st.cap = c; store(CAP_KEY, String(c)); if (now - st.capNoteAt > 20000) { st.capNoteAt = now; say(S + "eThe game froze for " + (worst / 1000).toFixed(1) + " s after a build step, so I build in smaller pieces now (" + c + " blocks at a time). /realm size shows or changes this."); } }
+      } else if (worst < LEARN_CALM_MS) {
+        if (++st.calmN >= LEARN_CALM_N) { st.calmN = 0; if (st.cap < CAP_MAX) { st.cap = Math.min(CAP_MAX, st.cap + 10); store(CAP_KEY, String(st.cap)); } }
+      } else st.calmN = 0;
+    }
+    function sizeLine() { return S + "7Build step size: " + (st.cap === 0 ? "off (every command is sent whole)" : st.cap + " blocks at a time") + (st.capFixed ? " (set by you)" : " (it learns: smaller after a freeze, bigger after calm steps)") + "; /realm size 20 sets it (8 to 120), /realm size auto lets it learn, /realm size off sends commands whole."; }
     function dupMessage() { return S + "cTwo copies of Sky Realm are loaded (" + st.dup + " and " + VERSION + "), so this copy (" + VERSION + ") has switched itself off to avoid doing everything twice. In Mods, delete the OLD Sky Realm entry (the one that is not this version) and reload with Cmd+R."; }
     /** Another Sky Realm (an old Mods entry that was not deleted) puts up its own "Sky Realm vN loaded" box at the start. If one of another version is on the page a moment after the start,
      *  this copy switches itself off (nothing is saved: delete the old entry and it runs again) and says so, instead of both of them doing every command, scan and build twice. */
@@ -578,7 +628,7 @@
         var list = document.body.children, i, m, found = "";
         for (i = 0; i < list.length; i++) { m = /^Sky Realm (v\d+) loaded/.exec(String(list[i].textContent || "")); if (m && m[1] !== VERSION) { found = m[1]; break; } }
         if (!found) return;
-        st.dup = found; st.queue = []; st.building = null; st.shardsPending = 0; hud(null);
+        st.dup = found; st.queue = []; st.pieces = []; st.building = null; st.shardsPending = 0; hud(null);
         banner("Two copies of Sky Realm are loaded (" + found + " and " + VERSION + "): in Mods delete the OLD Sky Realm entry and reload. This copy (" + VERSION + ") has switched itself off.", false);
       } catch (e) { /* ignore */ }
     }
@@ -588,7 +638,7 @@
     }
     function setOff(v) {
       st.off = !!v; store(OFF_KEY, st.off ? "1" : "0");
-      if (st.off) { st.queue = []; st.building = null; st.shardsPending = 0; st.armedUntil = 0; if (st.feedbackOff) { try { sendCmd("/gamerule sendCommandFeedback true"); } catch (e) { /* ignore */ } endFeedback(); } hud(null); closeReport(); }
+      if (st.off) { st.queue = []; st.pieces = []; st.building = null; st.shardsPending = 0; st.armedUntil = 0; if (st.feedbackOff) { try { sendCmd("/gamerule sendCommandFeedback true"); } catch (e) { /* ignore */ } endFeedback(); } hud(null); closeReport(); }
     }
     function renderChunks() {
       try {
@@ -681,7 +731,7 @@
       st.building = { gate: gate, kind: "init", total: cmds.length, done: 0, readyIdx: 1 + plan.readyCount, courseN: plan.courseN,
         pts: [{ x: plan.gate.x + 0.5, z: plan.gate.z + 0.5 }], maxDist: Math.max(NEAR_MIN, plan.scale.safe - plan.extent) };
       cmds.forEach(function (c) { st.queue.push(c); });
-      st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0;
+      st.feedbackOff = true; store(FLAG_KEY, "1"); st.nextAt = 0; st.buildWorst = 0; st.winMax = 0; st.lastBuildAt = 0; st.watch = 0;
       hud("Sky Realm: building 0/" + cmds.length, "#37474f", 0);
       say(intro(cmds.length, Math.ceil(ms / 1000)) + (renderChunks() === null ? " (I cannot read your render distance, so I count it as the smallest.)" : ""));
       return true;
@@ -779,7 +829,7 @@
       var p = posf(), slow = st.ema > EMA_SLOW_MS;
       return [S + "6Sky Realm " + VERSION + S + "7" + (st.off ? S + "c (SWITCHED OFF: /realm on)" + S + "7" : "") + ": " + st.gates.length + " gate(s) known" + (st.building ? ", BUILDING: " + st.queue.length + " commands left" + (st.paused ? " (paused: stay near what is being built)" : "") : "") +
         (st.inRealm ? ", you are in the realm" : "") + ", sent " + st.sent + " commands",
-        S + "7render distance: " + (renderChunks() === null ? "unknown (counted as 2 chunks)" : renderChunks() + " chunks") + ". Safe mode: " + (st.safe ? "on" : "off") + ". Game speed: " + (slow ? S + "cslow" + S + "7" : "fine") + " (" + Math.round(st.ema) + " ms per update, " + st.stalls + " stall(s) seen)"]
+        S + "7render distance: " + (renderChunks() === null ? "unknown (counted as 2 chunks)" : renderChunks() + " chunks") + ". Safe mode: " + (st.safe ? "on" : "off") + ". Build step: " + (st.cap ? st.cap + " blocks" : "whole commands") + ". Game speed: " + (slow ? S + "cslow" + S + "7" : "fine") + " (" + Math.round(st.ema) + " ms per update, " + st.stalls + " stall(s) seen)"]
         .concat(st.gates.map(function (g, i) {
           return S + "7  gate " + (i + 1) + ": x " + g.x + ", y " + g.y + ", z " + g.z + (g.portal ? " (redsteel portal)" : "") + (g.built ? "" : g.ready ? " (works, but is not finished: stand next to it and type /realm build)" : " (NOT finished: stand next to it and type /realm build)") +
             (g.len ? "; parkour: island " + g.best + "/" + g.len + ", built to " + g.n + ", checkpoint " + (g.cp ? Math.floor(g.cp / CP_EVERY) + "/" + cpCount(g) : "none yet") + (g.fin ? ", FINISHED" : "") + (g.room === 1 ? ", kitten room built" : g.room === 2 ? ", no space for a kitten room" : "") : "; no parkour (/realm parkour adds one)") +
@@ -789,11 +839,18 @@
     function handle(args) {
       var sub = String(args[0] || "").toLowerCase(), p = posf();
       if (st.dup) { say(dupMessage()); return; }
+      if (sub === "size") {
+        var sz = String(args[1] || "").toLowerCase();
+        if (sz === "auto") { st.capFixed = false; st.cap = CAP_START; store(CAP_KEY, String(CAP_START)); store(CAPFIX_KEY, null); }
+        else if (sz === "off" || sz === "0") { st.capFixed = true; st.cap = 0; store(CAP_KEY, "0"); store(CAPFIX_KEY, "1"); }
+        else if (/^\d+$/.test(sz)) { st.cap = Math.max(CAP_MIN, Math.min(CAP_MAX, parseInt(sz, 10))); st.capFixed = true; store(CAP_KEY, String(st.cap)); store(CAPFIX_KEY, "1"); }
+        say(sizeLine()); return;
+      }
       if (sub === "off") { setOff(true); say(S + "cSky Realm is switched OFF: nothing is built, scanned, painted or counted until you type /realm on (it stays off after a reload)."); return; }
       if (sub === "on") { setOff(false); say(S + "aSky Realm is switched ON."); return; }
       if (sub === "lag") { if (String(args[1] || "").toLowerCase() === "reset") { lag = lagFresh(); say(S + "7Lag meter reset."); return; } lagLines().forEach(say); return; }
       if (st.off && sub !== "" && sub !== "help" && sub !== "status" && sub !== "list" && sub !== "report") { say(S + "cSky Realm is switched OFF. Type /realm on to use it."); return; }
-      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm room (the kitten room at the finish), /realm kitten (tame, debug), /realm report, /realm lag (is this mod the slow thing?), /realm off|on, /realm shard, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
+      if (!sub || sub === "help") { say(S + "bSky Realm: /realm build [islands] (a gate and a parkour where you stand), /realm portal (a redsteel portal: a frame of Redsteel Blocks with lava in it), /realm go, /realm cp (your checkpoint), /realm home, /realm room (the kitten room at the finish), /realm kitten (tame, debug), /realm report, /realm lag (is this mod the slow thing?), /realm size (how big each build step is), /realm off|on, /realm shard, /realm safe, /realm stop, /realm parkour [islands], /realm list, /realm forget, /realm status"); statusLines().forEach(say); return; }
       if (sub === "status" || sub === "list") { statusLines().forEach(say); return; }
       if (sub === "build") { startBuild(args[1]); return; }
       if (sub === "portal") {
@@ -821,7 +878,7 @@
       }
       if (sub === "stop") {
         if (!st.building && !st.queue.length) { say(S + "7Nothing is being built."); return; }
-        st.queue = []; st.building = null; st.paused = false; hud(null);
+        st.queue = []; st.pieces = []; st.building = null; st.paused = false; hud(null);
         try { sendCmd("/gamerule sendCommandFeedback true"); endFeedback(); } catch (e) { /* ignore */ }
         say(S + "eStopped. A gate that was not finished is saved as unfinished: stand next to it and type /realm build to finish it.");
         return;
@@ -840,7 +897,7 @@
       if (sub === "forget") {
         var f = p ? nearestGate(p, 60) : null;
         if (!f) { say(S + "cNo gate within 60 blocks."); return; }
-        if (st.building && st.building.gate === f) { st.queue = []; st.building = null; st.paused = false; hud(null); }
+        if (st.building && st.building.gate === f) { st.queue = []; st.pieces = []; st.building = null; st.paused = false; hud(null); }
         if (st.inRealm === f) st.inRealm = null;
         st.gates.splice(st.gates.indexOf(f), 1); saveGates(); say(S + "7Forgot that gate (the blocks stay in the world).");
         return;
@@ -1349,10 +1406,10 @@
 
     function tickBody() {
       try {
-        if (!inWorld()) { st.wasIn = false; st.ticks = 0; st.queue = []; st.building = null; st.inRealm = null; st.lastMs = 0; hud(null); return; }
+        if (!inWorld()) { st.wasIn = false; st.ticks = 0; st.queue = []; st.pieces = []; st.building = null; st.inRealm = null; st.lastMs = 0; hud(null); return; }
         var now = Date.now();
         if (!st.wasIn) {
-          st.wasIn = true; st.ticks = 0; st.queue = []; st.building = null; st.inGate = 0; st.cooldown = 60; st.armed = false; st.inRealm = null; st.inRealmTicks = 0; st.belowTicks = 0;
+          st.wasIn = true; st.ticks = 0; st.queue = []; st.pieces = []; st.building = null; st.inGate = 0; st.cooldown = 60; st.armed = false; st.inRealm = null; st.inRealmTicks = 0; st.belowTicks = 0;
           st.lastMs = 0; st.ema = 50; st.calmUntil = 0; st.nextAt = 0; st.stalls = 0; st.falls = 0; hud(null);
           st.kit = { seen: false, tamed: false, found: null, at: 0, near: false }; st.fishPrev = null; st.shardsPending = 0; st.hinted = false; click.pending = null; click.useWas = false;                 /* a new world: the kitten of the last one is not this one's */
           st.gates = loadGates();                                               /* an unfinished gate is kept: it can be finished with /realm build next to it */
@@ -1366,6 +1423,7 @@
         if (st.lastMs) {
           var gap = Math.min(now - st.lastMs, 3000);
           lagGap(now - st.lastMs, now);
+          if (st.watch > 0) { if (now - st.lastMs > st.winMax) st.winMax = now - st.lastMs; if (--st.watch === 0) judgeWindow(now); }          /* the gaps between the next two game ticks after a build command are what that command did to the game */
           st.ema = st.ema * 0.9 + gap * 0.1;
           if (gap > STALL_MS) { st.calmUntil = now + CALM_MS; st.stalls++; }
         }
@@ -1379,12 +1437,16 @@
           if (!near && !st.paused) { st.paused = true; if (b.kind === "init") say(S + "eThe build is paused: go back to the middle of the gate (the game only builds on land it has loaded)."); }
           if (near && st.paused) { st.paused = false; if (b.kind === "init") say(S + "aBuilding again."); }
           var holding = false;
-          if (!st.paused && st.queue.length) {
+          if (!st.paused && (st.pieces.length || st.queue.length)) {
             var slow = st.ema > EMA_SLOW_MS, calm = now < st.calmUntil, factor = st.ema > 200 ? 6 : slow ? 3 : 1;
             if (now >= st.nextAt && (!calm || now - st.nextAt > MAX_HOLD_MS)) {
-              var cmd = st.queue.shift();
-              b.done++;
+              var cmd, lastPiece = true, parts;
+              if (st.pieces.length) { cmd = st.pieces.shift(); lastPiece = !st.pieces.length; }
+              else { cmd = st.queue.shift(); parts = splitFill(cmd, st.cap); if (parts.length > 1) { cmd = parts.shift(); st.pieces = parts; lastPiece = false; } }
+              if (lastPiece) b.done++;                                            /* a command that was cut into pieces counts as done when its last piece is sent */
+              judgeWindow(now);
               var tb = perfNow(); try { sendCmd(cmd); st.sent++; } catch (e) { say(S + "cSky Realm: " + e); } lagPart("build command", perfNow() - tb);
+              st.lastBuildAt = now; st.winMax = 0; st.watch = 2;
               st.nextAt = now + waitFor(cmd) * factor;
               if (!g0.ready && b.done >= b.readyIdx) {               /* the ground gate, the main island and the return gate exist: the gate works now */
                 g0.ready = true; saveGates(); st.armed = false;
@@ -1393,16 +1455,17 @@
               }
             } else if (slow || calm) {
               holding = true;
-              if (now - st.noteAt > 20000) { st.noteAt = now; say(S + "7Waiting for the game to catch up (" + st.queue.length + " commands left)..."); }
+              if (now - st.noteAt > 20000) { st.noteAt = now; say(S + "7Waiting for the game to catch up (" + (st.queue.length + st.pieces.length) + " commands left)..."); }
             }
           }
-          if (!st.queue.length) {
-            st.building = null; st.paused = false; endFeedback();
+          if (!st.queue.length && !st.pieces.length) {
+            judgeWindow(now); st.building = null; st.paused = false; endFeedback();
             if (b.kind === "init") {
               g0.built = true; g0.ready = true; g0.n = b.courseN; saveGates(); st.armed = false;     /* you may still be standing in the gate: it arms when you step out */
               say(g0.portal ? S + "aThe Sky Realm is ready! Step back, then walk up to the blue and hold still for a second." + (g0.len ? " The parkour starts at the east edge of the big island." : "")
                 : S + "aThe Sky Gate is ready! Step out of it, then walk back in and hold still for a second." + (g0.len ? " The parkour starts at the east edge of the big island." : ""));
               hud(g0.portal ? "Sky Realm ready! Step back, then walk up to the blue and hold still." : "Sky Realm ready! Step out of the gate, then walk back in and hold still.", "#2e7d32", now + HUD_DONE_MS);
+              if (st.buildWorst >= 500) say(S + "7The game froze for up to " + (st.buildWorst / 1000).toFixed(1) + " s while building (build step " + (st.cap || "whole") + " blocks). If it is too laggy: /realm size 16, or /realm lag for numbers.");
             } else if (b.kind === "room") {
               g0.room = 1; saveGates();
               say(b.kittenOnly ? S + "aThe new kitten is in the room." : S + "aThe kitten room is ready, right next to the finish island: walk through the doorway. " + S + "7Hold raw fish (a chest of it stands at the far wall), stand still, and right-click the kitten with it.");
@@ -1410,7 +1473,7 @@
           } else if (b.kind === "init") {
             if (st.paused) hud("Sky Realm: PAUSED - go back to the middle of the gate (" + b.done + "/" + b.total + ")", "#b71c1c");
             else if (holding) hud("Sky Realm: waiting for the game to catch up (" + b.done + "/" + b.total + ")", "#e65100");
-            else hud("Sky Realm: building " + b.done + "/" + b.total + (g0.ready ? " (the gate already works)" : ""), "#37474f");
+            else hud("Sky Realm: building " + b.done + "/" + b.total + (g0.ready ? " (the gate already works)" : "") + (st.buildWorst >= 400 ? "  [worst freeze " + (st.buildWorst / 1000).toFixed(1) + " s, step " + st.cap + " blocks]" : ""), "#37474f");
           }
         } else if (st.hudUntil && now > st.hudUntil) hud(null);
         if (!p) return;

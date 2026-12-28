@@ -1,4 +1,4 @@
-// Sky Realm v10 (realm.js): a parkour course of floating islands that is built as you go.
+// Sky Realm v11 (realm.js): a parkour course of floating islands that is built as you go.
 // Part A tests the pure code (the jump physics, the course generator, the commands, the lighting-cost model) with a tiny Minecraft 1.8 block engine.
 // Part B runs the mod against a mock ModAPI with a controllable clock: building, the gate, walking the course, falling, checkpoints, reloads, the safety brakes.
 const assert = require('assert'), path = require('path');
@@ -168,7 +168,7 @@ function jumpInfo(A, B) {
 // ================================================================ PART B: the mod against a mock ModAPI (with a controllable clock: Date.now is real time, an update is one tick)
 function boot(o) {
   o = o || {};
-  const R = { chat: [], sent: [], at: [], atMs: [], pos: [], listeners: {}, banners: [], store: Object.assign(o.safe ? {} : { 'realm.safe': '0' }, o.store), required: [],      /* safe mode is on by default; the older tests count commands, so they run with it off */ tickNo: 0, clock: 1000000, dt: 50, els: [] };
+  const R = { chat: [], sent: [], at: [], atMs: [], pos: [], listeners: {}, banners: [], store: Object.assign(o.safe ? {} : { 'realm.safe': '0' }, { 'realm.cap': o.cap === undefined ? '0' : String(o.cap) }, o.store), required: [],      /* safe mode is on by default; the older tests count commands, so they run with it off */ tickNo: 0, clock: 1000000, dt: 50, els: [] };
   const playerObj = { posX: o.x !== undefined ? o.x : 100.4, posY: o.y !== undefined ? o.y : 64, posZ: o.z !== undefined ? o.z : -200.6,
     inventory: { mainInventory: new Array(36).fill(null), currentItem: 0 }, capabilities: { isCreativeMode: !!o.creative },
     getUniqueID: () => { if (o.uuid === null) throw new Error('no uuid'); return { toString: () => o.uuid === undefined ? UUID : o.uuid }; },
@@ -227,14 +227,14 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 // ---------------------------------------------------------------- 6. start-up, help, other commands left alone
 {
   const g = boot({});
-  assert.ok(g.banners.some(b => /Sky Realm v10 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
+  assert.ok(g.banners.some(b => /Sky Realm v11 loaded\. Stand on open ground and type \/realm build/.test(b.text) && /#2e7d32/.test(b.css)), 'green box: ' + JSON.stringify(g.banners));
   assert.deepStrictEqual(g.required.sort(), ['player', 'world'], 'it asks the game for BOTH the player and the world (without the world, ModAPI.world never exists)');
   const ev = g.type('/realm'); assert.strictEqual(ev.preventDefault, true); assert.ok(g.plain().some(t => /\/realm build \[islands\]/.test(t)) && g.plain().some(t => /0 gate\(s\) known/.test(t)) && g.plain().some(t => /Game speed: fine/.test(t)));
   assert.strictEqual(g.type('/forge').preventDefault, false, 'other commands are left alone'); assert.strictEqual(g.type('say hi').preventDefault, false); assert.strictEqual(g.type('/realms').preventDefault, false);
   g.type('/realm dance'); assert.ok(g.plain().some(t => /Unknown: \/realm dance/.test(t))); assert.strictEqual(g.sent.length, 0, 'nothing is sent by looking');
   delete global.ModAPI; const b = []; global.document = { body: { appendChild(e) { b.push(e.textContent + ' | ' + e.style.cssText); } }, createElement: () => ({ style: {}, textContent: '' }) };
   delete require.cache[FILE]; require(FILE); assert.ok(b.some(t => /cannot run here: this game has no ModAPI/.test(t) && /#b71c1c/.test(t)), b.join('|'));
-  console.log('6. start-up: green box v10, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
+  console.log('6. start-up: green box v11, asks for the player AND the world, /realm help and status, other commands untouched, no ModAPI reported: ok');
 }
 // ---------------------------------------------------------------- 7. refusals and the number of islands
 {
@@ -492,7 +492,7 @@ const goUpThrough = (g) => { g.move(110, 64, -200.5); g.tick(100); g.move(100.5,
 }
 // ---------------------------------------------------------------- 19. robustness
 {
-  let g = boot({ rd: 2, brokenStorage: true }); g.type('/realm build 24'); g.tick(3000); assert.deepStrictEqual(g.sent, planOf(24)); g.type('/realm status');
+  let g = boot({ rd: 2, brokenStorage: true }); g.type('/realm build 24'); g.tick(6000); { const W1 = new Map(), W2 = new Map(); apply(W1, g.sent); apply(W2, planOf(24)); assert.deepStrictEqual([...W1].sort(), [...W2].sort(), 'the same world as the whole commands'); assert.ok(g.sent.filter(c => /^\/fill /.test(c)).every(c => pure.blocksOf(c) <= 120), 'no piece bigger than the largest size'); assert.ok(g.sent.length > planOf(24).length, 'with no storage to remember a size the default pieces are used'); } g.type('/realm status');
   g = boot({ rd: 2, store: { [KEY]: '{not json' } }); g.type('/realm list'); assert.ok(g.plain().some(t => /0 gate\(s\) known/.test(t)));
   const many = []; for (let i = 0; i < 100; i++) many.push({ x: i, y: 64, z: 0, built: true }); g = boot({ rd: 2, store: { [KEY]: JSON.stringify(many) } }); g.type('/realm list'); assert.ok(g.plain().some(t => /30 gate\(s\) known/.test(t)), 'at most 30 gates are kept');
   g = boot({ rd: 2 }); g.type('/realm build 24'); g.tick(60); const n = g.sent.length; g.api.player = undefined; g.tick(200); assert.strictEqual(g.sent.length, n, 'no player = nothing sent'); g.api.player = g.player; g.tick(2); g.type('/realm status');
@@ -717,7 +717,7 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
     for (let x = F.x0; x <= F.x1; x++) for (let z = F.z0; z <= F.z1; z++) W.set(K(x, y0, z), 'quartz_block');                      // the finish island
     const cmds = pure.roomCommands(F, d); pure.checkCommands(pure.batch(cmds));
     const w = apply(W, cmds);
-    assert.strictEqual(cmds.length, 13, 'the hollow box, the doorway, 6 lamps, the chest + its 2 stacks of fish, the kitten + its name');
+    assert.strictEqual(cmds.length, 18, 'six faces of the box, the doorway, 6 lamps, the chest + its 2 stacks of fish, the kitten + its name'); cmds.slice(0, 6).forEach(c => assert.ok(/^\/fill .* bedrock$/.test(c), 'a face: ' + c));
     // the outside: 11 long, 9 wide, 6 tall; every block of the shell is bedrock except the doorway and the lamps
     const lamps = new Set(pure.LAMPS.map(q => at(q[0], q[1], R.y1).join(',')));
     let shell = 0, inner = 0, bad = [];
@@ -737,7 +737,10 @@ const groundOf = (W, x0, x1, z0, z1, y) => { for (let x = x0; x <= x1; x++) for 
     const k = pure.kittenSpot(R); assert.deepStrictEqual([k.x, k.y, k.z], at(5, 0, y0 + 1), 'the kitten stands on the floor in the middle'); assert.strictEqual(w.get(k.x, k.y, k.z), 'air'); assert.strictEqual(w.get(k.x, k.y - 1, k.z).split(':')[0], 'bedrock');
     assert.deepStrictEqual(w.stats.summons, ['/summon Ozelot ' + (k.x + 0.5) + ' ' + k.y + ' ' + (k.z + 0.5) + ' {Age:-9999999,PersistenceRequired:1b}'], 'a wild baby ocelot that stays a kitten and does not despawn');
     assert.deepStrictEqual(w.stats.entitydata, ['/entitydata @e[type=Ozelot,x=' + k.x + ',y=' + k.y + ',z=' + k.z + ',r=2,c=1] {CustomName:"Aitheright Kitten"}']);
-    assert.ok(!cmds.slice(0, 11).some(c => /summon|entitydata/.test(c)) && /summon/.test(cmds[11]) && /entitydata/.test(cmds[12]), 'the kitten comes last, when the room is closed and lit'); assert.strictEqual(pure.roomCommands(F, d, true).length, 11, 'without the kitten');
+    assert.ok(!cmds.slice(0, 16).some(c => /summon|entitydata/.test(c)) && /summon/.test(cmds[16]) && /entitydata/.test(cmds[17]), 'the kitten comes last, when the room is closed and lit'); assert.strictEqual(pure.roomCommands(F, d, true).length, 16, 'without the kitten');
+    // the same world as the one hollow fill of 594 blocks that the faces replace (the inside was air already)
+    { const ref = new Map(W), a2 = at(0, -4, y0), b2 = at(pure.ROOM_L - 1, 4, R.y1); apply(ref, [pure.roomCommands(F, d).map(c => c).filter(c => !/^\/fill .* bedrock$/.test(c)).length ? '/fill ' + Math.min(a2[0], b2[0]) + ' ' + y0 + ' ' + Math.min(a2[2], b2[2]) + ' ' + Math.max(a2[0], b2[0]) + ' ' + R.y1 + ' ' + Math.max(a2[2], b2[2]) + ' bedrock 0 hollow' : '']); const rest = pure.roomCommands(F, d).filter(c => !/^\/fill .* bedrock$/.test(c)); apply(ref, rest);
+      const mine = new Map(W); apply(mine, pure.roomCommands(F, d)); assert.deepStrictEqual([...mine].map(([k, v]) => [k, v.split(':')[0]]).sort(), [...ref].map(([k, v]) => [k, v.split(':')[0]]).sort(), 'the six faces make exactly the box the hollow fill made'); }
     // it is lit: every spot you can stand on has light 8 or more (monsters need 7 or less)
     const solid = (x, y, z) => w.get(x, y, z).split(':')[0] === 'bedrock', level = new Map(), q = []; lamps.forEach(l => { level.set(l, 15); q.push(l.split(',').map(Number)); });
     while (q.length) { const c = q.shift(), lv = level.get(c.join(',')); if (lv <= 1) continue; [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].forEach(dd => { const n = [c[0] + dd[0], c[1] + dd[1], c[2] + dd[2]], nk = n.join(','); if (solid(n[0], n[1], n[2])) return; if ((level.get(nk) || 0) < lv - 1) { level.set(nk, lv - 1); q.push(n); } }); }
@@ -981,7 +984,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   g = boot({ rd: 2 }); g.type('/realm shard'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback false', '/give @p quartz 1 0 {display:{Name:"Aitheright Shard"},AitherightShard:1b}', '/gamerule sendCommandFeedback true']); assert.ok(g.plain().some(t => /Here is an Aitheright Shard\. It paints red and blue/.test(t))); assert.strictEqual(g.store['realm.shards'], undefined, 'not counted');
   g.sent.length = 0; g.type('/realm shard 12'); assert.ok(/ quartz 12 0 /.test(g.sent[1])); assert.ok(g.plain().some(t => /Here are 12 Aitheright Shards\./.test(t))); g.sent.length = 0; g.type('/realm shard 999'); assert.ok(/ quartz 64 0 /.test(g.sent[1])); g.sent.length = 0; g.type('/realm shard banana'); assert.ok(/ quartz 1 0 /.test(g.sent[1])); g.sent.length = 0; g.type('/realm shard -4'); assert.ok(/ quartz 1 0 /.test(g.sent[1]));
   g = boot({ rd: 2 }); g.api.world = undefined; g.type('/realm shard'); assert.ok(g.plain().some(t => /Join a world first/.test(t))); assert.strictEqual(g.sent.length, 0);
-  g = boot({ rd: 2, hooks: undefined }); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm room \(the kitten room at the finish\), \/realm kitten \(tame, debug\), \/realm report, \/realm lag \(is this mod the slow thing\?\), \/realm off\|on, \/realm shard/.test(t)), 'the help lists the new commands');
+  g = boot({ rd: 2, hooks: undefined }); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm room \(the kitten room at the finish\), \/realm kitten \(tame, debug\), \/realm report, \/realm lag \(is this mod the slow thing\?\), \/realm size \(how big each build step is\), \/realm off\|on, \/realm shard/.test(t)), 'the help lists the new commands');
   console.log('37. the shard paint: red and blue swapping every 0.6 s on the stack named Aitheright Shard (with NBT) only; other items, items that already have a colour and the two-argument draw are left alone; the name is read once per stack; an unreadable stack or null arguments never break the draw; works with a Redsteel mod before or after it; /realm kitten says whether it is hooked; /realm shard gives 1 to 64 (1 for junk) and is not counted: ok');
 }
 // ---------------------------------------------------------------- 38. saved records
@@ -1058,7 +1061,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   let H = { nmep_EntityOcelot_interact: function () { return 0; }, other_Ocelot_thing: function () {}, x_Y_interact: function () {} };
   let g = bootR({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: true })], hooks: H, creative: true }); g.hold('Raw Fish', 2); g.tick(30); g.useDown = true; g.crosshair = g.entities[0]; g.tick(1); g.useDown = false; g.tick(20);
   g.type('/realm report'); const panel = g.els.find(e => e.id === 'realm-report'); assert.ok(panel, 'a panel is shown'); const txt = textOf(panel);
-  [/SKY REALM v10 REPORT/, /world: joined; you at \d+ \d+ -?\d+; creative: true; render distance: 2/, /hand: \{"fish":true,"n":2\}; fish carried: 2/, /gate 1: x 100 y 64 z -201; parkour 14\/16 built to 16; room: built; box x \d+\.\.\d+ z -?\d+\.\.-?\d+ y \d+\.\.\d+, doorway/, /ocelots there: TAMED 'Aitheright Kitten' at/,
+  [/SKY REALM v11 REPORT/, /world: joined; you at \d+ \d+ -?\d+; creative: true; render distance: 2/, /hand: \{"fish":true,"n":2\}; fish carried: 2/, /gate 1: x 100 y 64 z -201; parkour 14\/16 built to 16; room: built; box x \d+\.\.\d+ z -?\d+\.\.-?\d+ y \d+\.\.\d+, doorway/, /ocelots there: TAMED 'Aitheright Kitten' at/,
     /entity list: \d+ entities; EntityOcelot class: found/, /hook table: 3 functions; with 'Ocelot' in the name: nmep_EntityOcelot_interact, other_Ocelot_thing; ending _EntityOcelot_interact: nmep_EntityOcelot_interact/, /feeding: hooked nmep_EntityOcelot_interact; clicks the game hook saw 0/,
     /click watcher: watching; use key readable: true; crosshair readable: true; right-clicks on an ocelot seen 1 \(the hook had 0, the watcher judged 1\)/, /shards given: 1; waiting to be given: 0/, /last clicks \(newest last\):\n\s+\d+ s ago: click via click watcher/].forEach(re => assert.ok(re.test(txt), String(re) + '\n' + txt));
   assert.ok(g.plain().some(t => /Report panel opened: click the text, press Cmd\+A then Cmd\+C/.test(t))); assert.ok(/user-select:text/.test(panel.kids[0].kids[0].style.cssText), 'the text can be selected');
@@ -1066,7 +1069,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   // nothing readable at all: the report still comes, every part says what it could not read
   g = boot({ rd: null, noEntityList: true, store: { [KEY]: stored({ len: 16, n: 16, best: 14, room: 1 }) } }); g.api.mc = undefined; g.api.hooks = undefined; g.tick(5); g.type('/realm report'); const t2 = textOf(g.els.find(e => e.id === 'realm-report')); assert.ok(/use key: unreadable; crosshair entity: unreadable/.test(t2) && /entity list: unreadable/.test(t2) && /hook table: 0 functions/.test(t2) && /ending _EntityOcelot_interact: NONE/.test(t2), t2);
   // the page cannot make elements: the lines come in the chat instead
-  g = boot({ noDom: true }); g.type('/realm report'); assert.ok(g.plain().some(t => /Could not open the report panel/.test(t))); assert.ok(g.plain().some(t => /SKY REALM v10 REPORT/.test(t)), 'the report lines are in the chat');
+  g = boot({ noDom: true }); g.type('/realm report'); assert.ok(g.plain().some(t => /Could not open the report panel/.test(t))); assert.ok(g.plain().some(t => /SKY REALM v11 REPORT/.test(t)), 'the report lines are in the chat');
   // /realm kitten tame: the owner is set to you through one command, within 100 characters
   const near = (o2) => bootR(Object.assign({ entities: [kitten(k0.x + 0.5, k0.y, k0.z + 0.5, { tamed: false })], x: k0.x - 2, z: k0.z + 0.5 }, o2));
   g = near({}); g.tick(30); g.sent.length = 0; g.type('/realm kitten tame'); assert.deepStrictEqual(g.sent, ['/gamerule sendCommandFeedback false', '/entitydata @e[type=Ozelot,r=6,c=1] {OwnerUUID:"' + UUID + '"}', '/gamerule sendCommandFeedback true']); assert.ok(g.sent[1].length <= 100); assert.ok(g.plain().some(t => /The kitten is yours now\./.test(t)));
@@ -1116,7 +1119,7 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   assert.ok(g.plain().some(t => /Sky Realm is switched OFF: nothing is built, scanned, painted or counted until you type \/realm on/.test(t))); assert.strictEqual(g.sent[g.sent.length - 1], '/gamerule sendCommandFeedback true', 'the command messages are back on'); assert.strictEqual(g.store['realm.feedbackOff'], undefined); assert.strictEqual(g.store['realm.off'], '1');
   const nSent = g.sent.length; g.tick(500); assert.strictEqual(g.sent.length, nSent, 'nothing more is sent while it is off');
   g.chat.length = 0; ['/realm build', '/realm portal', '/realm go', '/realm kitten summon', '/realm shard', '/realm safe off'].forEach(c => { g.type(c); }); assert.strictEqual(g.plain().filter(t => /Sky Realm is switched OFF\. Type \/realm on to use it\./.test(t)).length, 6, 'the other commands say it is off'); assert.strictEqual(g.sent.length, nSent);
-  g.chat.length = 0; g.type('/realm status'); assert.ok(g.plain().some(t => /Sky Realm v10 \(SWITCHED OFF: \/realm on\)/.test(t))); g.type('/realm lag'); assert.ok(g.plain().some(t => /lag meter/.test(t))); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm off\|on/.test(t)));
+  g.chat.length = 0; g.type('/realm status'); assert.ok(g.plain().some(t => /Sky Realm v11 \(SWITCHED OFF: \/realm on\)/.test(t))); g.type('/realm lag'); assert.ok(g.plain().some(t => /lag meter/.test(t))); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm off\|on/.test(t)));
   g.type('/realm on'); g.sent.length = 0; g.tick(300); assert.strictEqual(g.sent.length, 0, 'the build that was running is gone: switching on again does not resume it');
   const h = boot({ rd: 2, store: Object.assign({}, g.store, { 'realm.off': '1' }) }); assert.ok(h.banners.some(b => /loaded but SWITCHED OFF \(type \/realm on\)/.test(b.text) && /#b71c1c/.test(b.css)), JSON.stringify(h.banners)); h.tick(300); assert.strictEqual(h.sent.length, 0, 'a reload does not wake it'); assert.strictEqual(h.type('/realm status').preventDefault, true);
   h.type('/realm on'); assert.ok(h.plain().some(t => /Sky Realm is switched ON\./.test(t))); assert.strictEqual(h.store['realm.off'], '0'); h.chat.length = 0; h.type('/realm shard'); assert.ok(h.plain().some(t => /Here is an Aitheright Shard/.test(t)), 'it works again');
@@ -1134,10 +1137,10 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
 {
   global.window = {};
   try {
-    const a = boot({ rd: 2 }); assert.strictEqual(global.window.__skyRealmRunning, 'v10'); assert.ok(Object.keys(a.listeners).length > 0, 'the first copy runs'); assert.ok(a.banners.some(b => /Sky Realm v10 loaded/.test(b.text)));
-    const b = boot({ rd: 2, noJoin: true }); assert.deepStrictEqual(Object.keys(b.listeners), [], 'the second copy listens to nothing'); assert.ok(b.banners.some(x => /Sky Realm is loaded TWICE \(v10 is already running, and this is v10\): delete one of the two Sky Realm entries in Mods and reload\. This copy did not start\./.test(x.text) && /#b71c1c/.test(x.css)), JSON.stringify(b.banners));
+    const a = boot({ rd: 2 }); assert.strictEqual(global.window.__skyRealmRunning, 'v11'); assert.ok(Object.keys(a.listeners).length > 0, 'the first copy runs'); assert.ok(a.banners.some(b => /Sky Realm v11 loaded/.test(b.text)));
+    const b = boot({ rd: 2, noJoin: true }); assert.deepStrictEqual(Object.keys(b.listeners), [], 'the second copy listens to nothing'); assert.ok(b.banners.some(x => /Sky Realm is loaded TWICE \(v11 is already running, and this is v11\): delete one of the two Sky Realm entries in Mods and reload\. This copy did not start\./.test(x.text) && /#b71c1c/.test(x.css)), JSON.stringify(b.banners));
     assert.strictEqual(b.api.hooks, undefined); b.type('/realm status'); assert.deepStrictEqual(b.chat, [], 'and answers no command');
-    global.window = { __skyRealmRunning: 'v7' }; const c = boot({ rd: 2, noJoin: true }); assert.ok(c.banners.some(x => /\(v7 is already running, and this is v10\)/.test(x.text)), 'an older copy that is already there is named');
+    global.window = { __skyRealmRunning: 'v7' }; const c = boot({ rd: 2, noJoin: true }); assert.ok(c.banners.some(x => /\(v7 is already running, and this is v11\)/.test(x.text)), 'an older copy that is already there is named');
   } finally { delete global.window; }
   const d = boot({ rd: 2 }); assert.ok(Object.keys(d.listeners).length > 0, 'without a page window the guard is not in the way');
   console.log('44. loaded twice: the second copy shows a red box naming both versions, listens to nothing and hooks nothing; the first one runs normally: ok');
@@ -1162,10 +1165,10 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   try {
     const a = boot({ rd: 2 }), b = boot({ rd: 2, noJoin: true }), c = boot({ rd: 2, noJoin: true });
     const top = (g, re) => Number((g.banners.find(x => re.test(x.text)).css.match(/top:(\d+)px/) || [])[1]);
-    assert.strictEqual(top(a, /Sky Realm v10 loaded/), 8, 'the first box is at the top'); assert.strictEqual(top(b, /TWICE/), 46, 'the next one a row lower'); assert.strictEqual(top(c, /TWICE/), 84, 'and the next');
+    assert.strictEqual(top(a, /Sky Realm v11 loaded/), 8, 'the first box is at the top'); assert.strictEqual(top(b, /TWICE/), 46, 'the next one a row lower'); assert.strictEqual(top(c, /TWICE/), 84, 'and the next');
     assert.strictEqual(global.window.__eamBanners, 3);
   } finally { delete global.window; }
-  const d = boot({ rd: 2 }); assert.strictEqual(d.banners.find(x => /Sky Realm v10 loaded/.test(x.text)).css.match(/top:(\d+)px/)[1], '8', 'without a page window: the top row');
+  const d = boot({ rd: 2 }); assert.strictEqual(d.banners.find(x => /Sky Realm v11 loaded/.test(x.text)).css.match(/top:(\d+)px/)[1], '8', 'without a page window: the top row');
   console.log('46. every mod\'s start box takes the next row down (8, 46, 84 px ...) so all versions can be read at once; the top row without a page window: ok');
 }
 // ---------------------------------------------------------------- 47. another copy next to this one: noticed, switched off, said
@@ -1175,8 +1178,8 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   const RED = /#b71c1c/;
   // an older copy's box is on the page when the check runs (2.5 s after the start, not before): this copy says so in a red box and in the chat, and does nothing
   let g = setup(oldBox('v8')); g.runTimers(1000); g.tick(2); assert.ok(!g.plain().some(t => /Two copies/.test(t)), 'not noticed before the check'); g.runTimers(3000);
-  assert.ok(g.banners.some(b => /Two copies of Sky Realm are loaded \(v8 and v10\): in Mods delete the OLD Sky Realm entry and reload\. This copy \(v10\) has switched itself off\./.test(b.text) && RED.test(b.css)), JSON.stringify(g.banners.map(b => b.text)));
-  g.tick(2); assert.strictEqual(g.plain().filter(t => /Two copies of Sky Realm are loaded \(v8 and v10\), so this copy \(v10\) has switched itself off to avoid doing everything twice\. In Mods, delete the OLD Sky Realm entry/.test(t)).length, 1, 'said in the chat when you are in the world'); g.tick(200); assert.strictEqual(g.plain().filter(t => /Two copies/.test(t)).length, 1, 'once');
+  assert.ok(g.banners.some(b => /Two copies of Sky Realm are loaded \(v8 and v11\): in Mods delete the OLD Sky Realm entry and reload\. This copy \(v11\) has switched itself off\./.test(b.text) && RED.test(b.css)), JSON.stringify(g.banners.map(b => b.text)));
+  g.tick(2); assert.strictEqual(g.plain().filter(t => /Two copies of Sky Realm are loaded \(v8 and v11\), so this copy \(v11\) has switched itself off to avoid doing everything twice\. In Mods, delete the OLD Sky Realm entry/.test(t)).length, 1, 'said in the chat when you are in the world'); g.tick(200); assert.strictEqual(g.plain().filter(t => /Two copies/.test(t)).length, 1, 'once');
   // every command answers with that and nothing else; nothing is sent; the hooks only pass the game's answers through; the other copy's work is not doubled
   g.chat.length = 0; ['/realm', '/realm status', '/realm build', '/realm lag', '/realm kitten'].forEach(c => g.type(c)); assert.strictEqual(g.plain().filter(t => /Two copies of Sky Realm are loaded/.test(t)).length, 5); assert.strictEqual(g.sent.length, 0);
   // the world is left and joined again: said again
@@ -1189,12 +1192,111 @@ const bootR = (o2) => { const g = boot(inRoom(o2)); if (!(o2 && o2.noSettle)) { 
   // it is in the report of a copy that is on (the check found nothing) as "no"; and when the old copy is found, in the status of nothing else (the report is off with it)
   g = setup(null); g.runTimers(3000); g.tick(2); g.type('/realm report'); const txt = (function f(el) { return (el.textContent || '') + (el.kids || []).map(f).join('\n'); })(g.els.find(e => e.id === 'realm-report')); assert.ok(/another copy found: no/.test(txt), txt);
   // no false alarms: no other box; a box of the same version (that case is the page-flag's job); other mods' boxes; this mod's own failure texts; a box that is gone
-  [[null], [oldBox('v10')], [oldBox('', 'Redsteel v15 loaded. Type /forge')], [oldBox('', 'Sky Realm cannot run here: this game has no ModAPI')], [oldBox('', 'Sky Realm failed to start: boom')], [oldBox('', 'Pig Man Riders v3 loaded. Type /pigman')], [oldBox('', 'A note about Sky Realm v8 loaded earlier')]].forEach(([box]) => {
-    const h = setup(box); h.runTimers(3000); h.tick(2); assert.ok(!h.plain().some(t => /Two copies/.test(t)) && !h.banners.some(b => /Two copies/.test(b.text)), 'no alarm for ' + (box && box.textContent)); h.chat.length = 0; h.type('/realm status'); assert.ok(h.plain().some(t => /Sky Realm v10/.test(t)), 'it works');
+  [[null], [oldBox('v11')], [oldBox('', 'Redsteel v15 loaded. Type /forge')], [oldBox('', 'Sky Realm cannot run here: this game has no ModAPI')], [oldBox('', 'Sky Realm failed to start: boom')], [oldBox('', 'Pig Man Riders v3 loaded. Type /pigman')], [oldBox('', 'A note about Sky Realm v8 loaded earlier')]].forEach(([box]) => {
+    const h = setup(box); h.runTimers(3000); h.tick(2); assert.ok(!h.plain().some(t => /Two copies/.test(t)) && !h.banners.some(b => /Two copies/.test(b.text)), 'no alarm for ' + (box && box.textContent)); h.chat.length = 0; h.type('/realm status'); assert.ok(h.plain().some(t => /Sky Realm v11/.test(t)), 'it works');
   });
   g = setup(oldBox('v8')); g.els.length = 0; g.runTimers(3000); g.tick(2); assert.ok(!g.plain().some(t => /Two copies/.test(t)), 'the old copy\'s box is gone by then (12 s): nothing to see');
   // the page cannot list its children: no check, no crash
   g = setup(oldBox('v8')); Object.defineProperty(global.document.body, 'children', { get() { throw new Error('no'); }, configurable: true }); g.runTimers(3000); g.tick(2); assert.ok(!g.plain().some(t => /Two copies/.test(t)));
   console.log('47. another copy next to this one: found 2.5 s after the start (not before) by the "Sky Realm vN loaded" box of another version; this copy shows a red box and says so in the chat (once per world), answers every /realm command with that, builds, sends, paints and counts nothing; no alarm for no other box, the same version, other mods, its own failure texts, a gone box or a page that cannot be read: ok');
+}
+// ================================================================ v11: gentle building (the realm build lags the game): big fills in pieces that learn their size, light sources paced like big fills
+// ---------------------------------------------------------------- 48. cutting a fill into pieces: exact, bounded, and only where that is exact
+{
+  const rnd = pure.mulberry32(48), cells = (b) => { const o = []; for (let x = b.x0; x <= b.x1; x++) for (let y = b.y0; y <= b.y1; y++) for (let z = b.z0; z <= b.z1; z++) o.push(x + ',' + y + ',' + z); return o; };
+  let boxes = 0, pieces = 0;
+  for (let t = 0; t < 400; t++) {
+    const x0 = Math.floor(rnd() * 200) - 100, y0 = Math.floor(rnd() * 100), z0 = Math.floor(rnd() * 200) - 100, b = { x0, y0, z0, x1: x0 + Math.floor(rnd() * 14), y1: y0 + Math.floor(rnd() * (t % 5 === 0 ? 40 : 6)), z1: z0 + Math.floor(rnd() * 14) }, cap = [8, 20, 33, 60, 120][t % 5];
+    const parts = pure.splitBox(b, cap), all = cells(b), got = [].concat(...parts.map(cells)); boxes++; pieces += parts.length;
+    assert.strictEqual(got.length, all.length, 'every block once (' + JSON.stringify(b) + ' cap ' + cap + ')'); assert.deepStrictEqual(new Set(got), new Set(all), 'the same blocks'); parts.forEach(q => { assert.ok(cells(q).length <= Math.max(cap, 1), 'a piece within the cap'); assert.ok(q.x0 >= b.x0 && q.x1 <= b.x1 && q.y0 >= b.y0 && q.y1 <= b.y1 && q.z0 >= b.z0 && q.z1 <= b.z1 && q.x0 <= q.x1 && q.y0 <= q.y1 && q.z0 <= q.z1); });
+    assert.deepStrictEqual(pure.splitBox(b, cap), parts, 'the same every time'); if (all.length <= cap) assert.strictEqual(parts.length, 1, 'a box within the cap is not cut'); else assert.ok(parts.length >= Math.ceil(all.length / cap)); }
+  // the 13 x 13 layer of the big island
+  assert.deepStrictEqual(pure.splitFill('/fill 94 96 -207 106 96 -195 grass', 60).map(pure.blocksOf), [49, 42, 42, 36]);
+  assert.deepStrictEqual(pure.splitFill('/fill 1 1 1 1 1 150 stone', 60).map(pure.blocksOf), [38, 37, 38, 37], 'a line is cut along its length');
+  // what is cut, what is not, and how the text stays
+  const same = (c, cap) => assert.deepStrictEqual(pure.splitFill(c, cap), [c], c + ' / ' + cap);
+  same('/fill 1 2 3 4 5 6 stone', 0); same('/fill 1 2 3 4 5 6 stone', -3); same('/fill 1 2 3 4 5 6 stone', NaN); same('/fill 1 2 3 4 5 6 stone', 1000); same('/fill 1 2 3 4 5 6 stone 0 hollow', 5); same('/fill 1 2 3 4 5 6 stone 0 outline', 5); same('/fill 1 2 3 4 5 6 stone 0 destroy', 5);
+  same('/setblock 1 2 3 stone', 5); same('/give @p quartz 1 0', 5); same('/fill ~ ~ ~ ~3 ~3 ~3 stone', 5); same('/fill 1 2 3 4 5 stone', 5); same('/fill 1 2 3 4 5 6', 5); same('/fill 1.5 2 3 4 5 6 stone', 5); same('', 5);
+  ['/fill 0 0 0 9 9 9 stone', '/fill 0 0 0 9 9 9 air 0 replace lava', '/fill 0 0 0 9 9 9 leaves 4 keep', '/fill 0 0 0 9 9 9 stained_glass 3', '/fill 9 9 9 0 0 0 stone'].forEach(c => { const parts = pure.splitFill(c, 60); assert.ok(parts.length > 1); parts.forEach(q => assert.ok(q.endsWith(c.split(' ').slice(7).join(' ')), 'the block, data and mode are kept: ' + q)); pure.checkCommands(parts); });
+  // the same world, for everything this mod ever builds, at every size (the block engine decides each block of a keep / replace fill like the game)
+  const worldOf = (cmds) => { const W = new Map(); apply(W, cmds); return JSON.stringify([...W].sort()); }, plans = [], pg = { x: 100, y: 64, z: -201 };
+  [8, 24, 40].forEach(len => plans.push(pure.buildPlan(pg.x, pg.y, pg.z, 2, len, SEED).commands)); const PP = { axis: 'x', x0: 100, y0: 64, z0: -201 }, pc = pure.portalCentre(PP); plans.push(pure.buildPlan(pc.x, 65, pc.z, 2, 40, 5, PP).commands);
+  for (let sd = 1; sd <= 12; sd++) { const isl = pure.courseOf(100, -201, RY, sd * 977, 40); plans.push([].concat(...isl.map(k => pure.courseIslandCommands(k)))); [0, 1, 2].forEach(d => plans.push(pure.roomCommands(isl[39], d))); }
+  [8, 16, 24, 60, 120].forEach(cap => plans.forEach(pl => { const sp = pure.splitAll(pl, cap); assert.strictEqual(worldOf(sp), worldOf(pl), 'the same world at ' + cap); sp.filter(c => /^\/fill /.test(c)).forEach(c => assert.ok(pure.blocksOf(c) <= cap, c)); pure.checkCommands(sp); }));
+  // what the game is asked for in one step at the default size, against the whole commands
+  const first = pure.buildPlan(pg.x, pg.y, pg.z, 2, 40, SEED).commands, sp60 = pure.splitAll(first, 60), big = (l) => Math.max(...l.map(c => /^\/fill /.test(c) ? pure.blocksOf(c) : 0));
+  assert.ok(big(first) === 169 && big(sp60) <= 60, 'the biggest step: ' + big(first) + ' blocks whole, ' + big(sp60) + ' in pieces');
+  // lights are paced like big fills, ordinary blocks are not
+  ['glowstone', 'sea_lantern'].forEach(b => { assert.strictEqual(pure.waitFor('/setblock 1 2 3 ' + b), 700); assert.strictEqual(pure.weightOf('/setblock -1 2 -3 ' + b), 40); }); assert.strictEqual(pure.waitFor('/setblock 1 2 3 stone'), 330); assert.strictEqual(pure.waitFor('/setblock 1 2 3 glowstone_dust'), 330, 'only the two light blocks'); assert.strictEqual(pure.waitFor('/fill 0 0 0 3 3 3 stone'), 700); assert.strictEqual(pure.waitFor('/fill 0 0 0 4 4 4 stone'), 2000); assert.strictEqual(pure.waitFor('/fill 0 0 0 2 2 2 stone'), 330);
+  console.log('48. pieces: ' + boxes + ' random boxes at 5 sizes cut into ' + pieces + ' pieces (every block once, none over the size, the same every time); plain, keep and replace fills are cut, hollow/outline/destroy, other commands, odd corners and size 0 are not; ' + plans.length * 5 + ' plans (first build, portal, islands of 12 courses, the room in 3 directions) give the same world at sizes 8, 16, 24, 60, 120; the biggest step goes from ' + big(first) + ' to ' + big(sp60) + ' blocks; lights wait like big fills: ok');
+}
+// ---------------------------------------------------------------- 49. the build in pieces, end to end
+{
+  const LEN = 24, plan = pure.buildPlan(GATE.x, GATE.y, GATE.z, 2, LEN, SEED), full = plan.commands, W0 = (() => { const W = new Map(); apply(W, full); return JSON.stringify([...W].sort()); })();
+  const run = (o2) => { const W = new Map(), g = boot(Object.assign({ rd: 2, world: W }, o2)); g.type('/realm build ' + LEN); waitDone(g, () => g.rec().built, 20000); return { g, W }; };
+  // a size that is set by you: exactly the pieces, in order; the gate works after the LAST piece of the 35th command; the whole thing makes the same world
+  let { g, W } = run({ cap: 60, store: { 'realm.capfix': '1' } }); const exp = pure.batch(pure.splitAll(full, 60)); assert.deepStrictEqual(g.sent, exp, 'exactly the pieces, in order'); assert.ok(exp.length > pure.batch(full).length, exp.length + ' commands instead of ' + pure.batch(full).length);
+  assert.strictEqual(JSON.stringify([...W].sort()), W0, 'the same world as the whole commands'); g.sent.filter(c => /^\/fill /.test(c)).forEach(c => assert.ok(pure.blocksOf(c) <= 60, c));
+  const readyAt = 1 + pure.splitAll(full.slice(0, plan.readyCount), 60).length; // the gamerule + the pieces of the 35 essentials
+  { const h = boot({ rd: 2, world: new Map(), cap: 60, store: { 'realm.capfix': '1' } }); h.type('/realm build ' + LEN); let guard = 0; while (h.sent.length < readyAt - 1 && guard++ < 9000) h.tick(1); assert.ok(!h.plain().some(t => /The gate works now/.test(t)), 'not before the last piece of the 35th command'); while (h.sent.length < readyAt && guard++ < 9000) h.tick(1); h.tick(1); assert.ok(h.plain().some(t => /The gate works now/.test(t)), 'right after it (' + readyAt + ' commands)'); }
+  // the progress line counts commands, not pieces, and ends at the total
+  { const h = boot({ rd: 2, world: new Map(), cap: 60, store: { 'realm.capfix': '1' } }); h.type('/realm build ' + LEN); const seen = []; let guard = 0; while (!h.rec().built && guard++ < 20000) { h.tick(1); const t = h.hud(); if (t && /building (\d+)\/(\d+)/.test(t)) seen.push(t.match(/building (\d+)\/(\d+)/).slice(1).map(Number)); } const tot = full.length + 2; assert.ok(seen.length > 20 && seen.every(([d, n]) => d <= n && n === tot), JSON.stringify(seen.slice(-3)) + ' of ' + tot); assert.ok(seen.some(([d]) => d >= tot - 2), 'it gets to the end'); }
+  // /realm stop in the middle of the pieces of one command: nothing more is sent
+  { const h = boot({ rd: 2, world: new Map(), cap: 60, store: { 'realm.capfix': '1' } }); h.type('/realm build ' + LEN); let guard = 0; while (!h.sent.some(c => c === '/fill 94 96 -207 100 96 -201 grass' || /^\/fill 94 96 -207 /.test(c)) && guard++ < 9000) h.tick(1); h.tick(2); h.type('/realm stop'); const n = h.sent.length; h.tick(600); assert.strictEqual(h.sent.length, n, 'stopped: no more pieces'); h.move(GATE.x + 0.5, GATE.y, GATE.z + 0.5); h.type('/realm build ' + LEN); waitDone(h, () => h.rec().built, 20000); const again = pure.batch(pure.splitAll(full.filter(c => c.indexOf('/summon ') !== 0), 60)); assert.deepStrictEqual(h.sent.slice(n), again, 'a new build after a stop starts clean: not one left-over piece of the stopped one'); }
+  // the whole command when the size is off, and a size you set is kept after a reload
+  ({ g, W } = run({ cap: 0 })); assert.deepStrictEqual(g.sent, pure.batch(full), 'off: whole commands'); assert.strictEqual(JSON.stringify([...W].sort()), W0);
+  // the learning: a freeze right after a build command halves the pieces (once a message), again and again down to 8, saved; stalls that are not after a build command, and in-between ones, do nothing
+  const afterCmd = (h, ms) => { const n = h.sent.length; let guard = 0; while (h.sent.length === n && guard++ < 3000) h.tick(1); h.stall(ms); h.tick(1); };
+  g = boot({ rd: 2, world: new Map(), cap: 60 }); assert.strictEqual(g.store['realm.cap'], '60'); g.type('/realm build ' + LEN); g.tick(3); afterCmd(g, 1500); afterCmd(g, 10); g.tick(3); assert.strictEqual(g.store['realm.cap'], '30', 'halved'); assert.strictEqual(g.plain().filter(t => /The game froze for 1\.\d s after a build step, so I build in smaller pieces now \(30 blocks at a time\)\. \/realm size shows or changes this\./.test(t)).length, 1);
+  afterCmd(g, 2000); afterCmd(g, 10); assert.strictEqual(g.store['realm.cap'], '15'); assert.strictEqual(g.plain().filter(t => /build in smaller pieces/.test(t)).length, 1, 'the message at most once in 20 s'); afterCmd(g, 2000); afterCmd(g, 10); afterCmd(g, 2000); afterCmd(g, 10); assert.strictEqual(g.store['realm.cap'], '8', 'never below 8');
+  assert.strictEqual(boot({ rd: 2, store: { 'realm.cap': '8' } }).type('/realm size').preventDefault, true); { const h = boot({ rd: 2, cap: 8 }); h.type('/realm size'); assert.ok(h.plain().some(t => /Build step size: 8 blocks at a time \(it learns/.test(t))); }
+  g = boot({ rd: 2, world: new Map(), cap: 60 }); g.tick(300); g.stall(3000); g.tick(2); assert.strictEqual(g.store['realm.cap'], '60', 'a freeze with no build running is not a build step\'s'); g.type('/realm build ' + LEN); g.tick(3); afterCmd(g, 500); afterCmd(g, 10); assert.strictEqual(g.store['realm.cap'], '60', 'a little freeze: no change'); afterCmd(g, 600); afterCmd(g, 10); assert.strictEqual(g.store['realm.cap'], '60', '0.65 s is not over the line (0.7 s)'); afterCmd(g, 660); afterCmd(g, 10); assert.strictEqual(g.store['realm.cap'], '30', '0.71 s is');
+  g = boot({ rd: 2, world: new Map(), cap: 60, store: { 'realm.capfix': '1' } }); g.type('/realm build ' + LEN); g.tick(3); afterCmd(g, 3000); afterCmd(g, 10); assert.strictEqual(g.store['realm.cap'], '60', 'set by you: it does not learn'); assert.ok(!g.plain().some(t => /smaller pieces/.test(t)));
+  // calm builds grow the pieces: every 15 calm commands by 10, up to 120; saved
+  g = boot({ rd: 2, world: new Map(), cap: 30 }); g.type('/realm build ' + LEN); waitDone(g, () => g.rec().built, 20000); const grown = Number(g.store['realm.cap']); assert.ok(grown > 30 && grown <= 120 && grown % 10 === 0, 'grew to ' + grown); g.type('/realm status'); assert.ok(g.plain().some(t => new RegExp('Build step: ' + grown + ' blocks').test(t)));
+  // a freeze resets the run of calm commands
+  g = boot({ rd: 2, world: new Map(), cap: 30 }); g.type('/realm build ' + LEN); g.tick(3); for (let i = 0; i < 12; i++) afterCmd(g, 10); afterCmd(g, 400); for (let i = 0; i < 10; i++) afterCmd(g, 10); assert.strictEqual(g.store['realm.cap'], '30', '12 calm, one middling, 10 calm: not 15 in a row');
+  // the worst freeze is on the top line while it builds, and said when the first build is over
+  g = boot({ rd: 2, world: new Map(), cap: 60 }); g.type('/realm build ' + LEN); g.tick(3); afterCmd(g, 1300); afterCmd(g, 10); g.tick(5); assert.ok(/building \d+\/\d+.*\[worst freeze 1\.\d s, step 30 blocks\]/.test(g.hud()), g.hud()); waitDone(g, () => g.rec().built, 20000);
+  assert.ok(g.plain().some(t => /The game froze for up to 1\.\d s while building \(build step \d+ blocks\)\. If it is too laggy: \/realm size 16, or \/realm lag for numbers\./.test(t)), g.plain().slice(-4).join('|'));
+  g = boot({ rd: 2, world: new Map(), cap: 60 }); g.type('/realm build ' + LEN); waitDone(g, () => g.rec().built, 20000); assert.ok(!g.plain().some(t => /game froze for up to/.test(t)), 'a calm build says nothing about freezes');
+  console.log('49. the build in pieces: exactly the pieces in order when the size is set (the world is the same as with whole commands), the gate works after the last piece of the 35th command, the top line counts commands and ends at the total, /realm stop stops in the middle of one; size off sends whole commands; a freeze over 0.7 s right after a build command halves the pieces (8 at least, one message per 20 s, saved), stalls that are not a build step\'s or under 0.7 s do not, a size you set is not learned; 15 calm commands in a row add 10 (up to 120, saved, a middling freeze resets the run); the worst freeze is on the top line and said at the end: ok');
+}
+// ---------------------------------------------------------------- 50. /realm size
+{
+  const sizeOf = (g) => g.plain().filter(t => /Build step size:/.test(t)).pop();
+  let g = boot({ rd: 2, cap: 60 }); g.type('/realm size'); assert.ok(/Build step size: 60 blocks at a time \(it learns: smaller after a freeze, bigger after calm steps\); \/realm size 20 sets it \(8 to 120\), \/realm size auto lets it learn, \/realm size off sends commands whole\./.test(sizeOf(g)), sizeOf(g));
+  g.type('/realm size 20'); assert.ok(/Build step size: 20 blocks at a time \(set by you\)/.test(sizeOf(g))); assert.strictEqual(g.store['realm.cap'], '20'); assert.strictEqual(g.store['realm.capfix'], '1');
+  g.type('/realm size 3'); assert.ok(/Build step size: 8 blocks/.test(sizeOf(g))); g.type('/realm size 999'); assert.ok(/Build step size: 120 blocks/.test(sizeOf(g))); g.type('/realm size banana'); assert.ok(/Build step size: 120 blocks at a time \(set by you\)/.test(sizeOf(g)), 'junk: shows, changes nothing');
+  g.type('/realm size off'); assert.ok(/Build step size: off \(every command is sent whole\)/.test(sizeOf(g))); assert.strictEqual(g.store['realm.cap'], '0'); g.type('/realm size 0'); assert.ok(/off/.test(sizeOf(g)));
+  g.type('/realm size auto'); assert.ok(/Build step size: 60 blocks at a time \(it learns/.test(sizeOf(g))); assert.strictEqual(g.store['realm.cap'], '60'); assert.strictEqual(g.store['realm.capfix'], undefined, 'the fixed flag is gone');
+  // what is saved is what the next start uses; junk in the store is not trusted
+  [['20', 20], ['0', 0], ['3', 8], ['5000', 120], ['abc', 60], ['-5', 8], ['', 60], ['12.7', 12]].forEach(([v, want]) => { const h = boot({ rd: 2, store: { 'realm.cap': v } }); h.type('/realm size'); assert.ok(new RegExp('Build step size: ' + (want === 0 ? 'off' : want + ' blocks')).test(sizeOf(h)), JSON.stringify(v) + ' -> ' + want + ': ' + sizeOf(h)); });
+  { const h = boot({ rd: 2, store: { 'realm.cap': '40', 'realm.capfix': '1' } }); h.type('/realm size'); assert.ok(/40 blocks at a time \(set by you\)/.test(sizeOf(h))); }
+  { const h = boot({ rd: 2, brokenStorage: true }); h.type('/realm size 24'); assert.ok(/24 blocks/.test(sizeOf(h)), 'no storage: it still works for this session'); }
+  g = boot({ rd: 2, cap: 60 }); g.type('/realm off'); g.chat.length = 0; g.type('/realm size 30'); assert.ok(/Build step size: 30 blocks at a time \(set by you\)/.test(sizeOf(g)), 'a setting can be read and changed while the mod is off'); g.type('/realm on');
+  g = boot({ rd: 2, cap: 60 }); g.type('/realm'); assert.ok(g.plain().some(t => /\/realm size \(how big each build step is\)/.test(t)) && g.plain().some(t => /Build step: 60 blocks\./.test(t)));
+  console.log('50. /realm size: shows the size and how it learns; a number (8 to 120, clamped) is kept and not learned over; auto learns again; off sends commands whole; junk changes nothing; the stored value is clamped, junk is the default; works without storage and while the mod is off: ok');
+}
+// ---------------------------------------------------------------- 51. the portal and the room in pieces, end to end
+{
+  const FIX = { 'realm.capfix': '1' }, worldKey = (W) => JSON.stringify([...W].sort().map(([k, v]) => [k, v.split(':')[0]]));
+  // the portal: the lava turns blue first, in pieces; the portal works after the last piece of the 26 essentials; the same world as with whole commands
+  const P = { axis: 'x', x0: 100, y0: 64, z0: -201 }, ctr = pure.portalCentre(P), GY = P.y0 + 1, PSEED = pure.seedOf(ctr.x, GY, ctr.z), plan = pure.buildPlan(ctr.x, GY, ctr.z, 2, 40, PSEED, P);
+  const mkW = () => { const W = new Map(); groundOf(W, 85, 120, -220, -180, 63); frameIn(W, P); W.set(K(101, 65, -201), 'lava'); W.set(K(101, 65, -200), 'flowing_lava'); return W; };
+  const run = (cap) => { const W = mkW(), g = boot({ rd: 2, world: W, cap, store: cap ? FIX : {}, x: 101.5, y: 65, z: -199.5 }); g.hold('Lava Bucket'); g.tick(15); waitDone(g, () => g.rec() && g.rec().built, 30000); return { g, W }; };
+  const whole = run(0), cut = run(60);
+  assert.deepStrictEqual(cut.g.sent, pure.batch(pure.splitAll(plan.commands, 60)), 'the portal build, in pieces'); assert.strictEqual(worldKey(cut.W), worldKey(whole.W), 'the same world as with whole commands'); assert.ok(cut.g.sent.length > whole.g.sent.length);
+  cut.g.sent.filter(c => /^\/fill /.test(c)).forEach(c => assert.ok(pure.blocksOf(c) <= 60, c)); assert.ok(cut.g.plain().some(t => /The portal works now!/.test(t)) && cut.g.plain().some(t => /The Sky Realm is ready!/.test(t)));
+  // the room (after the finish island is rebuilt): the planned commands in pieces, the same world, no piece over 60 blocks, the kitten still comes last
+  const { isl, F, rm, far } = KR, fc = pure.centreOf(isl[far]);
+  const runRoom = (cap) => { const W = new Map(), g = boot({ rd: 2, world: W, cap, store: Object.assign({ [KEY]: stored({ len: 16, n: 16, best: far + 1 }) }, cap ? FIX : {}), x: fc.x, y: isl[far].y + 1, z: fc.z }); waitDone(g, () => finishRebuilt(g), 6000); g.tick(300); const nc = pure.centreOf(isl[13]); onIsland(g, isl[13]); g.sent.length = 0; waitDone(g, () => g.rec().room === 1, 9000); g.tick(5); return { g, W }; };
+  const rw = runRoom(0), rc = runRoom(60);
+  assert.deepStrictEqual(rw.g.sent, pure.batch(rm.commands), 'whole'); assert.deepStrictEqual(rc.g.sent, pure.batch(pure.splitAll(rm.commands, 60)), 'in pieces'); assert.strictEqual(worldKey(rc.W), worldKey(rw.W), 'the same room');
+  rc.g.sent.filter(c => /^\/fill /.test(c)).forEach(c => assert.ok(pure.blocksOf(c) <= 60, c)); const last2 = rc.g.sent.filter(c => !/gamerule/.test(c)).slice(-2); assert.ok(/^\/summon Ozelot/.test(last2[0]) && /^\/entitydata/.test(last2[1]), 'the kitten last');
+  assert.ok(rc.g.plain().some(t => /The kitten room is ready/.test(t)), 'and it is done'); assert.strictEqual(rc.g.rec().room, 1);
+  // the floor and the roof (99 blocks each) are the two faces that are cut at 60; everything else of the room is under the size already
+  assert.deepStrictEqual(pure.roomCommands(F, rm.d).filter(c => /^\/fill /.test(c)).map(pure.blocksOf).sort((a, b) => a - b), [9, 4 * 7, 4 * 7, 44, 44, 99, 99].sort((a, b) => a - b), 'the six faces of the room and its doorway');
+  console.log('51. the portal build and the kitten room run in pieces end to end: the same commands as the pure plan cut at 60 (the portal after its 26 essentials, the kitten last), the same world as with whole commands, no piece over 60 blocks: ok');
 }
 console.log('SKY REALM: PASSED');
