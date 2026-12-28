@@ -1,5 +1,5 @@
 /*
- * Brewing+ v2 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * Brewing+ v3 - an EaglerForge mod for EaglercraftX 1.8.8.
  *
  * GLOWSTONE DUST MAKES A POTION ONE LEVEL STRONGER EVERY TIME, WITHOUT A LIMIT.
  *   In a brewing stand the game itself makes level II with the first dust. Every further dust makes the potion one level stronger: III, IV, V ... up to level 128 (the game keeps the level in one byte).
@@ -20,6 +20,11 @@
  *   Items are recognised by the game's item objects, or by their unlocalized names (item.potion, item.yellowDust) when the objects cannot be compared.
  *   UNVERIFIED in the real game: the hook name (TileEntityBrewingStand.update), the NBT methods in the worker, the three ways of reading the effects. /brewing and /brewcheck say exactly which step failed.
  *
+ * MEASURED IN THE REAL GAME (a helper ran v2 there; eaglerforge-mod/realgame/): the update hook is found and called for every stand (24,020 calls for 8 stands in 130 s); the game's own first level II, thick
+ *   potions, extended potions and splash potions all happen as in the base game; PotionHelper.getPotionEffects(meta, 0) works and returns the effects, but a PotionEffect there has NO getPotionID() (the compiler drops
+ *   methods nothing calls: v2 asked for it and gave up), only the fields potionID, amplifier, duration; ItemPotion.getEffects and getEffects1 do not exist; the items are recognised by their unlocalized names.
+ *   v3 reads the fields first and the methods as a second way, for the effects and for the potion's damage value.
+ *
  * Levels above IV: the game has no words for them ("potion.potency.4" would show); a hook on StatCollector.translateToLocal turns those into numerals (V, VI, ... CXXVIII).
  *
  * COMMANDS (typed in chat):
@@ -31,7 +36,7 @@
   "use strict";
 
   var S = "\u00a7";
-  var VERSION = "v2";
+  var VERSION = "v3";
   var MAX_AMP = 127;                       /* a potion effect's amplifier is a BYTE in the game's data: level 128 is the top */
   var ROUND_TICKS = 400;                   /* a brewing round, as in the game: 20 seconds */
 
@@ -52,8 +57,8 @@
   function brewServerMain(spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__brewPlus2) return;
-      var st = G.__brewPlus2 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, raised: 0, maxed: 0, loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
+      if (G.__brewPlus3) return;
+      var st = G.__brewPlus3 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, raised: 0, maxed: 0, loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
       var MAXAMP = spec.maxAmp, ROUND = spec.round, SUFFIX = "_TileEntityBrewingStand_update";
       var states = new WeakMap(), step = "";
       function at(name) { step = name; }
@@ -98,11 +103,34 @@
       function slot(stand, i) { var s = need(stand, "getStackInSlot")(i); return s ? wrap(s) : null; }
 
       /* --- the effects of a potion --- */
+      /* A number from a wrapped game object: the plain field first, then the method. MEASURED in the real game: PotionEffect has NO getPotionID there (the compiler drops the methods nothing calls), but its fields
+         potionID, amplifier and duration read fine; the same may hold for other methods, so every read here has a second way. */
+      function numOf(o, field, method, what) {
+        var v;
+        try { v = o[field]; } catch (e1) { v = undefined; }
+        if (typeof v === "number") return v;
+        try { v = o[method](); } catch (e2) { v = undefined; }
+        if (typeof v === "number") return v;
+        throw new Error("cannot read " + what);
+      }
+      function metaOf(stack) {
+        var v;
+        try { v = stack.getMetadata(); } catch (e1) { v = undefined; }
+        if (typeof v === "number") return v;
+        try { v = stack.getItemDamage(); } catch (e2) { v = undefined; }
+        if (typeof v === "number") return v;
+        try { v = stack.itemDamage; } catch (e3) { v = undefined; }
+        if (typeof v === "number") return v;
+        throw new Error("cannot read a potion's damage value");
+      }
       function listOf(list) {
         var out = [], n, i, e;
         if (!list) return null;
         list = wrap(list); n = list.size();
-        for (i = 0; i < n; i++) { e = wrap(list.get(i)); out.push({ id: e.getPotionID(), amp: e.getAmplifier(), dur: e.getDuration() }); }
+        for (i = 0; i < n; i++) {
+          e = wrap(list.get(i));
+          out.push({ id: numOf(e, "potionID", "getPotionID", "a potion effect's id"), amp: numOf(e, "amplifier", "getAmplifier", "a potion effect's level"), dur: numOf(e, "duration", "getDuration", "a potion effect's duration") });
+        }
         return out;
       }
       var reader = null;
@@ -144,7 +172,7 @@
           if (out.length) return out;
         }
         at("reading a potion's effects");
-        got = listOf(chooseReader()(stack.getMetadata()));
+        got = listOf(chooseReader()(metaOf(stack)));
         return got && got.length ? got : null;
       }
       /* The bottle slots whose potion glowstone can raise: a potion with at least one effect, none of them at the top level. */
@@ -155,7 +183,7 @@
           if (!s) { desc.push("empty"); continue; }
           if (!isItem(s, "potion", "item.potion")) { desc.push("not a potion"); continue; }
           ef = effectsOf(s);
-          desc.push(s.getMetadata() + ":" + (ef ? ef.map(function (x) { return x.id + "/" + x.amp; }).join(",") : "no effect"));
+          desc.push(metaOf(s) + ":" + (ef ? ef.map(function (x) { return x.id + "/" + x.amp; }).join(",") : "no effect"));
           if (!ef) continue;
           top = false;
           for (j = 0; j < ef.length; j++) if (ef[j].amp >= MAXAMP || ef[j].amp < 0) top = true;
@@ -201,7 +229,7 @@
         for (i = 0; i < mine.length; i++) stacks.push(slot(stand, mine[i]));
         at("a round: raising the potions");
         for (i = 0; i < mine.length; i++) {
-          s = stacks[i]; m0 = s.getMetadata();
+          s = stacks[i]; m0 = metaOf(s);
           /* The game decides what an ingredient does from the potion's damage value alone and ignores the custom effects. Its own "level II" marker is bit 32: with it set (and the potion not an extended one)
              the game finds nothing left to change, so its own brewing never spends a dust on this potion by itself. */
           target = ((m0 % 16) !== 0 && Math.floor(m0 / 64) % 2 === 0) ? (Math.floor(m0 / 32) % 2 === 1 ? m0 : m0 + 32) : m0;
@@ -238,7 +266,7 @@
           if (bt > 0) { halt(T); return; }                     /* the game is brewing something itself: not ours */
           mine = upgradable(stand);
           if (!mine.length) { halt(T); return; }
-          sig = mine.map(function (k) { return k + ":" + slot(stand, k).getMetadata(); }).join("|");
+          sig = mine.map(function (k) { return k + ":" + metaOf(slot(stand, k)); }).join("|");
           fresh = !T.on || sig !== T.sig;
           if (T.on && sig !== T.sig) T.n = 0;                  /* the bottles were changed: start over, as the game does */
           T.on = true; T.sig = sig; T.n++;
@@ -255,14 +283,14 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= SUFFIX.length && k.slice(k.length - SUFFIX.length) === SUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus2) return;
+          if (orig.__brewPlus3) return;
           var w = function (self) {
             var r = orig.apply(this, arguments);                /* the game's own update, first, always */
             st.updates++;
             try { driver(self); } catch (e) { st.err = "driver: " + String(e && e.message || e).slice(0, 80); }
             return r;
           };
-          w.__brewPlus2 = true;
+          w.__brewPlus3 = true;
           H[k] = w; st.hooked.push(k);
         });
         return keys.length;
@@ -331,7 +359,7 @@
   }
   try {
     if (typeof window !== "undefined") {
-      if (window.__brewPlusRunning) { banner("Brewing+ is loaded TWICE (" + window.__brewPlusRunning + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one ending ?v=1 if you see v1 here) and reload. This copy did not start.", false); return; }
+      if (window.__brewPlusRunning) { banner("Brewing+ is loaded TWICE (" + window.__brewPlusRunning + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=3) and reload. This copy did not start.", false); return; }
       window.__brewPlusRunning = VERSION;
     }
     try { ModAPI.meta.title("Brewing+"); ModAPI.meta.description("Glowstone dust raises a potion one level in a brewing stand, without a limit."); ModAPI.meta.credits("Eamonn"); } catch (e) { /* optional */ }
