@@ -1,0 +1,2 @@
+(async()=>{const {page}=await require('./bw.js')();
+ console.log(JSON.stringify(await page.evaluate(()=>{const m=ModAPI.player.activePotionsMap;const w=ModAPI.util.wrap(m.getRef?m.getRef():m);const it=w.values().iterator();const a=[];while(it.hasNext()){const e=it.next();const r=e.getRef?e.getRef():e;const v=r.$value8||r.$value;a.push({potionID:v.$potionID,amplifier:v.$amplifier,duration:v.$duration})}return a})));process.exit(0)})();
