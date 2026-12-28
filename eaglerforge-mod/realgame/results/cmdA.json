@@ -1,0 +1,1716 @@
+{
+ "tag": "cmdA",
+ "px": 158,
+ "pz": 255,
+ "window_ms": 6000,
+ "baseline": [
+  {
+   "mainBusyMs": 2395,
+   "workerBusyMs": 977,
+   "maxUpdGap": 80,
+   "p95UpdGap": 67,
+   "mainCats": {
+    "native/program (WebGL, GC-less natives)": 120,
+    "other game code": 679,
+    "entities / rendering other": 342,
+    "Java long arithmetic (TeaVM Long_*)": 1047,
+    "packets / network": 14,
+    "TeaVM runtime ($rt_*)": 80,
+    "GC": 22,
+    "idle": 6711,
+    "meshing / chunk render": 76,
+    "block placing / world": 6,
+    "lighting": 8
+   },
+   "mainBurst": {
+    "startMs": 0,
+    "durMs": 95,
+    "cats": {
+     "Java long arithmetic (TeaVM Long_*)": 42,
+     "native/program (WebGL, GC-less natives)": 37,
+     "other game code": 8,
+     "entities / rendering other": 5
+    },
+    "top": [
+     "(program) 37",
+     "Long_create 14",
+     "Long_fromInt 10"
+    ]
+   },
+   "workerBurst": {
+    "startMs": 1,
+    "durMs": 28,
+    "cats": {
+     "Java long arithmetic (TeaVM Long_*)": 14,
+     "other game code": 9,
+     "block placing / world": 2,
+     "entities / rendering other": 2
+    },
+    "top": [
+     "Long_create 6",
+     "nmwcs_ExtendedBlockStorage_get 2",
+     "Long_shru 2"
+    ]
+   }
+  },
+  {
+   "mainBusyMs": 2419,
+   "workerBusyMs": 1221,
+   "maxUpdGap": 80,
+   "p95UpdGap": 74,
+   "mainCats": {
+    "native/program (WebGL, GC-less natives)": 136,
+    "other game code": 685,
+    "Java long arithmetic (TeaVM Long_*)": 1048,
+    "entities / rendering other": 348,
+    "GC": 25,
+    "TeaVM runtime ($rt_*)": 73,
+    "idle": 6638,
+    "meshing / chunk render": 86,
+    "packets / network": 11,
+    "lighting": 5,
+    "block placing / world": 3
+   },
+   "mainBurst": {
+    "startMs": 0,
+    "durMs": 95,
+    "cats": {
+     "native/program (WebGL, GC-less natives)": 39,
+     "Java long arithmetic (TeaVM Long_*)": 36,
+     "other game code": 12,
+     "entities / rendering other": 7
+    },
+    "top": [
+     "(program) 39",
+     "Long_create 17",
+     "nlev_EaglercraftRandom_nextInt 4"
+    ]
+   },
+   "workerBurst": {
+    "startMs": 2962,
+    "durMs": 152,
+    "cats": {
+     "other game code": 77,
+     "GC": 57,
+     "TeaVM runtime ($rt_*)": 6,
+     "entities / rendering other": 4
+    },
+    "top": [
+     "(garbage collector) 57",
+     "jl_System_doArrayCopy 16",
+     "cjj_Deflate_longest_match 14"
+    ]
+   }
+  },
+  {
+   "mainBusyMs": 2440,
+   "workerBusyMs": 1020,
+   "maxUpdGap": 75,
+   "p95UpdGap": 70,
+   "mainCats": {
+    "native/program (WebGL, GC-less natives)": 139,
+    "other game code": 656,
+    "entities / rendering other": 355,
+    "Java long arithmetic (TeaVM Long_*)": 1093,
+    "GC": 23,
+    "TeaVM runtime ($rt_*)": 64,
+    "meshing / chunk render": 91,
+    "idle": 6595,
+    "packets / network": 13,
+    "lighting": 9,
+    "block placing / world": 1
+   },
+   "mainBurst": {
+    "startMs": 0,
+    "durMs": 127,
+    "cats": {
+     "Java long arithmetic (TeaVM Long_*)": 54,
+     "native/program (WebGL, GC-less natives)": 44,
+     "other game code": 17,
+     "entities / rendering other": 9
+    },
+    "top": [
+     "(program) 44",
+     "Long_create 30",
+     "Long_fromInt 10"
+    ]
+   },
+   "workerBurst": {
+    "startMs": 1,
+    "durMs": 28,
+    "cats": {
+     "Java long arithmetic (TeaVM Long_*)": 12,
+     "other game code": 9,
+     "entities / rendering other": 3,
+     "TeaVM runtime ($rt_*)": 2
+    },
+    "top": [
+     "Long_create 6",
+     "nmw_WorldServer_updateBlocks 2",
+     "nmwg_ChunkProviderServer_chunkExists 1"
+    ]
+   }
+  },
+  {
+   "mainBusyMs": 2444,
+   "workerBusyMs": 969,
+   "maxUpdGap": 84,
+   "p95UpdGap": 71,
+   "mainCats": {
+    "native/program (WebGL, GC-less natives)": 143,
+    "other game code": 683,
+    "entities / rendering other": 361,
+    "Java long arithmetic (TeaVM Long_*)": 1055,
+    "GC": 23,
+    "TeaVM runtime ($rt_*)": 78,
+    "idle": 6678,
+    "lighting": 6,
+    "meshing / chunk render": 82,
+    "packets / network": 12,
+    "block placing / world": 1
+   },
+   "mainBurst": {
+    "startMs": 0,
+    "durMs": 105,
+    "cats": {
+     "native/program (WebGL, GC-less natives)": 44,
+     "Java long arithmetic (TeaVM Long_*)": 41,
+     "other game code": 11,
+     "entities / rendering other": 7
+    },
+    "top": [
+     "(program) 44",
+     "Long_create 18",
+     "Long_mul 6"
+    ]
+   },
+   "workerBurst": {
+    "startMs": 0,
+    "durMs": 28,
+    "cats": {
+     "Java long arithmetic (TeaVM Long_*)": 12,
+     "other game code": 7,
+     "entities / rendering other": 3,
+     "TeaVM runtime ($rt_*)": 2
+    },
+    "top": [
+     "Long_create 6",
+     "(garbage collector) 2",
+     "Long_fromInt 2"
+    ]
+   }
+  }
+ ],
+ "types": {
+  "fill10": [
+   {
+    "mainBusyMs": 2549,
+    "workerBusyMs": 1090,
+    "maxUpdGap": 97,
+    "p95UpdGap": 74,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 130,
+     "other game code": 760,
+     "Java long arithmetic (TeaVM Long_*)": 1082,
+     "entities / rendering other": 348,
+     "TeaVM runtime ($rt_*)": 86,
+     "lighting": 10,
+     "GC": 24,
+     "idle": 6621,
+     "block placing / world": 1,
+     "packets / network": 20,
+     "meshing / chunk render": 88
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 116,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 49,
+      "native/program (WebGL, GC-less natives)": 43,
+      "other game code": 12,
+      "entities / rendering other": 8
+     },
+     "top": [
+      "(program) 43",
+      "Long_create 21",
+      "Long_fromInt 7"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 24,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 12,
+      "other game code": 5,
+      "entities / rendering other": 4,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 7",
+      "Long_shl 1",
+      "nme_EntityTrackerEntry_updatePlayerList 1"
+     ]
+    },
+    "cmd": "/fill 136 152 233 145 152 233 stone"
+   },
+   {
+    "mainBusyMs": 2444,
+    "workerBusyMs": 1126,
+    "maxUpdGap": 89,
+    "p95UpdGap": 78,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 155,
+     "other game code": 699,
+     "meshing / chunk render": 92,
+     "entities / rendering other": 365,
+     "idle": 6704,
+     "Java long arithmetic (TeaVM Long_*)": 1018,
+     "lighting": 7,
+     "GC": 21,
+     "TeaVM runtime ($rt_*)": 75,
+     "packets / network": 9,
+     "block placing / world": 6
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 56,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 52,
+      "other game code": 2,
+      "meshing / chunk render": 1,
+      "entities / rendering other": 1
+     },
+     "top": [
+      "(program) 52",
+      "nmcm_ChunkProviderClient_provideChunk 1",
+      "nlevv_Matrix4f_store 1"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 0,
+     "durMs": 49,
+     "cats": {
+      "other game code": 16,
+      "Java long arithmetic (TeaVM Long_*)": 14,
+      "entities / rendering other": 5,
+      "block placing / world": 3
+     },
+     "top": [
+      "Long_create 5",
+      "Long_lo 3",
+      "nmwcs_ExtendedBlockStorage_get 3"
+     ]
+    },
+    "cmd": "/fill 136 160 233 145 160 233 stone"
+   },
+   {
+    "mainBusyMs": 2588,
+    "workerBusyMs": 1131,
+    "maxUpdGap": 84,
+    "p95UpdGap": 76,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 142,
+     "entities / rendering other": 344,
+     "other game code": 758,
+     "Java long arithmetic (TeaVM Long_*)": 1132,
+     "TeaVM runtime ($rt_*)": 80,
+     "packets / network": 19,
+     "GC": 21,
+     "idle": 6651,
+     "meshing / chunk render": 84,
+     "block placing / world": 4,
+     "lighting": 8
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 151,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 63,
+      "native/program (WebGL, GC-less natives)": 53,
+      "other game code": 21,
+      "entities / rendering other": 10
+     },
+     "top": [
+      "(program) 53",
+      "Long_create 27",
+      "Long_fromInt 10"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 26,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 15,
+      "other game code": 7,
+      "entities / rendering other": 3,
+      "lighting": 1
+     },
+     "top": [
+      "Long_create 7",
+      "Long_shru 2",
+      "nmep_EntityPlayer_onLivingUpdate 2"
+     ]
+    },
+    "cmd": "/fill 136 168 233 145 168 233 stone"
+   },
+   {
+    "mainBusyMs": 2530,
+    "workerBusyMs": 1077,
+    "maxUpdGap": 79,
+    "p95UpdGap": 73,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 140,
+     "other game code": 715,
+     "Java long arithmetic (TeaVM Long_*)": 1079,
+     "TeaVM runtime ($rt_*)": 80,
+     "entities / rendering other": 391,
+     "GC": 21,
+     "meshing / chunk render": 86,
+     "idle": 6633,
+     "packets / network": 16,
+     "lighting": 6,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 108,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 45,
+      "Java long arithmetic (TeaVM Long_*)": 42,
+      "other game code": 9,
+      "entities / rendering other": 8
+     },
+     "top": [
+      "(program) 45",
+      "Long_create 17",
+      "Long_fromInt 6"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 33,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 16,
+      "other game code": 8,
+      "entities / rendering other": 6,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 7",
+      "$rt_createLongArray 2",
+      "Long_shru 1"
+     ]
+    },
+    "cmd": "/fill 136 176 233 145 176 233 stone"
+   },
+   {
+    "mainBusyMs": 2569,
+    "workerBusyMs": 1234,
+    "maxUpdGap": 85,
+    "p95UpdGap": 69,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 148,
+     "other game code": 709,
+     "entities / rendering other": 396,
+     "packets / network": 12,
+     "TeaVM runtime ($rt_*)": 79,
+     "Java long arithmetic (TeaVM Long_*)": 1111,
+     "GC": 24,
+     "idle": 6673,
+     "meshing / chunk render": 85,
+     "lighting": 4,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 107,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 47,
+      "Java long arithmetic (TeaVM Long_*)": 38,
+      "other game code": 10,
+      "entities / rendering other": 8
+     },
+     "top": [
+      "(program) 47",
+      "Long_create 12",
+      "Long_fromInt 7"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 6935,
+     "durMs": 193,
+     "cats": {
+      "other game code": 99,
+      "GC": 58,
+      "Java long arithmetic (TeaVM Long_*)": 8,
+      "TeaVM runtime ($rt_*)": 5
+     },
+     "top": [
+      "(garbage collector) 58",
+      "cjj_Deflate_longest_match 26",
+      "cjj_Deflate_deflate_slow 11"
+     ]
+    },
+    "cmd": "/fill 136 184 233 145 184 233 stone"
+   }
+  ],
+  "fill60": [
+   {
+    "mainBusyMs": 2546,
+    "workerBusyMs": 1020,
+    "maxUpdGap": 78,
+    "p95UpdGap": 72,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 152,
+     "entities / rendering other": 370,
+     "other game code": 698,
+     "Java long arithmetic (TeaVM Long_*)": 1142,
+     "packets / network": 12,
+     "TeaVM runtime ($rt_*)": 68,
+     "GC": 22,
+     "lighting": 7,
+     "idle": 6547,
+     "meshing / chunk render": 74,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 127,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 61,
+      "native/program (WebGL, GC-less natives)": 44,
+      "other game code": 12,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "(program) 44",
+      "Long_create 30",
+      "Long_fromInt 9"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 28,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 15,
+      "other game code": 8,
+      "block placing / world": 1,
+      "packets / network": 1
+     },
+     "top": [
+      "Long_create 8",
+      "Long_lo 2",
+      "nmwcs_ExtendedBlockStorage_get 1"
+     ]
+    },
+    "cmd": "/fill 152 152 233 161 152 238 stone"
+   },
+   {
+    "mainBusyMs": 2469,
+    "workerBusyMs": 1048,
+    "maxUpdGap": 81,
+    "p95UpdGap": 68,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 133,
+     "Java long arithmetic (TeaVM Long_*)": 1039,
+     "packets / network": 11,
+     "other game code": 724,
+     "TeaVM runtime ($rt_*)": 93,
+     "GC": 29,
+     "entities / rendering other": 339,
+     "idle": 6742,
+     "meshing / chunk render": 90,
+     "lighting": 9,
+     "block placing / world": 2
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 101,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 44,
+      "Java long arithmetic (TeaVM Long_*)": 37,
+      "other game code": 11,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "(program) 44",
+      "Long_create 12",
+      "Long_fromInt 6"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 39,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 18,
+      "other game code": 9,
+      "entities / rendering other": 3,
+      "block placing / world": 2
+     },
+     "top": [
+      "Long_create 7",
+      "Long_and 3",
+      "Long_fromInt 2"
+     ]
+    },
+    "cmd": "/fill 152 160 233 161 160 238 stone"
+   },
+   {
+    "mainBusyMs": 2514,
+    "workerBusyMs": 1060,
+    "maxUpdGap": 80,
+    "p95UpdGap": 72,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 151,
+     "other game code": 708,
+     "entities / rendering other": 397,
+     "Java long arithmetic (TeaVM Long_*)": 1060,
+     "GC": 22,
+     "TeaVM runtime ($rt_*)": 73,
+     "packets / network": 13,
+     "meshing / chunk render": 80,
+     "idle": 6660,
+     "lighting": 10,
+     "block placing / world": 2
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 116,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 54,
+      "Java long arithmetic (TeaVM Long_*)": 38,
+      "other game code": 14,
+      "entities / rendering other": 7
+     },
+     "top": [
+      "(program) 54",
+      "Long_create 18",
+      "Long_lo 5"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 23,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 11,
+      "other game code": 8,
+      "entities / rendering other": 2,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 5",
+      "Long_lo 2",
+      "$rt_createLongArray 1"
+     ]
+    },
+    "cmd": "/fill 152 168 233 161 168 238 stone"
+   },
+   {
+    "mainBusyMs": 2653,
+    "workerBusyMs": 1227,
+    "maxUpdGap": 79,
+    "p95UpdGap": 75,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 197,
+     "other game code": 741,
+     "GC": 42,
+     "TeaVM runtime ($rt_*)": 88,
+     "Java long arithmetic (TeaVM Long_*)": 1113,
+     "entities / rendering other": 370,
+     "idle": 6560,
+     "packets / network": 13,
+     "meshing / chunk render": 79,
+     "lighting": 8
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 193,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 83,
+      "native/program (WebGL, GC-less natives)": 72,
+      "other game code": 18,
+      "entities / rendering other": 17
+     },
+     "top": [
+      "(program) 72",
+      "Long_create 29",
+      "Long_fromInt 13"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 2876,
+     "durMs": 220,
+     "cats": {
+      "other game code": 85,
+      "GC": 53,
+      "Java long arithmetic (TeaVM Long_*)": 36,
+      "entities / rendering other": 13
+     },
+     "top": [
+      "(garbage collector) 53",
+      "cjj_Deflate_longest_match 31",
+      "Long_create 20"
+     ]
+    },
+    "cmd": "/fill 152 176 233 161 176 238 stone"
+   },
+   {
+    "mainBusyMs": 2607,
+    "workerBusyMs": 1081,
+    "maxUpdGap": 90,
+    "p95UpdGap": 72,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 165,
+     "other game code": 747,
+     "packets / network": 16,
+     "TeaVM runtime ($rt_*)": 77,
+     "Java long arithmetic (TeaVM Long_*)": 1095,
+     "entities / rendering other": 392,
+     "idle": 6569,
+     "GC": 19,
+     "meshing / chunk render": 87,
+     "lighting": 9,
+     "block placing / world": 5
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 140,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 63,
+      "native/program (WebGL, GC-less natives)": 58,
+      "other game code": 15,
+      "TeaVM runtime ($rt_*)": 2
+     },
+     "top": [
+      "(program) 58",
+      "Long_create 27",
+      "Long_fromInt 10"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 26,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 14,
+      "other game code": 8,
+      "entities / rendering other": 2,
+      "GC": 2
+     },
+     "top": [
+      "Long_create 4",
+      "Long_fromInt 3",
+      "Long_lo 3"
+     ]
+    },
+    "cmd": "/fill 152 184 233 161 184 238 stone"
+   }
+  ],
+  "fill169": [
+   {
+    "mainBusyMs": 2592,
+    "workerBusyMs": 1073,
+    "maxUpdGap": 77,
+    "p95UpdGap": 72,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 156,
+     "other game code": 761,
+     "entities / rendering other": 349,
+     "TeaVM runtime ($rt_*)": 77,
+     "Java long arithmetic (TeaVM Long_*)": 1115,
+     "GC": 24,
+     "meshing / chunk render": 87,
+     "idle": 6569,
+     "block placing / world": 2,
+     "lighting": 9,
+     "packets / network": 9
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 134,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 60,
+      "native/program (WebGL, GC-less natives)": 44,
+      "other game code": 14,
+      "entities / rendering other": 11
+     },
+     "top": [
+      "(program) 44",
+      "Long_create 18",
+      "Long_fromInt 11"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 24,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 13,
+      "other game code": 7,
+      "TeaVM runtime ($rt_*)": 1,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 7",
+      "Long_shru 2",
+      "nmwcs_ExtendedBlockStorage_get 1"
+     ]
+    },
+    "cmd": "/fill 168 152 233 180 152 245 stone"
+   },
+   {
+    "mainBusyMs": 2422,
+    "workerBusyMs": 987,
+    "maxUpdGap": 74,
+    "p95UpdGap": 69,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 134,
+     "other game code": 650,
+     "entities / rendering other": 362,
+     "TeaVM runtime ($rt_*)": 75,
+     "Java long arithmetic (TeaVM Long_*)": 1072,
+     "idle": 6712,
+     "GC": 18,
+     "meshing / chunk render": 90,
+     "packets / network": 15,
+     "lighting": 10,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 124,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 60,
+      "native/program (WebGL, GC-less natives)": 43,
+      "entities / rendering other": 11,
+      "other game code": 7
+     },
+     "top": [
+      "(program) 43",
+      "Long_create 23",
+      "Long_fromInt 11"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 19,
+     "cats": {
+      "other game code": 8,
+      "Java long arithmetic (TeaVM Long_*)": 7,
+      "packets / network": 1,
+      "entities / rendering other": 1
+     },
+     "top": [
+      "Long_create 3",
+      "nmwg_ChunkProviderServer_chunkExists 2",
+      "Long_shl 1"
+     ]
+    },
+    "cmd": "/fill 168 160 233 180 160 245 stone"
+   },
+   {
+    "mainBusyMs": 2402,
+    "workerBusyMs": 1046,
+    "maxUpdGap": 79,
+    "p95UpdGap": 67,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 145,
+     "other game code": 656,
+     "Java long arithmetic (TeaVM Long_*)": 1011,
+     "entities / rendering other": 371,
+     "TeaVM runtime ($rt_*)": 79,
+     "GC": 23,
+     "idle": 6766,
+     "packets / network": 20,
+     "meshing / chunk render": 89,
+     "lighting": 8,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 98,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 43,
+      "Java long arithmetic (TeaVM Long_*)": 38,
+      "entities / rendering other": 7,
+      "other game code": 6
+     },
+     "top": [
+      "(program) 43",
+      "Long_create 16",
+      "Long_fromInt 10"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 2,
+     "durMs": 39,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 18,
+      "other game code": 13,
+      "block placing / world": 2,
+      "entities / rendering other": 2
+     },
+     "top": [
+      "Long_fromInt 5",
+      "Long_lo 4",
+      "Long_create 4"
+     ]
+    },
+    "cmd": "/fill 168 168 233 180 168 245 stone"
+   },
+   {
+    "mainBusyMs": 2426,
+    "workerBusyMs": 1075,
+    "maxUpdGap": 82,
+    "p95UpdGap": 70,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 132,
+     "other game code": 685,
+     "entities / rendering other": 326,
+     "Java long arithmetic (TeaVM Long_*)": 1087,
+     "packets / network": 11,
+     "TeaVM runtime ($rt_*)": 75,
+     "meshing / chunk render": 87,
+     "idle": 6729,
+     "GC": 20,
+     "block placing / world": 2,
+     "lighting": 2
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 95,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 40,
+      "Java long arithmetic (TeaVM Long_*)": 37,
+      "other game code": 9,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "(program) 40",
+      "Long_create 14",
+      "Long_fromInt 7"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 33,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 15,
+      "other game code": 10,
+      "entities / rendering other": 4,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 5",
+      "Long_fromInt 2",
+      "nmwc_Chunk_getBlock 2"
+     ]
+    },
+    "cmd": "/fill 168 176 233 180 176 245 stone"
+   },
+   {
+    "mainBusyMs": 2431,
+    "workerBusyMs": 1074,
+    "maxUpdGap": 71,
+    "p95UpdGap": 69,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 135,
+     "other game code": 690,
+     "entities / rendering other": 350,
+     "Java long arithmetic (TeaVM Long_*)": 1054,
+     "TeaVM runtime ($rt_*)": 79,
+     "GC": 23,
+     "packets / network": 14,
+     "meshing / chunk render": 76,
+     "idle": 6706,
+     "lighting": 7,
+     "block placing / world": 5
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 101,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 41,
+      "Java long arithmetic (TeaVM Long_*)": 38,
+      "other game code": 11,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "(program) 41",
+      "Long_create 15",
+      "Long_fromInt 7"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 29,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 15,
+      "other game code": 9,
+      "entities / rendering other": 3,
+      "TeaVM runtime ($rt_*)": 1
+     },
+     "top": [
+      "Long_create 8",
+      "nme_EntityTrackerEntry_updatePlayerList 2",
+      " 2"
+     ]
+    },
+    "cmd": "/fill 168 184 233 180 184 245 stone"
+   }
+  ],
+  "glowstone": [
+   {
+    "mainBusyMs": 2427,
+    "workerBusyMs": 1183,
+    "maxUpdGap": 70,
+    "p95UpdGap": 67,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 138,
+     "other game code": 664,
+     "entities / rendering other": 358,
+     "TeaVM runtime ($rt_*)": 81,
+     "Java long arithmetic (TeaVM Long_*)": 1061,
+     "GC": 24,
+     "idle": 6700,
+     "meshing / chunk render": 76,
+     "packets / network": 14,
+     "lighting": 6,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 97,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 40,
+      "Java long arithmetic (TeaVM Long_*)": 37,
+      "other game code": 10,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "(program) 40",
+      "Long_create 17",
+      "Long_fromInt 5"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 7606,
+     "durMs": 163,
+     "cats": {
+      "other game code": 77,
+      "GC": 53,
+      "TeaVM runtime ($rt_*)": 7,
+      "block placing / world": 3
+     },
+     "top": [
+      "(garbage collector) 53",
+      "cjj_Deflate_longest_match 25",
+      "cjj_Deflate_deflate_slow 11"
+     ]
+    },
+    "cmd": "/setblock 136 152 249 glowstone"
+   },
+   {
+    "mainBusyMs": 2500,
+    "workerBusyMs": 1064,
+    "maxUpdGap": 80,
+    "p95UpdGap": 69,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 141,
+     "other game code": 673,
+     "Java long arithmetic (TeaVM Long_*)": 1114,
+     "entities / rendering other": 369,
+     "TeaVM runtime ($rt_*)": 65,
+     "GC": 25,
+     "idle": 6692,
+     "meshing / chunk render": 87,
+     "packets / network": 11,
+     "lighting": 11,
+     "block placing / world": 2
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 132,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 60,
+      "native/program (WebGL, GC-less natives)": 48,
+      "other game code": 13,
+      "entities / rendering other": 7
+     },
+     "top": [
+      "(program) 48",
+      "Long_create 20",
+      "Long_mul 9"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 30,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 20,
+      "other game code": 6,
+      "block placing / world": 1,
+      "entities / rendering other": 1
+     },
+     "top": [
+      "Long_create 8",
+      "Long_shru 4",
+      "Long_mul 2"
+     ]
+    },
+    "cmd": "/setblock 136 160 249 glowstone"
+   },
+   {
+    "mainBusyMs": 2523,
+    "workerBusyMs": 1065,
+    "maxUpdGap": 78,
+    "p95UpdGap": 75,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 132,
+     "other game code": 717,
+     "entities / rendering other": 336,
+     "Java long arithmetic (TeaVM Long_*)": 1157,
+     "TeaVM runtime ($rt_*)": 58,
+     "packets / network": 12,
+     "idle": 6618,
+     "GC": 20,
+     "meshing / chunk render": 80,
+     "lighting": 10,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 128,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 60,
+      "native/program (WebGL, GC-less natives)": 44,
+      "other game code": 13,
+      "entities / rendering other": 9
+     },
+     "top": [
+      "(program) 44",
+      "Long_create 29",
+      "Long_fromInt 10"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 30,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 13,
+      "other game code": 8,
+      "packets / network": 1,
+      "lighting": 1
+     },
+     "top": [
+      "Long_create 5",
+      "Long_fromInt 2",
+      "Long_eq 1"
+     ]
+    },
+    "cmd": "/setblock 136 168 249 glowstone"
+   },
+   {
+    "mainBusyMs": 2447,
+    "workerBusyMs": 1039,
+    "maxUpdGap": 74,
+    "p95UpdGap": 70,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 138,
+     "other game code": 677,
+     "Java long arithmetic (TeaVM Long_*)": 1116,
+     "TeaVM runtime ($rt_*)": 66,
+     "entities / rendering other": 315,
+     "block placing / world": 4,
+     "GC": 22,
+     "idle": 6756,
+     "packets / network": 12,
+     "meshing / chunk render": 85,
+     "lighting": 8
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 123,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 49,
+      "Java long arithmetic (TeaVM Long_*)": 49,
+      "other game code": 16,
+      "entities / rendering other": 7
+     },
+     "top": [
+      "(program) 49",
+      "Long_create 19",
+      "Long_fromInt 9"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 0,
+     "durMs": 48,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 21,
+      "other game code": 14,
+      "entities / rendering other": 5,
+      "TeaVM runtime ($rt_*)": 1
+     },
+     "top": [
+      "Long_create 13",
+      "Long_fromInt 3",
+      "Long_lo 2"
+     ]
+    },
+    "cmd": "/setblock 136 176 249 glowstone"
+   },
+   {
+    "mainBusyMs": 2498,
+    "workerBusyMs": 1283,
+    "maxUpdGap": 80,
+    "p95UpdGap": 71,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 141,
+     "other game code": 671,
+     "entities / rendering other": 355,
+     "Java long arithmetic (TeaVM Long_*)": 1115,
+     "packets / network": 22,
+     "GC": 21,
+     "idle": 6651,
+     "TeaVM runtime ($rt_*)": 78,
+     "meshing / chunk render": 91,
+     "lighting": 4,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 126,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 55,
+      "native/program (WebGL, GC-less natives)": 43,
+      "other game code": 18,
+      "entities / rendering other": 9
+     },
+     "top": [
+      "(program) 43",
+      "Long_create 25",
+      "Long_fromInt 7"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 3804,
+     "durMs": 193,
+     "cats": {
+      "other game code": 99,
+      "GC": 59,
+      "TeaVM runtime ($rt_*)": 6,
+      "Java long arithmetic (TeaVM Long_*)": 4
+     },
+     "top": [
+      "(garbage collector) 59",
+      "cjj_Deflate_longest_match 32",
+      "cjj_Deflate_deflate_slow 18"
+     ]
+    },
+    "cmd": "/setblock 136 184 249 glowstone"
+   }
+  ],
+  "sea_lantern": [
+   {
+    "mainBusyMs": 2450,
+    "workerBusyMs": 1022,
+    "maxUpdGap": 86,
+    "p95UpdGap": 65,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 140,
+     "entities / rendering other": 341,
+     "other game code": 642,
+     "Java long arithmetic (TeaVM Long_*)": 1123,
+     "TeaVM runtime ($rt_*)": 75,
+     "lighting": 9,
+     "GC": 21,
+     "meshing / chunk render": 89,
+     "idle": 6764,
+     "block placing / world": 2,
+     "packets / network": 7
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 139,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 63,
+      "native/program (WebGL, GC-less natives)": 44,
+      "other game code": 15,
+      "entities / rendering other": 13
+     },
+     "top": [
+      "(program) 44",
+      "Long_create 28",
+      "Long_fromInt 9"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 33,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 21,
+      "other game code": 6,
+      "entities / rendering other": 2,
+      "TeaVM runtime ($rt_*)": 1
+     },
+     "top": [
+      "Long_create 12",
+      "Long_lo 3",
+      "Long_fromInt 2"
+     ]
+    },
+    "cmd": "/setblock 152 152 249 sea_lantern"
+   },
+   {
+    "mainBusyMs": 2402,
+    "workerBusyMs": 993,
+    "maxUpdGap": 90,
+    "p95UpdGap": 69,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 140,
+     "other game code": 627,
+     "entities / rendering other": 349,
+     "Java long arithmetic (TeaVM Long_*)": 1098,
+     "TeaVM runtime ($rt_*)": 65,
+     "idle": 6763,
+     "GC": 17,
+     "meshing / chunk render": 90,
+     "packets / network": 12,
+     "lighting": 7,
+     "block placing / world": 2
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 134,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 61,
+      "native/program (WebGL, GC-less natives)": 47,
+      "other game code": 14,
+      "entities / rendering other": 11
+     },
+     "top": [
+      "(program) 47",
+      "Long_create 22",
+      "Long_fromInt 13"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 33,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 18,
+      "other game code": 10,
+      "entities / rendering other": 3,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 6",
+      "Long_shl 2",
+      "Long_shr 2"
+     ]
+    },
+    "cmd": "/setblock 152 160 249 sea_lantern"
+   },
+   {
+    "mainBusyMs": 2428,
+    "workerBusyMs": 1072,
+    "maxUpdGap": 75,
+    "p95UpdGap": 69,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 128,
+     "other game code": 671,
+     "Java long arithmetic (TeaVM Long_*)": 1088,
+     "entities / rendering other": 334,
+     "TeaVM runtime ($rt_*)": 81,
+     "GC": 20,
+     "meshing / chunk render": 84,
+     "idle": 6700,
+     "packets / network": 12,
+     "lighting": 6,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 132,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 61,
+      "native/program (WebGL, GC-less natives)": 45,
+      "other game code": 17,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "(program) 45",
+      "Long_create 26",
+      "Long_fromInt 10"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 37,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 23,
+      "other game code": 7,
+      "entities / rendering other": 4,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 9",
+      "Long_and 4",
+      "Long_fromInt 3"
+     ]
+    },
+    "cmd": "/setblock 152 168 249 sea_lantern"
+   },
+   {
+    "mainBusyMs": 2375,
+    "workerBusyMs": 1270,
+    "maxUpdGap": 79,
+    "p95UpdGap": 71,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 142,
+     "entities / rendering other": 349,
+     "meshing / chunk render": 79,
+     "other game code": 669,
+     "idle": 6793,
+     "TeaVM runtime ($rt_*)": 72,
+     "Java long arithmetic (TeaVM Long_*)": 1030,
+     "GC": 15,
+     "lighting": 10,
+     "packets / network": 8,
+     "block placing / world": 4
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 52,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 48,
+      "entities / rendering other": 2,
+      "meshing / chunk render": 1,
+      "other game code": 1
+     },
+     "top": [
+      "(program) 48",
+      "bindFramebuffer 1",
+      "nlevib_EaglerArrayFloatBuffer_put 1"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 18,
+     "durMs": 152,
+     "cats": {
+      "other game code": 82,
+      "GC": 42,
+      "TeaVM runtime ($rt_*)": 6,
+      "block placing / world": 5
+     },
+     "top": [
+      "(garbage collector) 42",
+      "cjj_Deflate_longest_match 22",
+      "cjj_Deflate_deflate_slow 13"
+     ]
+    },
+    "cmd": "/setblock 152 176 249 sea_lantern"
+   },
+   {
+    "mainBusyMs": 2321,
+    "workerBusyMs": 1122,
+    "maxUpdGap": 77,
+    "p95UpdGap": 71,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 143,
+     "TeaVM runtime ($rt_*)": 74,
+     "other game code": 636,
+     "entities / rendering other": 311,
+     "Java long arithmetic (TeaVM Long_*)": 1032,
+     "idle": 6850,
+     "meshing / chunk render": 91,
+     "GC": 14,
+     "lighting": 10,
+     "block placing / world": 2,
+     "packets / network": 11
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 63,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 57,
+      "other game code": 2,
+      "TeaVM runtime ($rt_*)": 1,
+      "entities / rendering other": 1
+     },
+     "top": [
+      "(program) 57",
+      "Long_create 1",
+      "nlevv_Matrix4f_load 1"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 31,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 18,
+      "other game code": 8,
+      "GC": 2,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 13",
+      "(garbage collector) 2",
+      "nms_MinecraftServer_tick 1"
+     ]
+    },
+    "cmd": "/setblock 152 184 249 sea_lantern"
+   }
+  ],
+  "stone": [
+   {
+    "mainBusyMs": 2470,
+    "workerBusyMs": 1074,
+    "maxUpdGap": 83,
+    "p95UpdGap": 74,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 141,
+     "other game code": 676,
+     "entities / rendering other": 361,
+     "TeaVM runtime ($rt_*)": 73,
+     "Java long arithmetic (TeaVM Long_*)": 1110,
+     "GC": 20,
+     "idle": 6674,
+     "packets / network": 11,
+     "lighting": 6,
+     "meshing / chunk render": 76,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 112,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 43,
+      "Java long arithmetic (TeaVM Long_*)": 38,
+      "other game code": 16,
+      "entities / rendering other": 12
+     },
+     "top": [
+      "(program) 43",
+      "Long_create 19",
+      "Long_fromInt 9"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 35,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 24,
+      "other game code": 8,
+      "native/program (WebGL, GC-less natives)": 1,
+      "entities / rendering other": 1
+     },
+     "top": [
+      "Long_create 11",
+      "Long_fromInt 3",
+      "Long_shru 3"
+     ]
+    },
+    "cmd": "/setblock 168 152 249 stone"
+   },
+   {
+    "mainBusyMs": 2484,
+    "workerBusyMs": 1260,
+    "maxUpdGap": 91,
+    "p95UpdGap": 70,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 121,
+     "other game code": 680,
+     "Java long arithmetic (TeaVM Long_*)": 1158,
+     "entities / rendering other": 320,
+     "GC": 19,
+     "TeaVM runtime ($rt_*)": 76,
+     "idle": 6646,
+     "meshing / chunk render": 93,
+     "packets / network": 12,
+     "block placing / world": 1,
+     "lighting": 9
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 132,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 63,
+      "native/program (WebGL, GC-less natives)": 44,
+      "other game code": 12,
+      "entities / rendering other": 11
+     },
+     "top": [
+      "(program) 44",
+      "Long_create 31",
+      "Long_mul 8"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 7811,
+     "durMs": 165,
+     "cats": {
+      "other game code": 65,
+      "GC": 59,
+      "TeaVM runtime ($rt_*)": 11,
+      "Java long arithmetic (TeaVM Long_*)": 6
+     },
+     "top": [
+      "(garbage collector) 59",
+      "cjj_Deflate_longest_match 16",
+      "cjj_Deflate_deflate_slow 8"
+     ]
+    },
+    "cmd": "/setblock 168 160 249 stone"
+   },
+   {
+    "mainBusyMs": 2432,
+    "workerBusyMs": 1099,
+    "maxUpdGap": 80,
+    "p95UpdGap": 72,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 130,
+     "entities / rendering other": 335,
+     "TeaVM runtime ($rt_*)": 74,
+     "Java long arithmetic (TeaVM Long_*)": 1127,
+     "other game code": 648,
+     "GC": 21,
+     "meshing / chunk render": 80,
+     "idle": 6777,
+     "lighting": 6,
+     "packets / network": 14,
+     "block placing / world": 1
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 98,
+     "cats": {
+      "native/program (WebGL, GC-less natives)": 40,
+      "Java long arithmetic (TeaVM Long_*)": 36,
+      "other game code": 10,
+      "entities / rendering other": 9
+     },
+     "top": [
+      "(program) 40",
+      "Long_create 17",
+      "nlev_EaglercraftRandom_nextInt 5"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 40,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 19,
+      "other game code": 16,
+      "entities / rendering other": 3,
+      "GC": 1
+     },
+     "top": [
+      "Long_create 7",
+      "nmw_WorldServer_updateBlocks 5",
+      "nmwg_ChunkProviderServer_chunkExists 4"
+     ]
+    },
+    "cmd": "/setblock 168 168 249 stone"
+   },
+   {
+    "mainBusyMs": 2385,
+    "workerBusyMs": 1106,
+    "maxUpdGap": 73,
+    "p95UpdGap": 69,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 126,
+     "other game code": 653,
+     "entities / rendering other": 321,
+     "Java long arithmetic (TeaVM Long_*)": 1077,
+     "TeaVM runtime ($rt_*)": 90,
+     "GC": 18,
+     "meshing / chunk render": 80,
+     "idle": 6717,
+     "block placing / world": 2,
+     "packets / network": 14,
+     "lighting": 7
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 95,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 39,
+      "native/program (WebGL, GC-less natives)": 37,
+      "entities / rendering other": 8,
+      "other game code": 5
+     },
+     "top": [
+      "(program) 37",
+      "Long_create 12",
+      "Long_fromInt 6"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 1,
+     "durMs": 25,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 12,
+      "other game code": 9,
+      "entities / rendering other": 3,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 5",
+      "Long_lo 2",
+      "Long_shl 1"
+     ]
+    },
+    "cmd": "/setblock 168 176 249 stone"
+   },
+   {
+    "mainBusyMs": 2402,
+    "workerBusyMs": 1058,
+    "maxUpdGap": 70,
+    "p95UpdGap": 68,
+    "mainCats": {
+     "native/program (WebGL, GC-less natives)": 151,
+     "Java long arithmetic (TeaVM Long_*)": 1080,
+     "other game code": 616,
+     "entities / rendering other": 346,
+     "GC": 18,
+     "TeaVM runtime ($rt_*)": 76,
+     "meshing / chunk render": 94,
+     "idle": 6765,
+     "packets / network": 14,
+     "lighting": 5,
+     "block placing / world": 3
+    },
+    "mainBurst": {
+     "startMs": 0,
+     "durMs": 128,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 56,
+      "native/program (WebGL, GC-less natives)": 45,
+      "other game code": 14,
+      "entities / rendering other": 10
+     },
+     "top": [
+      "(program) 45",
+      "Long_create 25",
+      "Long_mul 10"
+     ]
+    },
+    "workerBurst": {
+     "startMs": 3902,
+     "durMs": 22,
+     "cats": {
+      "other game code": 13,
+      "entities / rendering other": 6,
+      "Java long arithmetic (TeaVM Long_*)": 2
+     },
+     "top": [
+      "nmu_BlockPos_offsetEvenFaster 7",
+      "nmea_EntityAITasks_canUse 5",
+      "nmw_World_countEntities 5"
+     ]
+    },
+    "cmd": "/setblock 168 184 249 stone"
+   }
+  ]
+ }
+}

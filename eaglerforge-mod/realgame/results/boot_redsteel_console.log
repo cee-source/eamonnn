@@ -1,0 +1,202 @@
+log: [ModAPI] Regenerated hook classmap.
+log: [ModAPI] Registered client event: update
+log: [ModAPI] Registered client event: load
+log: [ModAPI] Registered client event: sendchatmessage
+log: [ModAPI] Registered client event: frame
+log: [ModAPI] Registered server event: tick
+log: [ModAPI] Registered server event: serverstart
+log: [ModAPI] Registered server event: serverstop
+log: [ModAPI] Registered server event: receivechatmessage
+log: [ModAPI] Registered server event: processcommand
+log: [ModAPI] Registered server event: bootstrap
+log: [ModAPI] Registered patcher event: render
+log: Thank you for using EaglerForge!
+log: Resetting mods...
+log: Mods reset
+log: [ModAPI] Regenerated hook classmap.
+log: [ModAPI] Registered client event: update
+log: [ModAPI] Registered client event: load
+log: [ModAPI] Registered client event: sendchatmessage
+log: [ModAPI] Registered client event: frame
+log: [ModAPI] Registered server event: tick
+log: [ModAPI] Registered server event: serverstart
+log: [ModAPI] Registered server event: serverstop
+log: [ModAPI] Registered server event: receivechatmessage
+log: [ModAPI] Registered server event: processcommand
+log: [ModAPI] Registered server event: bootstrap
+log: [ModAPI] Registered patcher event: render
+log: Thank you for using EaglerForge!
+info: ClientMain: [INFO] eaglercraftx is starting...
+info: ClientMain: [INFO] configuration was successful
+info: ClientMain: [INFO] initializing eaglercraftx runtime
+info: [06:43:47+093][main/INFO][EagRuntime]: Version: EagRuntimeX 1.0
+info: [06:43:47+099][main/INFO][BrowserRuntime]: ES6 Shim Status: Not present
+info: [06:43:47+121][main/INFO][BrowserRuntime]: Creating main game canvas
+info: [06:43:47+141][main/INFO][BrowserRuntime]: Note: Detected game is embedded in body, some screens may be resized to window.visualViewport instead for a better mobile experience
+info: [06:43:47+142][main/INFO][BrowserRuntime]: Endianness: this CPU is little endian
+info: [06:43:47+156][main/INFO][BrowserRuntime]: Loading keyboard layout data
+info: [06:43:47+168][main/INFO][BrowserRuntime]: Creating WebGL context
+info: [06:43:47+180][main/INFO][BrowserRuntime]: OpenGL Version: WebGL 2.0 (OpenGL ES 3.0 Chromium)
+info: [06:43:47+181][main/INFO][BrowserRuntime]: OpenGL Renderer: ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+info: [06:43:47+182][main/INFO][BrowserRuntime]: Unlocked the following OpenGL ES extensions:
+info: [06:43:47+182][main/INFO][BrowserRuntime]:  - EXT_color_buffer_float
+info: [06:43:47+182][main/INFO][BrowserRuntime]:  - EXT_texture_filter_anisotropic
+info: [06:43:47+183][main/INFO][BrowserRuntime]:  - OES_texture_float_linear
+info: [06:43:47+183][main/INFO][BrowserRuntime]:  - WEBGL_debug_renderer_info
+warning: [.WebGL-0x34c41fd11e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+info: [06:43:47+428][main/INFO][BrowserRuntime]: Downloading: <data: 9607105 chars>
+info: [06:43:48+309][main/INFO][BrowserRuntime]: Decompressing: <data: 9607105 chars>
+info: [06:43:48+824][main/INFO][BrowserRuntime]: Loaded 4799 resources from EPKs
+warning: [.WebGL-0x34c41fd11e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+info: [06:43:48+900][main/INFO][BrowserRuntime]: Initializing filesystem...
+info: [06:43:48+907][main/INFO][BrowserRuntime]: Initializing sound engine...
+warning: [.WebGL-0x34c41fd11e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+info: [06:43:49+022][main/INFO][PlatformScreenRecord]: MediaRecorder is supported, checking codecs...
+info: [06:43:49+024][main/INFO][PlatformScreenRecord]: Found 19 codecs that are probably supported!
+info: [06:43:49+025][main/INFO][BrowserRuntime]: Platform initialization complete
+info: [06:43:49+031][main/INFO][EaglercraftGPU]: 16-bit HDR render target support: true
+info: [06:43:49+032][main/INFO][EaglercraftGPU]: 16-bit HDR linear filter support: true
+info: [06:43:49+032][main/INFO][EaglercraftGPU]: 32-bit HDR render target support: true
+info: [06:43:49+033][main/INFO][EaglercraftGPU]: 32-bit HDR linear filter support: true
+warning: [.WebGL-0x34c41fd11e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+info: ClientMain: [INFO] launching eaglercraftx main thread
+info: [06:43:49+242][Client thread/INFO][Minecraft]: Setting user: ViggVigg7166
+log: [ModAPI] Hooked into bootstrap. .blocks, .items, .materials and .enchantments are now accessible.
+info: [06:43:52+326][Client thread/INFO][Minecraft]: EagRuntime Version: EagRuntimeX 1.0
+log: [EaglerML] Searching in iDB
+info: [06:43:52+397][Client thread/INFO][Minecraft]: Reloading ResourceManager: Default
+info: [06:43:52+504][Client thread/INFO][ShaderSource]: Cleared Cache
+log: [EaglerML] Starting redsteel.js
+info: [06:43:52+629][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/calm1.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+630][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/calm2.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+631][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/calm3.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+632][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/hal1.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+633][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/hal2.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+635][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/hal3.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+635][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/hal4.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+636][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/nuance1.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+638][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/nuance2.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+638][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/piano1.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+639][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/piano2.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+640][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/piano3.ogg does not exist, cannot add it to event minecraft:music.game
+info: [06:43:52+642][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/creative/creative1.ogg does not exist, cannot add it to event minecraft:music.game.creative
+info: [06:43:52+643][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/creative/creative2.ogg does not exist, cannot add it to event minecraft:music.game.creative
+info: [06:43:52+644][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/creative/creative3.ogg does not exist, cannot add it to event minecraft:music.game.creative
+info: [06:43:52+645][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/creative/creative4.ogg does not exist, cannot add it to event minecraft:music.game.creative
+info: [06:43:52+645][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/creative/creative5.ogg does not exist, cannot add it to event minecraft:music.game.creative
+info: [06:43:52+646][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/creative/creative6.ogg does not exist, cannot add it to event minecraft:music.game.creative
+info: [06:43:52+648][Client thread/WARN][Minecraft]: File minecraft:sounds/records/cat.ogg does not exist, cannot add it to event minecraft:records.cat
+info: [06:43:52+649][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/end/boss.ogg does not exist, cannot add it to event minecraft:music.game.end.dragon
+info: [06:43:52+650][Client thread/WARN][Minecraft]: File minecraft:sounds/records/mall.ogg does not exist, cannot add it to event minecraft:records.mall
+info: [06:43:52+653][Client thread/WARN][Minecraft]: File minecraft:sounds/records/stal.ogg does not exist, cannot add it to event minecraft:records.stal
+info: [06:43:52+655][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/end/end.ogg does not exist, cannot add it to event minecraft:music.game.end
+info: [06:43:52+657][Client thread/WARN][Minecraft]: File minecraft:sounds/records/ward.ogg does not exist, cannot add it to event minecraft:records.ward
+info: [06:43:52+658][Client thread/WARN][Minecraft]: File minecraft:sounds/records/blocks.ogg does not exist, cannot add it to event minecraft:records.blocks
+info: [06:43:52+661][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/end/credits.ogg does not exist, cannot add it to event minecraft:music.game.end.credits
+info: [06:43:52+662][Client thread/WARN][Minecraft]: File minecraft:sounds/records/chirp.ogg does not exist, cannot add it to event minecraft:records.chirp
+info: [06:43:52+664][Client thread/WARN][Minecraft]: File minecraft:sounds/records/11.ogg does not exist, cannot add it to event minecraft:records.11
+info: [06:43:52+665][Client thread/WARN][Minecraft]: File minecraft:sounds/records/13.ogg does not exist, cannot add it to event minecraft:records.13
+info: [06:43:52+666][Client thread/WARN][Minecraft]: File minecraft:sounds/records/strad.ogg does not exist, cannot add it to event minecraft:records.strad
+info: [06:43:52+668][Client thread/WARN][Minecraft]: File minecraft:sounds/records/far.ogg does not exist, cannot add it to event minecraft:records.far
+info: [06:43:52+670][Client thread/WARN][Minecraft]: File minecraft:sounds/music/menu/menu1.ogg does not exist, cannot add it to event minecraft:music.menu
+info: [06:43:52+671][Client thread/WARN][Minecraft]: File minecraft:sounds/music/menu/menu2.ogg does not exist, cannot add it to event minecraft:music.menu
+info: [06:43:52+672][Client thread/WARN][Minecraft]: File minecraft:sounds/music/menu/menu3.ogg does not exist, cannot add it to event minecraft:music.menu
+info: [06:43:52+673][Client thread/WARN][Minecraft]: File minecraft:sounds/music/menu/menu4.ogg does not exist, cannot add it to event minecraft:music.menu
+info: [06:43:52+674][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/nether/nether1.ogg does not exist, cannot add it to event minecraft:music.game.nether
+info: [06:43:52+675][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/nether/nether2.ogg does not exist, cannot add it to event minecraft:music.game.nether
+info: [06:43:52+677][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/nether/nether3.ogg does not exist, cannot add it to event minecraft:music.game.nether
+info: [06:43:52+678][Client thread/WARN][Minecraft]: File minecraft:sounds/music/game/nether/nether4.ogg does not exist, cannot add it to event minecraft:music.game.nether
+info: [06:43:52+680][Client thread/WARN][Minecraft]: File minecraft:sounds/records/wait.ogg does not exist, cannot add it to event minecraft:records.wait
+info: [06:43:52+683][Client thread/WARN][Minecraft]: File minecraft:sounds/records/mellohi.ogg does not exist, cannot add it to event minecraft:records.mellohi
+info: [06:43:52+684][Client thread/INFO][EaglercraftX]: Download this resource pack if you want music: https://bafybeiayojww5jfyzvlmtuk7l5ufkt7nlfto7mhwmzf2vs4bvsjd5ouiuq.ipfs.nftstorage.link/?filename=Music_For_Eaglercraft.zip
+log: [EaglerML] Loading redsteel.js via method A.
+log: [EaglerML] Starting to load 1 mods...
+log: [ModAPI] Added new event listener: sendchatmessage
+log: [ModAPI] Added new event listener: update
+log: [EaglerML] Successfully loaded redsteel.js via method A.
+info: [06:43:54+828][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/0_glass_white/glass_pane_white.properties
+info: [06:43:54+852][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/0_glass_white/glass_white.properties
+info: [06:43:54+857][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/10_glass_purple/glass_pane_purple.properties
+info: [06:43:54+862][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/10_glass_purple/glass_purple.properties
+info: [06:43:54+864][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/11_glass_blue/glass_blue.properties
+info: [06:43:54+867][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/11_glass_blue/glass_pane_blue.properties
+info: [06:43:54+872][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/12_glass_brown/glass_brown.properties
+info: [06:43:54+874][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/12_glass_brown/glass_pane_brown.properties
+info: [06:43:54+878][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/13_glass_green/glass_green.properties
+info: [06:43:54+880][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/13_glass_green/glass_pane_green.properties
+info: [06:43:54+884][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/14_glass_red/glass_pane_red.properties
+info: [06:43:54+888][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/14_glass_red/glass_red.properties
+info: [06:43:54+890][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/15_glass_black/glass_black.properties
+info: [06:43:54+892][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/15_glass_black/glass_pane_black.properties
+info: [06:43:54+896][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/1_glass_orange/glass_orange.properties
+info: [06:43:54+898][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/1_glass_orange/glass_pane_orange.properties
+info: [06:43:54+902][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/2_glass_magenta/glass_magenta.properties
+info: [06:43:54+904][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/2_glass_magenta/glass_pane_magenta.properties
+info: [06:43:54+908][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/3_glass_light_blue/glass_light_blue.properties
+info: [06:43:54+910][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/3_glass_light_blue/glass_pane_light_blue.properties
+info: [06:43:54+914][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/4_glass_yellow/glass_pane_yellow.properties
+info: [06:43:54+919][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/4_glass_yellow/glass_yellow.properties
+info: [06:43:54+920][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/5_glass_lime/glass_lime.properties
+info: [06:43:54+922][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/5_glass_lime/glass_pane_lime.properties
+info: [06:43:54+926][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/6_glass_pink/glass_pane_pink.properties
+info: [06:43:54+930][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/6_glass_pink/glass_pink.properties
+info: [06:43:54+932][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/7_glass_gray/glass_gray.properties
+info: [06:43:54+934][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/7_glass_gray/glass_pane_gray.properties
+info: [06:43:54+937][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/8_glass_silver/glass_pane_silver.properties
+info: [06:43:54+941][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/8_glass_silver/glass_silver.properties
+info: [06:43:54+943][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/9_glass_cyan/glass_cyan.properties
+info: [06:43:54+944][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/9_glass_cyan/glass_pane_cyan.properties
+info: [06:43:54+948][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/bookshelf.properties
+info: [06:43:54+949][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/glass.properties
+info: [06:43:54+950][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/glasspane.properties
+info: [06:43:54+952][Client thread/DEBUG][OptiFine]: ConnectedTextures: mcpatcher/ctm/default/sandstone.properties
+info: [06:43:54+954][Client thread/DEBUG][OptiFine]: Multipass connected textures: false
+log: [EaglerML] Checking if mods are finished :: 1/1
+log: [EaglerML] Checking if mods are finished :: All mods loaded! Grace period off.
+info: [06:43:57+343][Client thread/INFO][Minecraft]: Created: 1024x512 textures-atlas
+info: [06:43:58+360][Client thread/DEBUG][OptiFine]: *** Reloading custom textures ***
+info: [06:43:58+366][Client thread/DEBUG][OptiFine]: Enable face culling: acacia_leaves, birch_leaves, dark_oak_leaves, jungle_leaves, oak_leaves, spruce_leaves
+error: WebSocket connection to 'wss://relay.deev.is/' failed: Establishing a tunnel via proxy server failed.
+error: WebSocket connection to 'wss://relay.lax1dude.net/' failed: Establishing a tunnel via proxy server failed.
+error: WebSocket connection to 'wss://relay.shhnowisnottheti.me/' failed: Establishing a tunnel via proxy server failed.
+info: [06:44:03+995][Client thread/WARN][SoundManager]: Unable to play empty soundEvent(2): meta:missing_sound
+log: [ModAPI] Hooked into inline integrated server.
+info: [06:44:20+557][Client thread/INFO][ClientPlatformSingleplayer]: Loading integrated server from inline script tag
+log: [ModAPI] Hooked into external integrated server.
+info: WorkerMain: [INFO] eaglercraftx worker thread is starting...
+info: [06:44:24+276][Client thread/WARN][SoundManager]: Unable to play empty soundEvent(2): meta:missing_sound
+info: [06:44:28+626][Client thread/WARN][SoundManager]: Unable to play empty soundEvent(2): meta:missing_sound
+log: [ModAPI] Regenerated hook classmap.
+log: [ModAPI] Registered client event: update
+log: [ModAPI] Registered client event: load
+log: [ModAPI] Registered client event: sendchatmessage
+log: [ModAPI] Registered client event: frame
+log: [ModAPI] Registered server event: tick
+log: [ModAPI] Registered server event: serverstart
+log: [ModAPI] Registered server event: serverstop
+log: [ModAPI] Registered server event: receivechatmessage
+log: [ModAPI] Registered server event: processcommand
+log: [ModAPI] Registered server event: bootstrap
+log: [ModAPI] Added new event listener: bootstrap
+log: [ModAPI] Added new event listener: serverstart
+log: [ModAPI] Added new event listener: processcommand
+info: WorkerMain: [INFO] reading configuration
+info: WorkerMain: [INFO] initializing server runtime
+info: [06:44:30+445][main/INFO][ServerPlatformSingleplayer]: ES6 Shim Status: Not present
+info: WorkerMain: [INFO] starting worker thread
+info: [06:44:30+492][IntegratedServer/INFO][EaglerIntegratedServer]: Starting EaglercraftX integrated server worker...
+info: [06:44:30+526][Client thread/INFO][SingleplayerServerController]: Integrated server signaled a successful boot
+info: [06:44:40+876][Client thread/WARN][SoundManager]: Unable to play empty soundEvent(2): meta:missing_sound
+log: [ModAPI] Hooked into bootstrap. .blocks, .items, .materials and .enchantments are now accessible.
+info: [06:45:01+980][IntegratedServer/INFO][EaglerIntegratedServer]: server owner: ViggVigg7166
+info: [06:45:01+982][IntegratedServer/INFO][EaglerIntegratedServer]: Starting integrated eaglercraft server version 1.8.8
+info: [06:45:02+868][IntegratedServer/WARN][EaglerIntegratedServer]: Can't keep up! Did the system time change, or is the server overloaded? Running 4142ms behind, skipping 82 tick(s)
+info: [06:45:03+094][IntegratedServer/INFO][Minecraft]: ViggVigg7166[channel:~!LOCAL_PLAYER] logged in with entity id 1 at (163.5, 69.0, 257.5)
+info: [06:45:03+103][Client thread/INFO][NetHandlerSingleplayerLogin]: Server is using protocol: 5
+info: [06:45:03+113][IntegratedServer/INFO][Minecraft]: ViggVigg7166 joined the game
+info: [06:45:03+988][Client thread/INFO][Minecraft]: [CHAT] [EaglercraftX] Use /eagskull to create custom skulls
+info: [06:45:10+381][Client thread/WARN][SoundManager]: Unable to play empty soundEvent(2): meta:missing_sound
+info: [06:45:11+480][Client thread/INFO][Minecraft]: [CHAT] §cRedsteel: crafting recipes registered: no (client 12, server no answer)
+info: [06:45:11+486][Client thread/INFO][Minecraft]: [CHAT] §7Crafting may not work. /forge still builds everything with commands. /forge report shows why.
+info: [06:45:20+946][Client thread/INFO][Minecraft]: [CHAT] Redsteel server check: 12 recipes registered (ShapedRecipes + recipe list, list 373 -> 385, old recipes repaired 0, crash guard installed)
+PE: NotAllowedError: A user gesture is required to request Pointer Lock.

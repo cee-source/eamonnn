@@ -1,0 +1,123 @@
+{
+ "summon_ocelots": [
+  {
+   "x": -175.5,
+   "y": 78,
+   "z": 265.5,
+   "tamed": 0,
+   "owner": "",
+   "name": "",
+   "child": 1,
+   "age": -1
+  }
+ ],
+ "chat_after_summon": [
+  "Object successfully summoned",
+  "Killed Aitheright Kitten",
+  "§7Aitheright Shards given so far: 0. Paint: hooked 3 draw function(s); painted 0 times, errors 0. /realm report opens everything in a panel you can copy."
+ ],
+ "entitydata_name_chat": [
+  "Entity data updated to: {DeathTime:0s,ForcedAge:0,Dimension:0,NoAI:1b,Invulnerable:0b,CatType:0,HurtByTimestamp:0,Owner:\"\",Fire:0s,Motion:[0:0.0d,1:0.0d,2:0.0d],InLove:0,PortalCooldown:0,HurtTime:0s,Leashed:0b,UUIDMost:339883527806732980L,Rotation:[0:0.0f,1:0.0f],Age:-9999944,OnGround:0b,AbsorptionAmount:0.0f,Air:300s,Sitting:0b,UUIDLeast:-5355375581363352362L,Equipment:[0:{},1:{},2:{},3:{},4:{}],FallDistance:0.0f,DropChances:[0:0.085f,1:0.085f,2:0.085f,3:0.085f,4:0.085f],Pos:[0:-175.5d,1:78.0d,2:265.5d],CanPickUpLoot:0b,Attributes:[0:{Base:10.0d,Name:\"generic.maxHealth\"},1:{Base:0.0d,Name:\"generic.knockbackResistance\"},2:{Base:0.30000001192092896d,Name:\"generic.movementSpeed\"},3:{Base:16.0d,Name:\"generic.followRange\"}],CustomName:\"Aitheright Kitten\",Health:10s,HealF:10.0f,PersistenceRequired:1b}",
+  "Object successfully summoned"
+ ],
+ "after_name": [
+  {
+   "x": -175.5,
+   "y": 78,
+   "z": 265.5,
+   "tamed": 0,
+   "owner": "",
+   "name": "Aitheright Kitten",
+   "child": 1,
+   "age": -1
+  }
+ ],
+ "uuid": "f629d973-1411-3cc8-a4d4-f6e13e89c89c",
+ "entitydata_owner_chat": [
+  "Entity data updated to: {DeathTime:0s,ForcedAge:0,Dimension:0,NoAI:1b,Invulnerable:0b,OwnerUUID:\"f629d973-1411-3cc8-a4d4-f6e13e89c89c\",CatType:0,HurtByTimestamp:0,Owner:\"\",Fire:0s,Motion:[0:0.0d,1:0.0d,2:0.0d],CustomNameVisible:0b,InLove:0,PortalCooldown:0,Leashed:0b,HurtTime:0s,UUIDMost:339883527806732980L,Rotation:[0:0.0f,1:0.0f],Age:-9999906,OnGround:0b,AbsorptionAmount:0.0f,Air:300s,Sitting:0b,UUIDLeast:-5355375581363352362L,Equipment:[0:{},1:{},2:{},3:{},4:{}],FallDistance:0.0f,DropChances:[0:0.085f,1:0.085f,2:0.085f,3:0.085f,4:0.085f],Pos:[0:-175.5d,1:78.0d,2:265.5d],CanPickUpLoot:0b,Attributes:[0:{Base:10.0d,Name:\"generic.maxHealth\"},1:{Base:0.0d,Name:\"generic.knockbackResistance\"},2:{Base:0.30000001192092896d,Name:\"generic.movementSpeed\"},3:{Base:16.0d,Name:\"generic.followRange\"}],CustomName:\"Aitheright Kitten\",Health:10s,HealF:10.0f,PersistenceRequired:1b}",
+  "Entity data updated to: {DeathTime:0s,ForcedAge:0,Dimension:0,NoAI:1b,Invulnerable:0b,CatType:0,HurtByTimestamp:0,Owner:\"\",Fire:0s,Motion:[0:0.0d,1:0.0d,2:0.0d],InLove:0,PortalCooldown:0,HurtTime:0s,Leashed:0b,UUIDMost:339883527806732980L,Rotation:[0:0.0f,1:0.0f],Age:-9999944,OnGround:0b,AbsorptionAmount:0.0f,Air:300s,Sitting:0b,UUIDLeast:-5355375581363352362L,Equipment:[0:{},1:{},2:{},3:{},4:{}],FallDistance:0.0f,DropChances:[0:0.085f,1:0.085f,2:0.085f,3:0.085f,4:0.085f],Pos:[0:-175.5d,1:78.0d,2:265.5d],CanPickUpLoot:0b,Attributes:[0:{Base:10.0d,Name:\"generic.maxHealth\"},1:{Base:0.0d,Name:\"generic.knockbackResistance\"},2:{Base:0.30000001192092896d,Name:\"generic.movementSpeed\"},3:{Base:16.0d,Name:\"generic.followRange\"}],CustomName:\"Aitheright Kitten\",Health:10s,HealF:10.0f,PersistenceRequired:1b}"
+ ],
+ "after_owner": [
+  {
+   "x": -175.5,
+   "y": 78,
+   "z": 265.5,
+   "tamed": 0,
+   "owner": "",
+   "name": "Aitheright Kitten",
+   "child": 1,
+   "age": -1
+  }
+ ],
+ "held": "Raw Fish",
+ "hookKey": "nmep_EntityOcelot_interact",
+ "crosshair_before": {
+  "entityHit": "entity",
+  "focus": 1,
+  "ent": true
+ },
+ "page.mouse right clicks": [
+  {
+   "crossBefore": {
+    "entityHit": "entity",
+    "focus": 1,
+    "ent": true
+   },
+   "fired": 2
+  },
+  {
+   "crossBefore": {
+    "entityHit": "entity",
+    "focus": 1,
+    "ent": true
+   },
+   "fired": 4
+  },
+  {
+   "crossBefore": {
+    "entityHit": "entity",
+    "focus": 1,
+    "ent": true
+   },
+   "fired": 6
+  },
+  {
+   "crossBefore": {
+    "entityHit": "entity",
+    "focus": 1,
+    "ent": true
+   },
+   "fired": 8
+  }
+ ],
+ "realm_kitten_after_clicks": null,
+ "realm_kitten_chat": [
+  "Feeding: hooked nmep_EntityOcelot_interact; right-clicks on ocelots seen 4, on the kitten 4, fish fed to the tamed kitten 0, errors 0.",
+  "Detectors: game hook found; click watcher: not tried (right-clicks on an ocelot seen 0: the game hook had 0, the watcher judged 0); fish counter (survival): off.",
+  "  6 s ago: click via hook: the kitten, fish in hand (10), wild, creative -> not counted (it is still wild: that was a try at taming; the fish that tames it gives nothing)",
+  "  4 s ago: click via hook: the kitten, fish in hand (10), wild, creative -> not counted (it is still wild: that was a try at taming; the fish that tames it gives nothing)",
+  "  2 s ago: click via hook: the kitten, fish in hand (10), wild, creative -> not counted (it is still wild: that was a try at taming; the fish that tames it gives nothing)",
+  "Aitheright Shards given so far: 0. Paint: hooked 3 draw function(s); painted 0 times, errors 0. /realm report opens everything in a panel you can copy."
+ ],
+ "gameRightClickMouse": "called",
+ "hook fired by mc.rightClickMouse()": 2,
+ "ocelot_final": [
+  {
+   "x": -175.5,
+   "y": 78,
+   "z": 265.5,
+   "tamed": 0,
+   "owner": "",
+   "name": "Aitheright Kitten",
+   "child": 1,
+   "age": -1
+  }
+ ],
+ "chat_tail": [
+  "§7Aitheright Shards given so far: 0. Paint: hooked 3 draw function(s); painted 0 times, errors 0. /realm report opens everything in a panel you can copy.",
+  "§7  2 s ago: click via hook: the kitten, fish in hand (10), wild, creative -> not counted (it is still wild: that was a try at taming; the fish that tames it gives nothing)",
+  "§7  4 s ago: click via hook: the kitten, fish in hand (10), wild, creative -> not counted (it is still wild: that was a try at taming; the fish that tames it gives nothing)",
+  "§7  6 s ago: click via hook: the kitten, fish in hand (10), wild, creative -> not counted (it is still wild: that was a try at taming; the fish that tames it gives nothing)",
+  "§7Detectors: game hook found; click watcher: not tried (right-clicks on an ocelot seen 0: the game hook had 0, the watcher judged 0); fish counter (survival): off."
+ ]
+}

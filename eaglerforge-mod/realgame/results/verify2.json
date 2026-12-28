@@ -1,0 +1,230 @@
+{
+ "2_mc": {
+  "keyBindType": "object",
+  "isKeyDown": 0,
+  "isKeyDownType": "number",
+  "mop": "object",
+  "entityHit": "null",
+  "hitVec": "object",
+  "renderDistanceChunks": 4
+ },
+ "uuid": {
+  "type": "object",
+  "value": "f629d973-1411-3cc8-a4d4-f6e13e89c89c"
+ },
+ "ocelot1": [
+  {
+   "x": -186.4375,
+   "y": 81,
+   "z": 270.40625,
+   "tamed": 0,
+   "owner": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "name": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "ownerType": "object",
+   "ownerStr": ""
+  },
+  {
+   "x": -176.65625,
+   "y": 78,
+   "z": 267.5868055555556,
+   "tamed": 0,
+   "owner": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "name": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "ownerType": "object",
+   "ownerStr": ""
+  }
+ ],
+ "ocelot2": [
+  {
+   "x": -186.4375,
+   "y": 81,
+   "z": 270.40625,
+   "tamed": 0,
+   "owner": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "name": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "ownerType": "object",
+   "ownerStr": ""
+  },
+  {
+   "x": -177.4375,
+   "y": 77,
+   "z": 273.65625,
+   "tamed": 0,
+   "owner": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "name": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "ownerType": "object",
+   "ownerStr": ""
+  }
+ ],
+ "ocelot3": [
+  {
+   "x": -186.4375,
+   "y": 81,
+   "z": 270.40625,
+   "tamed": 0,
+   "owner": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "name": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "ownerType": "object",
+   "ownerStr": ""
+  },
+  {
+   "x": -175.69791666666666,
+   "y": 78,
+   "z": 277.6354166666667,
+   "tamed": 0,
+   "owner": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "name": {
+    "monitor": null,
+    "id$": 0,
+    "characters": {
+     "monitor": null,
+     "id$": 0
+    },
+    "hashCode": 0
+   },
+   "ownerType": "object",
+   "ownerStr": ""
+  }
+ ],
+ "chatAfterOwner": [],
+ "hookKey": "nmep_EntityOcelot_interact",
+ "crosshair": {
+  "entityHit": "null",
+  "typeOfHit": "function (...args) {\n                var xOut = outputValue.apply(target, args);\n                if (xOut && typeof xOut === \"object\" && Array.isArray(xOut.data) && typeof xOut.type === \"function\") {\n                    if (corrective) {\n                        return new Proxy(xOut.data, CorrectiveArray);\n                    }\n                    return new Proxy(xOut.data, ModAPI.util.TeaVMArray_To_Recursive_BaseData_ProxyConf);\n                }\n                if (xOut && typeof xOut === \"object\" && !Array.isArray(xOut)) {\n                    if (corrective) {\n                        return new Proxy(xOut, CorrectiveRecursive);\n                    }\n                    return new Proxy(xOut, ModAPI.util.TeaVM_to_Recursive_BaseData_ProxyConf);\n                }\n                return xOut;\n            }"
+ },
+ "rightClickDispatch": "page.mouse.click = LEFT button! see below",
+ "leftClicks": [
+  {
+   "fired": 0,
+   "ent": "none"
+  },
+  {
+   "fired": 0,
+   "ent": "none"
+  },
+  {
+   "fired": 0,
+   "ent": "none"
+  },
+  {
+   "fired": 0,
+   "ent": "none"
+  }
+ ],
+ "rightClicks": [
+  {
+   "fired": 0,
+   "held": "n/a"
+  },
+  {
+   "fired": 0,
+   "held": "n/a"
+  },
+  {
+   "fired": 0,
+   "held": "n/a"
+  },
+  {
+   "fired": 0,
+   "held": "n/a"
+  }
+ ],
+ "hookFired": [],
+ "realmKitten": null,
+ "realmKittenChat": [
+  "Kitten room: no gate with a parkour yet (/realm build makes one; the room is at its finish island).",
+  "Feeding: hooked nmep_EntityOcelot_interact; right-clicks on ocelots seen 0, on the kitten 0, fish fed to the tamed kitten 0, errors 0.",
+  "Detectors: game hook found; click watcher: not tried (right-clicks on an ocelot seen 0: the game hook had 0, the watcher judged 0); fish counter (survival): off.",
+  "Last clicks on the kitten: none seen yet. Hold raw fish, look at the kitten and right-click it, then type /realm kitten again.",
+  "Aitheright Shards given so far: 0. Paint: hooked 3 draw function(s); painted 0 times, errors 0. /realm report opens everything in a panel you can copy."
+ ],
+ "pageErrors": 0
+}

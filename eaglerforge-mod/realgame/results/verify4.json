@@ -1,0 +1,33 @@
+{
+ "a_OwnerUUID_normalAI_5s": [
+  {
+   "x": -167.4,
+   "z": 258.5,
+   "tamed": 0,
+   "owner": "",
+   "sitting": 0
+  }
+ ],
+ "a2_OwnerUUID_plus_Sitting": [
+  {
+   "x": -166.5,
+   "z": 257.6,
+   "tamed": 0,
+   "owner": "",
+   "sitting": 0
+  }
+ ],
+ "b_vanilla_taming_clicks_until_tamed": {
+  "clicks": 15,
+  "tamed": false,
+  "ocelots": [
+   {
+    "x": -175.5,
+    "z": 265.5,
+    "tamed": 0,
+    "owner": "",
+    "sitting": 0
+   }
+  ]
+ }
+}
