@@ -1455,7 +1455,7 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
 .cf button{background:#38bdf8;color:#0d1117;border:none;border-radius:7px;
   padding:9px 16px;font-weight:700;cursor:pointer;font-family:monospace;font-size:13px;}
 /* ── Profiles panel ── */
-.profs{display:flex;flex-direction:column;min-height:0;}
+.profs{display:flex;flex-direction:column;overflow:hidden;}
 .profs .phdr{color:#a5d6a7;justify-content:space-between;}
 .hdr-l{display:flex;align-items:center;gap:8px;}
 .new-btn{background:#1a3a2a;color:#3fb950;border:1px solid #3fb950;border-radius:6px;
@@ -1538,8 +1538,8 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
 .tab-btn.active{color:#38bdf8;border-bottom-color:#38bdf8;}
 .tab-pane{display:none;flex:1;min-height:0;flex-direction:column;}
 .tab-pane.active{display:flex;}
-#sim-wrap{flex:1;position:relative;background:#050c18;overflow:hidden;}
-#sim-canvas{display:block;width:100%;height:100%;}
+#sim-wrap{flex:1;min-height:150px;position:relative;background:#050c18;overflow:hidden;}
+#sim-canvas{display:block;}
 .sim-bar{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #30363d;flex-shrink:0;}
 .sim-bar input{flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;
   border-radius:7px;padding:7px 11px;font-family:monospace;font-size:12px;outline:none;}
@@ -1580,7 +1580,7 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
       </div>
       <div id="plist"></div>
     </div>
-    <div class="tab-pane" id="tab-sim">
+    <div class="tab-pane" id="tab-sim" style="display:none">
       <div id="sim-wrap"><canvas id="sim-canvas"></canvas></div>
       <div class="sim-presets">
         <button onclick="simCmd('get me my glass')">get me my glass</button>
@@ -1899,11 +1899,12 @@ setInterval(loadProfiles, 20000);
 //  SIMULATION
 // ══════════════════════════════════════════════════════════
 function switchTab(tab) {
-  document.getElementById('tbp').classList.toggle('active', tab==='profiles');
-  document.getElementById('tbs').classList.toggle('active', tab==='sim');
-  document.getElementById('tab-profiles').classList.toggle('active', tab==='profiles');
-  document.getElementById('tab-sim').classList.toggle('active', tab==='sim');
-  if (tab==='sim' && !simRunning) setTimeout(simInit, 80);
+  var isSim = (tab === 'sim');
+  document.getElementById('tbp').className = 'tab-btn' + (isSim ? '' : ' active');
+  document.getElementById('tbs').className = 'tab-btn' + (isSim ? ' active' : '');
+  document.getElementById('tab-profiles').style.display = isSim ? 'none' : 'flex';
+  document.getElementById('tab-sim').style.display = isSim ? 'flex' : 'none';
+  if (isSim && !simRunning) setTimeout(simInit, 200);
 }
 
 var simRunning = false;
@@ -1916,7 +1917,9 @@ function simInit() {
   simCtx = simCanvas.getContext('2d');
   var wrap = document.getElementById('sim-wrap');
   function resize() {
-    CW = wrap.clientWidth; CH = wrap.clientHeight;
+    CW = wrap.clientWidth || wrap.offsetWidth || 400;
+    CH = wrap.clientHeight || wrap.offsetHeight || 300;
+    if (CW < 10 || CH < 10) return;
     simCanvas.width = CW * devicePixelRatio; simCanvas.height = CH * devicePixelRatio;
     simCanvas.style.width = CW+'px'; simCanvas.style.height = CH+'px';
     simCtx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
