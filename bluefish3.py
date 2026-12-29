@@ -1903,7 +1903,7 @@ function switchTab(tab) {
   document.getElementById('tbs').classList.toggle('active', tab==='sim');
   document.getElementById('tab-profiles').classList.toggle('active', tab==='profiles');
   document.getElementById('tab-sim').classList.toggle('active', tab==='sim');
-  if (tab==='sim' && !simRunning) simInit();
+  if (tab==='sim' && !simRunning) setTimeout(simInit, 80);
 }
 
 var simRunning = false;
@@ -1931,7 +1931,9 @@ function simInit() {
          thought:'', thoughtTimer:0, blinkT:160, blinkLen:0, ss:null }
   };
   resize();
-  new ResizeObserver(function(){ simCtx.setTransform(1,0,0,1,0,0); resize(); }).observe(wrap);
+  var ro = new ResizeObserver(function(){ simCtx.setTransform(1,0,0,1,0,0); resize(); });
+  ro.observe(wrap);
+  resize();
   document.getElementById('sim-in').addEventListener('keydown', function(e){ if(e.key==='Enter'){ simCmd(e.target.value); e.target.value=''; }});
   requestAnimationFrame(simLoop);
   // Poll chat history for real voice commands
