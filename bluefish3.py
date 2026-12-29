@@ -1903,8 +1903,21 @@ function switchTab(tab) {
   document.getElementById('tbp').className = 'tab-btn' + (isSim ? '' : ' active');
   document.getElementById('tbs').className = 'tab-btn' + (isSim ? ' active' : '');
   document.getElementById('tab-profiles').style.display = isSim ? 'none' : 'flex';
-  document.getElementById('tab-sim').style.display = isSim ? 'flex' : 'none';
-  if (isSim && !simRunning) setTimeout(simInit, 200);
+  var simPane = document.getElementById('tab-sim');
+  simPane.style.display = isSim ? 'flex' : 'none';
+  if (isSim) {
+    // JS-driven height so we don't depend on flex:1 propagation through grid
+    var profs = document.querySelector('.profs');
+    var phdr = profs.querySelector('.phdr');
+    var tabBar = profs.querySelector('.tab-bar');
+    var presets = simPane.querySelector('.sim-presets');
+    var simBar2 = simPane.querySelector('.sim-bar');
+    var totalH = profs.offsetHeight || window.innerHeight;
+    var wrapH = totalH - phdr.offsetHeight - tabBar.offsetHeight
+                       - presets.offsetHeight - simBar2.offsetHeight - 4;
+    document.getElementById('sim-wrap').style.height = Math.max(120, wrapH) + 'px';
+    if (!simRunning) setTimeout(simInit, 50);
+  }
 }
 
 var simRunning = false;
