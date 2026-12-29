@@ -1431,227 +1431,342 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Blue Fish Sim</title>
+<title>Blue Fish 3D</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
-body{background:#050c18;color:#e6edf3;font-family:monospace;overflow:hidden;
-  display:flex;flex-direction:column;height:100vh;}
-#sim-wrap{flex:1;position:relative;overflow:hidden;}
-canvas{display:block;}
-.bar{display:flex;gap:6px;padding:8px 10px;background:#0d1117;border-top:1px solid #30363d;flex-shrink:0;}
-.bar input{flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;
-  border-radius:7px;padding:7px 11px;font-family:monospace;font-size:12px;outline:none;}
-.bar input:focus{border-color:#38bdf8;}
-.bar button,.preset{background:#38bdf8;color:#0d1117;border:none;border-radius:7px;
-  padding:7px 14px;font-weight:700;cursor:pointer;font-family:monospace;font-size:12px;}
-.presets{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 8px;background:#0d1117;flex-shrink:0;}
-.preset{font-size:10px;padding:3px 8px;background:rgba(56,189,248,0.08);
-  border:1px solid rgba(56,189,248,0.2);color:#38bdf8;}
-</style>
-</head>
-<body>
-<div id="sim-wrap"><canvas id="cv"></canvas></div>
-<div class="presets">
-  <button class="preset" onclick="go('get me my glass')">get me my glass</button>
-  <button class="preset" onclick="go('bring me the book')">bring the book</button>
-  <button class="preset" onclick="go('fetch the remote')">fetch remote</button>
+body{background:#040a14;overflow:hidden;font-family:monospace;}
+#c{display:block;width:100vw;height:100vh;}
+#hud{position:fixed;top:10px;left:10px;color:#38bdf8;font-size:11px;line-height:1.9;
+  background:rgba(0,0,0,0.6);padding:8px 14px;border-radius:8px;
+  border:1px solid #1e3252;pointer-events:none;min-width:140px;}
+#status{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);
+  color:#e6edf3;font-size:13px;background:rgba(0,0,0,0.7);padding:7px 20px;
+  border-radius:20px;border:1px solid #30363d;white-space:nowrap;}
+#spdbtn{position:fixed;top:10px;right:10px;background:#1d4ed8;color:#fff;
+  border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-size:12px;}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud">
+ <div>Gen: <span id="gen">0</span></div>
+ <div>Best: <span id="best">0.00</span> m</div>
+ <div>Trial: <span id="trial">1</span>/10</div>
+ <div>Dist: <span id="dist">0.00</span> m</div>
+ <div>Speed: <span id="spd">1x</span></div>
 </div>
-<div class="bar">
-  <input id="cmd" placeholder='e.g. "get me my glass"'>
-  <button onclick="go(document.getElementById('cmd').value);document.getElementById('cmd').value=''">Go</button>
-</div>
+<div id="status">Blue Fish is figuring out how to walk...</div>
+<button id="spdbtn" onclick="toggleSpeed()">Speed Up</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
-var W,H,FY,SIM,lastCmd='',running=false;
-var COLS=['#60a5fa','#f97316','#a78bfa','#34d399','#fbbf24','#f87171'];
-var colIdx=3;
-
-function resize(){
-  var wrap=document.getElementById('sim-wrap');
-  W=wrap.clientWidth; H=wrap.clientHeight;
-  cv.width=W*devicePixelRatio; cv.height=H*devicePixelRatio;
-  cv.style.width=W+'px'; cv.style.height=H+'px';
-  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
-  FY=H-50;
-  if(SIM){SIM.o.glass.x=Math.round(W*.62);SIM.o.book.x=Math.round(W*.45);SIM.o.remote.x=Math.round(W*.78);}
+var SIM_SPEED = 1;
+function toggleSpeed(){
+  SIM_SPEED = SIM_SPEED===1 ? 5 : SIM_SPEED===5 ? 10 : 1;
+  document.getElementById('spd').textContent = SIM_SPEED+'x';
+  document.getElementById('spdbtn').textContent = SIM_SPEED===10?'Normal':SIM_SPEED===5?'Max Speed':'Speed Up';
 }
 
-function init(){
-  SIM={frame:0,fetched:[],
-    o:{glass:{c:'#60a5fa',found:false,up:false},book:{c:'#f97316',found:false,up:false},remote:{c:'#a78bfa',found:false,up:false}},
-    bf:{x:70,dir:1,wp:0,state:'idle',tgt:null,held:null,lt:0,thought:'',tt:0,bT:160,bL:0,ss:null}};
-  resize();
-  window.addEventListener('resize',function(){ctx.setTransform(1,0,0,1,0,0);resize();});
-  document.getElementById('cmd').addEventListener('keydown',function(e){if(e.key==='Enter'){go(e.target.value);e.target.value='';}});
-  setInterval(poll,2000);
-  running=true;
-  loop();
-}
+// ── Scene ──
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030810);
+scene.fog = new THREE.FogExp2(0x030810, 0.025);
 
-function place(name){
-  if(!SIM.o[name]){
-    SIM.o[name]={c:COLS[(colIdx++)%COLS.length],found:false,up:false,x:Math.round(170+(Object.keys(SIM.o).length*110)%(W-260))};
-  } else if(!SIM.o[name].x){
-    SIM.o[name].x=Math.round(180+Math.random()*(W-320));
+var camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(-4, 3.5, 7);
+camera.lookAt(0, 1.2, 0);
+
+var renderer = new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// ── Lights ──
+scene.add(new THREE.AmbientLight(0x1a2a4a, 2));
+var sun = new THREE.DirectionalLight(0x9bc8f0, 2.5);
+sun.position.set(8, 14, 6); sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+scene.add(sun);
+var rim = new THREE.DirectionalLight(0x3b6fcc, 1);
+rim.position.set(-8, 3, -6);
+scene.add(rim);
+
+// ── Floor ──
+var floorM = new THREE.MeshLambertMaterial({color:0x08111f});
+var floor = new THREE.Mesh(new THREE.PlaneGeometry(200,200), floorM);
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true;
+scene.add(floor);
+scene.add(new THREE.GridHelper(200, 100, 0x112236, 0x0a1a2e));
+
+// Distance markers every 2m
+for(var mi=1; mi<=20; mi++){
+  var mc = mi%5===0 ? 0xfbbf24 : 0x1d4ed8;
+  var mk = new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.5,8),
+                          new THREE.MeshLambertMaterial({color:mc}));
+  mk.position.set(mi*2, 0.25, 0); scene.add(mk);
+  if(mi%5===0){
+    // number label as a thin box
+    var lb = new THREE.Mesh(new THREE.BoxGeometry(0.3,0.25,0.02),
+                            new THREE.MeshLambertMaterial({color:0xfbbf24}));
+    lb.position.set(mi*2, 0.85, 0); scene.add(lb);
   }
 }
 
-function go(text){
-  text=(text||'').trim(); if(!text)return;
-  var bf=SIM.bf; if(bf.state!=='idle')return;
-  var t=text.toLowerCase(), name=null;
-  for(var k in SIM.o){if(t.indexOf(k)>=0){name=k;break;}}
-  if(!name){var m=t.match(/(?:get|bring|fetch|grab|pick up)\\s+(?:me\\s+)?(?:my\\s+)?(?:the\\s+)?(.+)/);if(m)name=m[1].trim().replace(/[?.!\\s]+$/,'');}
-  if(!name)return;
-  place(name);
-  bf.tgt=name;
-  if(SIM.o[name].found){bf.state='walking_to';bf.thought='On my way!';bf.tt=60;}
-  else{bf.state='searching';bf.ss={dir:1,timer:0,l:60,r:180};bf.thought='Searching\u2026';bf.tt=60;}
+// ── Build Blue Fish robot ──
+var bfMat  = new THREE.MeshLambertMaterial({color:0xdce8f8});
+var jntMat = new THREE.MeshLambertMaterial({color:0x1a56db});
+var eyeMat = new THREE.MeshLambertMaterial({color:0x60a5fa, emissive:new THREE.Color(0x1e3a8a)});
+var srnMat = new THREE.MeshLambertMaterial({color:0x020c18});
+var ftMat  = new THREE.MeshLambertMaterial({color:0x1e40af});
+
+var robot = new THREE.Group();
+
+// torso
+var torso = new THREE.Mesh(new THREE.BoxGeometry(0.58,0.78,0.38), bfMat);
+torso.position.y = 1.6; torso.castShadow = true; robot.add(torso);
+// screen on torso
+var scr = new THREE.Mesh(new THREE.BoxGeometry(0.28,0.18,0.02), srnMat);
+scr.position.set(0,0.12,0.2); torso.add(scr);
+// shoulder discs
+[-1,1].forEach(function(s){
+  var sd = new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.11,0.07,12), jntMat);
+  sd.rotation.z=Math.PI/2; sd.position.set(s*0.37,1.6,0); robot.add(sd);
+});
+// head
+var head = new THREE.Mesh(new THREE.BoxGeometry(0.48,0.48,0.40), bfMat);
+head.position.y=2.15; head.castShadow=true; robot.add(head);
+// camera eye
+var eye = new THREE.Mesh(new THREE.SphereGeometry(0.11,12,12), eyeMat);
+eye.position.set(0.08,0,0.21); head.add(eye);
+// lens ring
+var lns = new THREE.Mesh(new THREE.TorusGeometry(0.11,0.025,8,16), jntMat);
+lns.position.set(0.08,0,0.21); lns.rotation.y=Math.PI/2; head.add(lns);
+// antenna
+var ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.38,8), jntMat);
+ant.position.set(0,0.43,0); head.add(ant);
+var antBallMat = new THREE.MeshLambertMaterial({color:0x93c5fd,emissive:new THREE.Color(0x3b82f6)});
+var antBall = new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8), antBallMat);
+antBall.position.set(0,0.62,0); head.add(antBall);
+
+// ── Legs ── (2 legs: hip + knee joints)
+var legs = [];
+[-1,1].forEach(function(s, idx){
+  var hip = new THREE.Group();
+  hip.position.set(s*0.21, 1.1, 0);
+
+  // hip disc
+  var hd = new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.06,12), jntMat);
+  hd.rotation.z=Math.PI/2; hip.add(hd);
+
+  // upper leg bone
+  var ul = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.48,0.14), bfMat);
+  ul.position.y=-0.24; ul.castShadow=true; hip.add(ul);
+
+  // knee group
+  var kne = new THREE.Group();
+  kne.position.y=-0.48;
+  var kd = new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,0.06,12), jntMat);
+  kd.rotation.z=Math.PI/2; kne.add(kd);
+
+  // lower leg bone
+  var ll = new THREE.Mesh(new THREE.BoxGeometry(0.11,0.48,0.11), bfMat);
+  ll.position.y=-0.24; ll.castShadow=true; kne.add(ll);
+
+  // foot
+  var ft = new THREE.Mesh(new THREE.BoxGeometry(0.17,0.075,0.28), ftMat);
+  ft.position.set(0,-0.52,0.05); ft.castShadow=true; kne.add(ft);
+
+  hip.add(kne);
+  robot.add(hip);
+  legs.push({hip:hip, kne:kne, side:s});
+});
+
+scene.add(robot);
+
+// ── Trail (dots showing best path) ──
+var trailDots = [];
+function addTrailDot(x){
+  var d = new THREE.Mesh(
+    new THREE.SphereGeometry(0.05,6,6),
+    new THREE.MeshBasicMaterial({color:0x1d4ed8}));
+  d.position.set(x, 0.05, 0.3);
+  scene.add(d); trailDots.push(d);
+  if(trailDots.length>80){ scene.remove(trailDots.shift()); }
 }
 
-function poll(){
-  if(!running)return;
-  fetch('/history').then(function(r){return r.json();}).then(function(h){
-    if(!h||!h.length)return;
-    var last=h[h.length-1];
-    if(last.role==='user'&&last.content!==lastCmd){lastCmd=last.content;go(last.content);}
-  }).catch(function(){});
+// ── GA ──
+var POP  = 10;
+var TSEC = 3.5; // seconds per trial
+var NJ   = 4;   // joints: leftHip, leftKnee, rightHip, rightKnee
+
+function rnd(lo,hi){ return lo+(hi-lo)*Math.random(); }
+
+function newGene(){
+  return {
+    amp:   [rnd(0.2,0.9), rnd(0.1,0.7), rnd(0.2,0.9), rnd(0.1,0.7)],
+    freq:  [rnd(0.6,2.0), rnd(0.6,2.0), rnd(0.6,2.0), rnd(0.6,2.0)],
+    phase: [rnd(0,6.28),  rnd(0,6.28),  rnd(0,6.28)+Math.PI, rnd(0,6.28)],
+    off:   [rnd(-0.2,0.2),rnd(0,0.3),   rnd(-0.2,0.2),rnd(0,0.3)]
+  };
 }
 
-function loop(){requestAnimationFrame(loop);update();draw();}
+function mutate(g){
+  var n = JSON.parse(JSON.stringify(g));
+  for(var j=0;j<NJ;j++){
+    if(Math.random()<0.45) n.amp[j]  = Math.max(0.05, n.amp[j]  +(Math.random()-.5)*0.35);
+    if(Math.random()<0.3)  n.freq[j] = Math.max(0.2,  n.freq[j] +(Math.random()-.5)*0.5);
+    if(Math.random()<0.5)  n.phase[j]= n.phase[j]+(Math.random()-.5)*1.2;
+    if(Math.random()<0.3)  n.off[j]  = Math.max(-0.45,Math.min(0.45,n.off[j]+(Math.random()-.5)*0.15));
+  }
+  return n;
+}
 
-function update(){
-  SIM.frame++;var bf=SIM.bf,spd=2.8;
-  bf.bT--;if(bf.bT<=0){if(bf.bL>0){bf.bL--;if(!bf.bL)bf.bT=140+Math.random()*80;}else bf.bL=5;}
-  if(bf.tt>0)bf.tt--;
-  switch(bf.state){
-    case 'idle':bf.wp+=0.02;break;
-    case 'searching':{
-      var ss=bf.ss;bf.x+=ss.dir*1.5;bf.dir=ss.dir;bf.wp+=0.13;
-      bf.thought='Looking for "'+bf.tgt+'"\u2026';bf.tt=25;ss.timer++;
-      if(bf.x>=ss.r){ss.dir=-1;ss.r=Math.min(W-50,ss.r+65);}
-      if(bf.x<=ss.l){ss.dir=1;ss.l=Math.max(50,ss.l-65);}
-      var o=SIM.o[bf.tgt];
-      if(o&&Math.abs(bf.x-o.x)<55){o.found=true;bf.thought='Found it!';bf.tt=70;bf.state='walking_to';}
-      else if(ss.timer>440){if(o)o.found=true;bf.thought='There it is!';bf.tt=50;bf.state='walking_to';}
-      break;
+function cross(a,b){
+  var n=JSON.parse(JSON.stringify(a));
+  for(var j=0;j<NJ;j++) if(Math.random()<0.5){
+    n.amp[j]=b.amp[j]; n.freq[j]=b.freq[j];
+    n.phase[j]=b.phase[j]; n.off[j]=b.off[j];
+  }
+  return n;
+}
+
+var pop = Array.from({length:POP}, function(){ return {gene:newGene(),fit:0}; });
+var gen=0, ti=0, tt=0, bestFit=0, bestGene=null, cur=pop[0].gene;
+var vx=0;
+
+function joints(g,t){
+  var r=[];
+  for(var j=0;j<NJ;j++) r.push(g.amp[j]*Math.sin(2*Math.PI*g.freq[j]*t+g.phase[j])+g.off[j]);
+  return r;
+}
+
+function resetRobot(g){
+  cur=g; tt=0; vx=0;
+  robot.position.set(0,0,0);
+  var jv=joints(g,0);
+  legs[0].hip.rotation.x=jv[0]; legs[0].kne.rotation.x=-Math.abs(jv[1]);
+  legs[1].hip.rotation.x=jv[2]; legs[1].kne.rotation.x=-Math.abs(jv[3]);
+  robot.position.y = groundY(g,0);
+}
+
+function groundY(g,t){
+  // FK: estimate lowest foot world-Y so robot sits on floor
+  var jv=joints(g,t);
+  var minY=1e9;
+  for(var i=0;i<2;i++){
+    var ha=Math.max(-0.75,Math.min(0.75, jv[i*2]));
+    var ka=Math.max(-0.05,Math.min(1.05,Math.abs(jv[i*2+1])));
+    // hip at y=1.1; upper 0.48; knee; lower 0.48; foot offset -0.52
+    var footY = -(0.48*Math.cos(ha) + 0.48*Math.cos(ha-ka) + 0.52);
+    if(footY<minY) minY=footY;
+  }
+  return 1.1 + (-minY);
+}
+
+resetRobot(cur);
+
+// camera state
+var camX=0;
+
+var lastMs = performance.now();
+function loop(){
+  requestAnimationFrame(loop);
+  var now=performance.now(), rawDt=Math.min((now-lastMs)/1000, 0.05);
+  lastMs=now;
+
+  for(var step=0;step<SIM_SPEED;step++){
+    var dt = rawDt / SIM_SPEED;
+    tt += dt;
+
+    // apply gait
+    var jv=joints(cur,tt);
+    legs[0].hip.rotation.x = Math.max(-0.75,Math.min(0.75, jv[0]));
+    legs[0].kne.rotation.x =-Math.abs(Math.max(-0.05,Math.min(1.05,jv[1])));
+    legs[1].hip.rotation.x = Math.max(-0.75,Math.min(0.75, jv[2]));
+    legs[1].kne.rotation.x =-Math.abs(Math.max(-0.05,Math.min(1.05,jv[3])));
+    robot.position.y = groundY(cur,tt);
+
+    // locomotion: angular velocity of hips → forward push
+    var dh0 = cur.amp[0]*2*Math.PI*cur.freq[0]*Math.cos(2*Math.PI*cur.freq[0]*tt+cur.phase[0]);
+    var dh1 = cur.amp[2]*2*Math.PI*cur.freq[2]*Math.cos(2*Math.PI*cur.freq[2]*tt+cur.phase[2]);
+    var push = -(dh0+dh1)*0.065;
+    vx += (push - vx*1.8)*dt;
+    robot.position.x += vx*dt*2;
+
+    // slight body bob
+    robot.position.y += Math.sin(tt*cur.freq[0]*2*Math.PI)*0.03;
+
+    // trail every ~0.3m
+    if(SIM_SPEED===1 && Math.round(robot.position.x*3)!==Math.round((robot.position.x-vx*dt*2)*3))
+      addTrailDot(robot.position.x);
+
+    if(tt>=TSEC){
+      var fit=Math.max(0, robot.position.x);
+      pop[ti].fit=fit;
+      ti++;
+      if(ti>=POP) evolve();
+      else resetRobot(pop[ti].gene);
     }
-    case 'walking_to':{
-      var o=SIM.o[bf.tgt];if(!o){bf.state='idle';break;}
-      var dx=o.x-bf.x;
-      if(Math.abs(dx)<spd+1){bf.x=o.x;bf.state='picking_up';bf.lt=0;}
-      else{bf.dir=dx>0?1:-1;bf.x+=bf.dir*spd;bf.wp+=0.19;}
-      break;
-    }
-    case 'picking_up':
-      bf.lt=Math.min(1,bf.lt+0.045);
-      if(bf.lt>=1){bf.held=bf.tgt;SIM.o[bf.held].up=true;bf.thought='Got it!';bf.tt=55;bf.state='returning';}
-      break;
-    case 'returning':{
-      var dx=70-bf.x;bf.thought='Bringing the '+bf.held+'\u2026';bf.tt=25;
-      if(Math.abs(dx)<spd+1){bf.x=70;bf.state='dropping';bf.lt=0;bf.thought='Here you go!';bf.tt=100;}
-      else{bf.dir=dx>0?1:-1;bf.x+=bf.dir*spd;bf.wp+=0.19;}
-      break;
-    }
-    case 'dropping':
-      bf.lt=Math.min(1,bf.lt+0.045);
-      if(bf.lt>=1){var nm=bf.held;bf.held=null;bf.lt=0;SIM.o[nm].up=false;
-        SIM.o[nm].x=90+SIM.fetched.length*44+30;SIM.fetched.push(nm);bf.state='idle';bf.tgt=null;bf.dir=-1;}
-      break;
   }
+
+  // HUD (every real frame)
+  document.getElementById('dist').textContent  = robot.position.x.toFixed(2);
+  document.getElementById('trial').textContent = (ti+1)+'/'+POP;
+  document.getElementById('gen').textContent   = gen;
+  document.getElementById('best').textContent  = bestFit.toFixed(2);
+
+  // camera follow
+  camX += (robot.position.x - camX)*0.04;
+  camera.position.x = camX - 4;
+  camera.lookAt(camX, 1.2, 0);
+
+  // antenna blink
+  antBallMat.emissive.setHex(0x1e3a8a);
+  antBallMat.emissive.lerpColors(
+    new THREE.Color(0x1e3a8a),
+    new THREE.Color(0x93c5fd),
+    0.5+0.5*Math.sin(now*0.004));
+
+  renderer.render(scene, camera);
 }
 
-function rr(x,y,w,h,r){r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.arcTo(x+w,y,x+w,y+r,r);ctx.lineTo(x+w,y+h-r);ctx.arcTo(x+w,y+h,x+w-r,y+h,r);ctx.lineTo(x+r,y+h);ctx.arcTo(x,y+h,x,y+h-r,r);ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();}
+function evolve(){
+  pop.sort(function(a,b){return b.fit-a.fit;});
+  if(pop[0].fit>bestFit){ bestFit=pop[0].fit; bestGene=JSON.parse(JSON.stringify(pop[0].gene)); }
+  gen++;
 
-function draw(){
-  if(!W||!H)return;
-  ctx.clearRect(0,0,W,H);
-  var bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#040a14');bg.addColorStop(1,'#071020');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-  ctx.strokeStyle='rgba(255,255,255,0.025)';ctx.lineWidth=1;
-  for(var gx=0;gx<W;gx+=60){ctx.beginPath();ctx.moveTo(gx,0);ctx.lineTo(gx,FY);ctx.stroke();}
-  var fg=ctx.createLinearGradient(0,FY,0,H);fg.addColorStop(0,'#162035');fg.addColorStop(1,'#09111f');ctx.fillStyle=fg;ctx.fillRect(0,FY,W,H-FY);
-  ctx.strokeStyle='#1e3252';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,FY);ctx.lineTo(W,FY);ctx.stroke();
-  ctx.strokeStyle='rgba(56,189,248,0.3)';ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(70,FY,20,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
-  ctx.fillStyle='rgba(56,189,248,0.07)';ctx.beginPath();ctx.arc(70,FY,20,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='rgba(56,189,248,0.4)';ctx.font='7px monospace';ctx.textAlign='center';ctx.fillText('HOME',70,FY+11);ctx.textAlign='left';
-  for(var nm in SIM.o){
-    var o=SIM.o[nm];if(o.up||!o.x)continue;
-    ctx.fillStyle='rgba(0,0,0,0.3)';ctx.beginPath();ctx.ellipse(o.x,FY,16,4,0,0,Math.PI*2);ctx.fill();
-    ctx.shadowColor=o.c;ctx.shadowBlur=8;ctx.fillStyle=o.c;rr(o.x-15,FY-30,30,30,4);ctx.fill();ctx.shadowBlur=0;
-    ctx.strokeStyle='rgba(255,255,255,0.2)';ctx.lineWidth=1;rr(o.x-15,FY-30,30,30,4);ctx.stroke();
-    ctx.fillStyle='#fff';ctx.font='bold 8px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText(nm.length>7?nm.slice(0,6)+'\u2026':nm,o.x,FY-15);ctx.textAlign='left';ctx.textBaseline='alphabetic';
-    if(o.found){ctx.fillStyle='#34d399';ctx.beginPath();ctx.arc(o.x+13,FY-28,3.5,0,Math.PI*2);ctx.fill();}
+  var msg = gen<=2?'Still figuring out balance...':
+            bestFit<0.3?'Trying random moves...':
+            bestFit<1?'Found something! Improving...':
+            bestFit<3?'Learning to walk! Gen '+gen:
+            bestFit<7?'Blue Fish is walking! Best: '+bestFit.toFixed(1)+'m':
+            'Blue Fish has learned to walk! '+bestFit.toFixed(1)+'m';
+  document.getElementById('status').textContent=msg;
+
+  // elite + children
+  var next=[
+    {gene:JSON.parse(JSON.stringify(pop[0].gene)),fit:0},
+    {gene:JSON.parse(JSON.stringify(pop[1].gene)),fit:0}
+  ];
+  for(var i=2;i<POP;i++){
+    var g = Math.random()<0.5
+      ? mutate(pop[Math.floor(Math.random()*3)].gene)
+      : mutate(cross(pop[0].gene, pop[1+Math.floor(Math.random()*3)].gene));
+    next.push({gene:g,fit:0});
   }
-  drawBF();
-  var bf=SIM.bf;
-  if(bf.thought&&bf.tt>0){bubble(bf.x,FY-148,bf.thought,Math.min(1,bf.tt/20));}
+  pop=next; ti=0;
+
+  // reset trail for new gen
+  trailDots.forEach(function(d){scene.remove(d);}); trailDots.length=0;
+  resetRobot(pop[0].gene);
 }
 
-function drawBF(){
-  var bf=SIM.bf,x=bf.x,y=FY;
-  var isWalk=bf.state==='walking_to'||bf.state==='returning';
-  var walk=isWalk?Math.sin(bf.wp)*0.25:Math.sin(bf.wp)*0.03;
-  var cr=(bf.state==='picking_up'||bf.state==='dropping')?bf.lt*10:0;
-  ctx.save();ctx.translate(x,y+cr);
-  ctx.fillStyle='rgba(0,0,0,0.3)';ctx.beginPath();ctx.ellipse(0,0,20,4,0,0,Math.PI*2);ctx.fill();
-  for(var s=-1;s<=1;s+=2){
-    ctx.save();ctx.translate(s*8,-12);ctx.rotate(-s*walk);
-    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1;rr(-4,0,8,18,2);ctx.fill();ctx.stroke();
-    ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,18,5.5,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#7ec8f8';ctx.beginPath();ctx.arc(0,18,3,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';rr(-3,18,6,16,2);ctx.fill();ctx.stroke();
-    ctx.restore();
-  }
-  ctx.fillStyle='#1d4ed8';ctx.beginPath();ctx.ellipse(0,-12,16,5,0,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1.5;rr(-16,-64,32,50,4);ctx.fill();ctx.stroke();
-  ctx.fillStyle='#040e1e';rr(-9,-57,18,16,2);ctx.fill();
-  var bars=isWalk?[[.4,'#f87171'],[.65,'#fbbf24'],[.5,'#34d399']]:[[.9,'#34d399'],[.7,'#34d399'],[.55,'#34d399']];
-  bars.forEach(function(b,i){ctx.fillStyle=b[1];ctx.fillRect(-7,-54+i*5,Math.round(14*b[0]),3);});
-  var aLift=(bf.state==='picking_up'||bf.state==='dropping')?bf.lt*0.5:0;
-  for(var s=-1;s<=1;s+=2){
-    ctx.save();ctx.translate(s*16,-55);ctx.rotate(s*walk*0.4+s*(-aLift));
-    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1;rr(-4,0,8,20,2);ctx.fill();ctx.stroke();
-    ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,20,5,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';rr(-3,20,6,15,2);ctx.fill();ctx.stroke();
-    ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,35,4,0,Math.PI*2);ctx.fill();
-    if(s===1&&bf.held){var col=SIM.o[bf.held]?SIM.o[bf.held].c:'#fff';
-      ctx.save();ctx.translate(0,42);ctx.fillStyle=col;ctx.strokeStyle='rgba(255,255,255,0.3)';rr(-12,-8,24,16,3);ctx.fill();ctx.stroke();
-      ctx.fillStyle='#fff';ctx.font='bold 7px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
-      ctx.fillText(bf.held.length>6?bf.held.slice(0,5)+'\u2026':bf.held,0,0);ctx.restore();}
-    ctx.restore();
-  }
-  ctx.fillStyle='#1d4ed8';ctx.beginPath();ctx.arc(-16,-50,7,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(16,-50,7,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#3b82f6';ctx.beginPath();ctx.arc(-16,-50,4,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(16,-50,4,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#1d4ed8';ctx.beginPath();ctx.ellipse(0,-64,10,4,0,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1.5;rr(-15,-108,30,42,4);ctx.fill();ctx.stroke();
-  ctx.strokeStyle='#607090';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-108);ctx.lineTo(0,-122);ctx.stroke();
-  ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,-124,4,0,Math.PI*2);ctx.fill();
-  ctx.shadowColor='#3b82f6';ctx.shadowBlur=8;ctx.fillStyle='#93c5fd';ctx.beginPath();ctx.arc(0,-124,2,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
-  var ex=bf.dir>0?6:-6,blink=bf.bL>0&&bf.bT<=0;
-  ctx.shadowColor='#3b82f6';ctx.shadowBlur=10;ctx.strokeStyle='#60a5fa';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(ex,-88,13,0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;
-  ctx.fillStyle='#071020';ctx.beginPath();ctx.arc(ex,-88,11,0,Math.PI*2);ctx.fill();
-  if(!blink){
-    ctx.fillStyle='#1565c0';ctx.beginPath();ctx.arc(ex,-88,9,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#1e40af';ctx.beginPath();ctx.arc(ex,-88,6,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#90caf9';ctx.beginPath();ctx.arc(ex,-88,3.5,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex+2.5,-90,1.5,0,Math.PI*2);ctx.fill();
-  } else{ctx.strokeStyle='#3b82f6';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(ex-9,-88);ctx.lineTo(ex+9,-88);ctx.stroke();}
-  ctx.restore();
-}
+window.addEventListener('resize',function(){
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
 
-function bubble(x,y,text,alpha){
-  ctx.save();ctx.globalAlpha=Math.min(1,alpha);ctx.font='700 10px monospace';
-  var tw=ctx.measureText(text).width,pw=tw+16,ph=22,bx=x-pw/2,by=y;
-  rr(bx,by,pw,ph,5);ctx.fillStyle='#e8f4ff';ctx.fill();ctx.strokeStyle='#3b82f6';ctx.lineWidth=1.5;ctx.stroke();
-  ctx.beginPath();ctx.moveTo(x-5,by+ph);ctx.lineTo(x,by+ph+7);ctx.lineTo(x+5,by+ph);ctx.closePath();ctx.fillStyle='#e8f4ff';ctx.fill();ctx.strokeStyle='#3b82f6';ctx.stroke();
-  ctx.fillStyle='#071428';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,x,by+ph/2);ctx.restore();
-}
-
-init();
-</script>
-</body>
-</html>""")
+loop();
+</script></body></html>""")
 
     def _chat_page(self):
         self._send_html("""<!DOCTYPE html>
