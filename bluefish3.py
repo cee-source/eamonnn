@@ -178,6 +178,8 @@ PROFILES_FILE = os.path.expanduser("~/bf_profiles.json")
 CONVO_FILE    = os.path.expanduser("~/bf_memory.json")
 MAX_CONVO     = 2000   # keep last 2000 messages (~1000 exchanges)
 _profiles     = {}
+_servo_angles  = [0.0] * 8   # current joint angles in degrees
+_servo_targets = [0.0] * 8   # commanded targets in degrees
 _pending_name = None   # speaker_id whose next utterance is their name
 _enrolling    = None   # {'pid': id, 'samples': [], 'round': 0} during voice enrollment
 
@@ -1266,6 +1268,8 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
             self._login_page(); return
         if path == "/sim":
             self._sim_page(); return
+        if path == "/servos":
+            self._send_json({"angles": list(_servo_angles), "targets": list(_servo_targets)}); return
         if not self._check_session():
             self._login_page(); return
         if path == "/history":
@@ -1296,6 +1300,17 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
         raw    = self.rfile.read(length).decode()
         params = parse_qs(raw)
         path   = urlparse(self.path).path
+
+        if path == "/servos":
+            try:
+                data = json.loads(raw)
+                angles = data.get("angles", [])
+                for i, a in enumerate(angles[:8]):
+                    _servo_angles[i] = float(a)
+                    _servo_targets[i] = float(a)
+            except Exception:
+                pass
+            self._send_json({"ok": True}); return
 
         if path == "/login":
             email = params.get("email", [""])[0].strip().lower()
@@ -1427,23 +1442,31 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
 
     def _sim_page(self):
         self._send_html("""<!DOCTYPE html>
-<html>
-<head>
+<html><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Blue Fish 3D</title>
+<title>Blue Fish 3D Sim</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
-body{background:#040a14;overflow:hidden;font-family:monospace;}
+body{background:#030810;overflow:hidden;font-family:monospace;}
 #c{display:block;width:100vw;height:100vh;}
 #hud{position:fixed;top:10px;left:10px;color:#38bdf8;font-size:11px;line-height:1.9;
-  background:rgba(0,0,0,0.6);padding:8px 14px;border-radius:8px;
-  border:1px solid #1e3252;pointer-events:none;min-width:140px;}
+  background:rgba(0,0,0,0.75);padding:8px 14px;border-radius:8px;
+  border:1px solid #1e3252;pointer-events:none;min-width:155px;}
+#joints{position:fixed;top:10px;right:10px;color:#e6edf3;font-size:11px;
+  background:rgba(0,0,0,0.75);padding:8px 14px;border-radius:8px;
+  border:1px solid #1e3252;pointer-events:none;min-width:150px;}
+.jrow{display:flex;align-items:center;gap:5px;margin-bottom:4px;}
+.jlbl{width:40px;}
+.jtrk{flex:1;height:7px;background:#1e3252;border-radius:3px;overflow:hidden;position:relative;}
+.jfil{height:100%;border-radius:3px;}
+.jval{width:35px;text-align:right;}
 #status{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);
-  color:#e6edf3;font-size:13px;background:rgba(0,0,0,0.7);padding:7px 20px;
+  color:#e6edf3;font-size:13px;background:rgba(0,0,0,0.75);padding:7px 20px;
   border-radius:20px;border:1px solid #30363d;white-space:nowrap;}
-#spdbtn{position:fixed;top:10px;right:10px;background:#1d4ed8;color:#fff;
-  border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-size:12px;}
+#btns{position:fixed;bottom:14px;right:10px;display:flex;gap:6px;}
+#btns button{background:#1d4ed8;color:#fff;border:none;padding:7px 12px;
+  border-radius:6px;cursor:pointer;font-size:11px;font-family:monospace;}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="hud">
@@ -1451,320 +1474,400 @@ body{background:#040a14;overflow:hidden;font-family:monospace;}
  <div>Best: <span id="best">0.00</span> m</div>
  <div>Trial: <span id="trial">1</span>/10</div>
  <div>Dist: <span id="dist">0.00</span> m</div>
- <div>Speed: <span id="spd">1x</span></div>
+ <div>Tilt: <span id="tilt">0</span>&#176;</div>
+ <div>Time: <span id="upt">0.0</span>s</div>
+ <div>Status: <span id="fallst">OK</span></div>
 </div>
-<div id="status">Blue Fish is figuring out how to walk...</div>
-<button id="spdbtn" onclick="toggleSpeed()">Speed Up</button>
+<div id="joints">
+ <div style="color:#38bdf8;margin-bottom:5px">Motors (degrees)</div>
+ <div class="jrow"><span class="jlbl">L-Hip</span><div class="jtrk"><div class="jfil" id="j0" style="background:#3b82f6"></div></div><span class="jval" id="a0">0&#176;</span></div>
+ <div class="jrow"><span class="jlbl">L-Kne</span><div class="jtrk"><div class="jfil" id="j1" style="background:#3b82f6"></div></div><span class="jval" id="a1">0&#176;</span></div>
+ <div class="jrow"><span class="jlbl">R-Hip</span><div class="jtrk"><div class="jfil" id="j2" style="background:#3b82f6"></div></div><span class="jval" id="a2">0&#176;</span></div>
+ <div class="jrow"><span class="jlbl">R-Kne</span><div class="jtrk"><div class="jfil" id="j3" style="background:#3b82f6"></div></div><span class="jval" id="a3">0&#176;</span></div>
+ <div style="margin-top:6px;color:#94a3b8;font-size:10px">Green foot = ground contact</div>
+</div>
+<div id="status">Blue Fish learning to walk...</div>
+<div id="btns">
+ <button id="spdbtn" onclick="toggleSpd()">Speed Up</button>
+ <button onclick="syncReal()">Sync Robot</button>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-var SIM_SPEED = 1;
-function toggleSpeed(){
-  SIM_SPEED = SIM_SPEED===1 ? 5 : SIM_SPEED===5 ? 10 : 1;
-  document.getElementById('spd').textContent = SIM_SPEED+'x';
-  document.getElementById('spdbtn').textContent = SIM_SPEED===10?'Normal':SIM_SPEED===5?'Max Speed':'Speed Up';
+// ============================================================
+//  REALISTIC PHYSICS ENGINE  (2-D sagittal plane)
+//  Servo motors drive FK; contact forces drive torso dynamics
+// ============================================================
+var G_   = 9.81;    // gravity m/s^2
+var TM   = 1.8;     // torso mass kg
+var TI   = 0.42;    // torso rotational inertia kg*m^2
+var UL   = 0.48;    // upper leg length m
+var LLS  = 0.52;    // lower leg + foot contact length m
+var HX   = 0.21;    // hip lateral offset from torso CM m
+var HYL  = -0.50;   // hip below torso CM m
+var SMAX = 7.0;     // servo max speed rad/s
+var STRQ = 20.0;    // servo stall torque N*m
+var GK   = 2800;    // ground spring stiffness N/m
+var GB   = 160;     // ground spring damping N*s/m
+var MU   = 0.72;    // friction coefficient
+var TSEC = 4.0;     // trial duration seconds
+var POP  = 10;      // population size
+
+function clamp(v,lo,hi){return v<lo?lo:v>hi?hi:v;}
+function deg(r){return Math.round(r*57.296);}
+
+// ── Physics state ──
+var ph; // {x,y,vx,vy,th,om,alive,t}
+var sa=[0,0,0,0]; // servo actual angles rad [LHip,LKne,RHip,RKne]
+var st=[0,0,0,0]; // servo target angles rad
+
+function resetPhys(g,t0){
+  ph={x:0,y:1.5,vx:0,vy:0,th:0,om:0,alive:true,t:0};
+  sa=[0,0,0,0]; st=[0,0,0,0];
+  t0=t0||0;
+  geneTargets(g,t0);
 }
 
-// ── Scene ──
-var scene = new THREE.Scene();
-scene.background = new THREE.Color(0x030810);
-scene.fog = new THREE.FogExp2(0x030810, 0.025);
+function geneTargets(g,t){
+  for(var i=0;i<4;i++)
+    st[i]=g.amp[i]*Math.sin(2*Math.PI*g.freq[i]*t+g.phase[i])+g.off[i];
+}
 
-var camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 200);
-camera.position.set(-4, 3.5, 7);
-camera.lookAt(0, 1.2, 0);
+// Forward kinematics: returns hip,knee,foot world positions for one leg
+function fk(sideIdx){
+  var hi=sideIdx*2, ki=hi+1;
+  var ha=sa[hi], ka=Math.max(0,sa[ki]);
+  var side=sideIdx===0?-1:1;
+  var c=Math.cos(ph.th), s=Math.sin(ph.th);
+  var hx=ph.x+c*(side*HX)-s*HYL;
+  var hy=ph.y+s*(side*HX)+c*HYL;
+  var hatot=ph.th+ha;
+  var kx=hx+UL*Math.sin(hatot);
+  var ky=hy-UL*Math.cos(hatot);
+  var katot=hatot-ka;
+  var fx=kx+LLS*Math.sin(katot);
+  var fy=ky-LLS*Math.cos(katot);
+  return{hx:hx,hy:hy,kx:kx,ky:ky,fx:fx,fy:fy};
+}
 
-var renderer = new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
-renderer.setPixelRatio(devicePixelRatio);
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+function stepPhys(dt){
+  if(!ph.alive)return;
+  ph.t+=dt;
 
-// ── Lights ──
-scene.add(new THREE.AmbientLight(0x1a2a4a, 2));
-var sun = new THREE.DirectionalLight(0x9bc8f0, 2.5);
-sun.position.set(8, 14, 6); sun.castShadow = true;
-sun.shadow.mapSize.set(1024,1024);
-scene.add(sun);
-var rim = new THREE.DirectionalLight(0x3b6fcc, 1);
-rim.position.set(-8, 3, -6);
-scene.add(rim);
-
-// ── Floor ──
-var floorM = new THREE.MeshLambertMaterial({color:0x08111f});
-var floor = new THREE.Mesh(new THREE.PlaneGeometry(200,200), floorM);
-floor.rotation.x = -Math.PI/2; floor.receiveShadow = true;
-scene.add(floor);
-scene.add(new THREE.GridHelper(200, 100, 0x112236, 0x0a1a2e));
-
-// Distance markers every 2m
-for(var mi=1; mi<=20; mi++){
-  var mc = mi%5===0 ? 0xfbbf24 : 0x1d4ed8;
-  var mk = new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.5,8),
-                          new THREE.MeshLambertMaterial({color:mc}));
-  mk.position.set(mi*2, 0.25, 0); scene.add(mk);
-  if(mi%5===0){
-    // number label as a thin box
-    var lb = new THREE.Mesh(new THREE.BoxGeometry(0.3,0.25,0.02),
-                            new THREE.MeshLambertMaterial({color:0xfbbf24}));
-    lb.position.set(mi*2, 0.85, 0); scene.add(lb);
+  // --- 1. Servo dynamics (position-controlled, speed & torque limited) ---
+  var torqueUsed=0;
+  for(var i=0;i<4;i++){
+    var err=st[i]-sa[i];
+    var maxd=SMAX*dt;
+    var demand=clamp(err,-maxd,maxd);
+    // Torque required proportional to angular acceleration demand
+    var trq=Math.abs(err/dt)*0.08;
+    if(trq>STRQ) demand*=STRQ/trq; // torque limit
+    sa[i]+=demand;
+    // Physical angle limits: hip +-75 deg, knee 0-100 deg
+    if(i%2===0) sa[i]=clamp(sa[i],-1.31,1.31);
+    else        sa[i]=clamp(sa[i], 0.0, 1.75);
+    torqueUsed+=Math.abs(err);
   }
+
+  // --- 2. Ground contact forces from both feet ---
+  var Fx=0,Fy=0,Tau=0;
+  for(var s=0;s<2;s++){
+    var leg=fk(s);
+    var pen=-leg.fy; // penetration below y=0
+    if(pen>0.001){
+      // Foot velocity from torso kinematics
+      var rx=leg.fx-ph.x, ry=leg.fy-ph.y;
+      var vfx=ph.vx-ph.om*ry;
+      var vfy=ph.vy+ph.om*rx;
+      // Spring-damper normal force (no pull)
+      var fn=Math.max(0, GK*pen - GB*vfy);
+      // Coulomb friction (velocity-dependent blend for stability)
+      var slip=Math.abs(vfx);
+      var mu=slip>0.05?MU:MU*(slip/0.05);
+      var ff=-mu*fn*Math.sign(vfx);
+      Fx+=ff; Fy+=fn;
+      // Torque about torso CM
+      Tau+=rx*fn - ry*ff;
+    }
+  }
+
+  // --- 3. Newton's 2nd law on torso ---
+  var ax=Fx/TM;
+  var ay=Fy/TM - G_;
+  var alpha=Tau/TI;
+
+  ph.vx+=ax*dt; ph.vx*=Math.pow(0.985,dt*60); // small air drag
+  ph.vy+=ay*dt;
+  ph.om+=alpha*dt; ph.om*=Math.pow(0.90,dt*60);
+
+  ph.x+=ph.vx*dt;
+  ph.y+=ph.vy*dt;
+  ph.th+=ph.om*dt;
+
+  // Floor guard for torso CM (catastrophic fall)
+  if(ph.y<0.25){ph.y=0.25;ph.vy=Math.max(0,ph.vy);}
+
+  // Fall detection
+  if(Math.abs(ph.th)>1.3) ph.alive=false;  // tipped >75 deg
+  if(ph.y<0.42) ph.alive=false;            // torso too low
 }
 
-// ── Build Blue Fish robot ──
-var bfMat  = new THREE.MeshLambertMaterial({color:0xdce8f8});
-var jntMat = new THREE.MeshLambertMaterial({color:0x1a56db});
-var eyeMat = new THREE.MeshLambertMaterial({color:0x60a5fa, emissive:new THREE.Color(0x1e3a8a)});
-var srnMat = new THREE.MeshLambertMaterial({color:0x020c18});
-var ftMat  = new THREE.MeshLambertMaterial({color:0x1e40af});
-
-var robot = new THREE.Group();
-
-// torso
-var torso = new THREE.Mesh(new THREE.BoxGeometry(0.58,0.78,0.38), bfMat);
-torso.position.y = 1.6; torso.castShadow = true; robot.add(torso);
-// screen on torso
-var scr = new THREE.Mesh(new THREE.BoxGeometry(0.28,0.18,0.02), srnMat);
-scr.position.set(0,0.12,0.2); torso.add(scr);
-// shoulder discs
-[-1,1].forEach(function(s){
-  var sd = new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.11,0.07,12), jntMat);
-  sd.rotation.z=Math.PI/2; sd.position.set(s*0.37,1.6,0); robot.add(sd);
-});
-// head
-var head = new THREE.Mesh(new THREE.BoxGeometry(0.48,0.48,0.40), bfMat);
-head.position.y=2.15; head.castShadow=true; robot.add(head);
-// camera eye
-var eye = new THREE.Mesh(new THREE.SphereGeometry(0.11,12,12), eyeMat);
-eye.position.set(0.08,0,0.21); head.add(eye);
-// lens ring
-var lns = new THREE.Mesh(new THREE.TorusGeometry(0.11,0.025,8,16), jntMat);
-lns.position.set(0.08,0,0.21); lns.rotation.y=Math.PI/2; head.add(lns);
-// antenna
-var ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.38,8), jntMat);
-ant.position.set(0,0.43,0); head.add(ant);
-var antBallMat = new THREE.MeshLambertMaterial({color:0x93c5fd,emissive:new THREE.Color(0x3b82f6)});
-var antBall = new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8), antBallMat);
-antBall.position.set(0,0.62,0); head.add(antBall);
-
-// ── Legs ── (2 legs: hip + knee joints)
-var legs = [];
-[-1,1].forEach(function(s, idx){
-  var hip = new THREE.Group();
-  hip.position.set(s*0.21, 1.1, 0);
-
-  // hip disc
-  var hd = new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.06,12), jntMat);
-  hd.rotation.z=Math.PI/2; hip.add(hd);
-
-  // upper leg bone
-  var ul = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.48,0.14), bfMat);
-  ul.position.y=-0.24; ul.castShadow=true; hip.add(ul);
-
-  // knee group
-  var kne = new THREE.Group();
-  kne.position.y=-0.48;
-  var kd = new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,0.06,12), jntMat);
-  kd.rotation.z=Math.PI/2; kne.add(kd);
-
-  // lower leg bone
-  var ll = new THREE.Mesh(new THREE.BoxGeometry(0.11,0.48,0.11), bfMat);
-  ll.position.y=-0.24; ll.castShadow=true; kne.add(ll);
-
-  // foot
-  var ft = new THREE.Mesh(new THREE.BoxGeometry(0.17,0.075,0.28), ftMat);
-  ft.position.set(0,-0.52,0.05); ft.castShadow=true; kne.add(ft);
-
-  hip.add(kne);
-  robot.add(hip);
-  legs.push({hip:hip, kne:kne, side:s});
-});
-
-scene.add(robot);
-
-// ── Trail (dots showing best path) ──
-var trailDots = [];
-function addTrailDot(x){
-  var d = new THREE.Mesh(
-    new THREE.SphereGeometry(0.05,6,6),
-    new THREE.MeshBasicMaterial({color:0x1d4ed8}));
-  d.position.set(x, 0.05, 0.3);
-  scene.add(d); trailDots.push(d);
-  if(trailDots.length>80){ scene.remove(trailDots.shift()); }
-}
-
-// ── GA ──
-var POP  = 10;
-var TSEC = 3.5; // seconds per trial
-var NJ   = 4;   // joints: leftHip, leftKnee, rightHip, rightKnee
-
-function rnd(lo,hi){ return lo+(hi-lo)*Math.random(); }
-
+// ============================================================
+//  GENETIC ALGORITHM
+// ============================================================
 function newGene(){
-  return {
-    amp:   [rnd(0.2,0.9), rnd(0.1,0.7), rnd(0.2,0.9), rnd(0.1,0.7)],
-    freq:  [rnd(0.6,2.0), rnd(0.6,2.0), rnd(0.6,2.0), rnd(0.6,2.0)],
-    phase: [rnd(0,6.28),  rnd(0,6.28),  rnd(0,6.28)+Math.PI, rnd(0,6.28)],
-    off:   [rnd(-0.2,0.2),rnd(0,0.3),   rnd(-0.2,0.2),rnd(0,0.3)]
+  return{
+    amp: [0.35+Math.random()*0.65, 0.15+Math.random()*0.55,
+          0.35+Math.random()*0.65, 0.15+Math.random()*0.55],
+    freq:[0.6+Math.random()*1.6,  0.6+Math.random()*1.6,
+          0.6+Math.random()*1.6,  0.6+Math.random()*1.6],
+    phase:[Math.random()*6.28, Math.random()*6.28,
+           Math.random()*6.28+Math.PI, Math.random()*6.28],
+    off: [(Math.random()-.5)*.3, Math.random()*.25,
+          (Math.random()-.5)*.3, Math.random()*.25]
   };
 }
 
 function mutate(g){
-  var n = JSON.parse(JSON.stringify(g));
-  for(var j=0;j<NJ;j++){
-    if(Math.random()<0.45) n.amp[j]  = Math.max(0.05, n.amp[j]  +(Math.random()-.5)*0.35);
-    if(Math.random()<0.3)  n.freq[j] = Math.max(0.2,  n.freq[j] +(Math.random()-.5)*0.5);
-    if(Math.random()<0.5)  n.phase[j]= n.phase[j]+(Math.random()-.5)*1.2;
-    if(Math.random()<0.3)  n.off[j]  = Math.max(-0.45,Math.min(0.45,n.off[j]+(Math.random()-.5)*0.15));
+  var n=JSON.parse(JSON.stringify(g));
+  for(var j=0;j<4;j++){
+    if(Math.random()<.45) n.amp[j]=Math.max(0.05,n.amp[j]+(Math.random()-.5)*.35);
+    if(Math.random()<.3)  n.freq[j]=Math.max(0.2,n.freq[j]+(Math.random()-.5)*.5);
+    if(Math.random()<.5)  n.phase[j]+=(Math.random()-.5)*1.2;
+    if(Math.random()<.3)  n.off[j]=clamp(n.off[j]+(Math.random()-.5)*.12,-0.5,0.5);
   }
   return n;
 }
 
 function cross(a,b){
   var n=JSON.parse(JSON.stringify(a));
-  for(var j=0;j<NJ;j++) if(Math.random()<0.5){
-    n.amp[j]=b.amp[j]; n.freq[j]=b.freq[j];
-    n.phase[j]=b.phase[j]; n.off[j]=b.off[j];
+  for(var j=0;j<4;j++) if(Math.random()<.5){
+    n.amp[j]=b.amp[j];n.freq[j]=b.freq[j];n.phase[j]=b.phase[j];n.off[j]=b.off[j];
   }
   return n;
 }
 
-var pop = Array.from({length:POP}, function(){ return {gene:newGene(),fit:0}; });
-var gen=0, ti=0, tt=0, bestFit=0, bestGene=null, cur=pop[0].gene;
-var vx=0;
-
-function joints(g,t){
-  var r=[];
-  for(var j=0;j<NJ;j++) r.push(g.amp[j]*Math.sin(2*Math.PI*g.freq[j]*t+g.phase[j])+g.off[j]);
-  return r;
-}
-
-function resetRobot(g){
-  cur=g; tt=0; vx=0;
-  robot.position.set(0,0,0);
-  var jv=joints(g,0);
-  legs[0].hip.rotation.x=jv[0]; legs[0].kne.rotation.x=-Math.abs(jv[1]);
-  legs[1].hip.rotation.x=jv[2]; legs[1].kne.rotation.x=-Math.abs(jv[3]);
-  robot.position.y = groundY(g,0);
-}
-
-function groundY(g,t){
-  // FK: estimate lowest foot world-Y so robot sits on floor
-  var jv=joints(g,t);
-  var minY=1e9;
-  for(var i=0;i<2;i++){
-    var ha=Math.max(-0.75,Math.min(0.75, jv[i*2]));
-    var ka=Math.max(-0.05,Math.min(1.05,Math.abs(jv[i*2+1])));
-    // hip at y=1.1; upper 0.48; knee; lower 0.48; foot offset -0.52
-    var footY = -(0.48*Math.cos(ha) + 0.48*Math.cos(ha-ka) + 0.52);
-    if(footY<minY) minY=footY;
-  }
-  return 1.1 + (-minY);
-}
-
-resetRobot(cur);
-
-// camera state
-var camX=0;
-
-var lastMs = performance.now();
-function loop(){
-  requestAnimationFrame(loop);
-  var now=performance.now(), rawDt=Math.min((now-lastMs)/1000, 0.05);
-  lastMs=now;
-
-  for(var step=0;step<SIM_SPEED;step++){
-    var dt = rawDt / SIM_SPEED;
-    tt += dt;
-
-    // apply gait
-    var jv=joints(cur,tt);
-    legs[0].hip.rotation.x = Math.max(-0.75,Math.min(0.75, jv[0]));
-    legs[0].kne.rotation.x =-Math.abs(Math.max(-0.05,Math.min(1.05,jv[1])));
-    legs[1].hip.rotation.x = Math.max(-0.75,Math.min(0.75, jv[2]));
-    legs[1].kne.rotation.x =-Math.abs(Math.max(-0.05,Math.min(1.05,jv[3])));
-    robot.position.y = groundY(cur,tt);
-
-    // locomotion: angular velocity of hips → forward push
-    var dh0 = cur.amp[0]*2*Math.PI*cur.freq[0]*Math.cos(2*Math.PI*cur.freq[0]*tt+cur.phase[0]);
-    var dh1 = cur.amp[2]*2*Math.PI*cur.freq[2]*Math.cos(2*Math.PI*cur.freq[2]*tt+cur.phase[2]);
-    var push = -(dh0+dh1)*0.065;
-    vx += (push - vx*1.8)*dt;
-    robot.position.x += vx*dt*2;
-
-    // slight body bob
-    robot.position.y += Math.sin(tt*cur.freq[0]*2*Math.PI)*0.03;
-
-    // trail every ~0.3m
-    if(SIM_SPEED===1 && Math.round(robot.position.x*3)!==Math.round((robot.position.x-vx*dt*2)*3))
-      addTrailDot(robot.position.x);
-
-    if(tt>=TSEC){
-      var fit=Math.max(0, robot.position.x);
-      pop[ti].fit=fit;
-      ti++;
-      if(ti>=POP) evolve();
-      else resetRobot(pop[ti].gene);
-    }
-  }
-
-  // HUD (every real frame)
-  document.getElementById('dist').textContent  = robot.position.x.toFixed(2);
-  document.getElementById('trial').textContent = (ti+1)+'/'+POP;
-  document.getElementById('gen').textContent   = gen;
-  document.getElementById('best').textContent  = bestFit.toFixed(2);
-
-  // camera follow
-  camX += (robot.position.x - camX)*0.04;
-  camera.position.x = camX - 4;
-  camera.lookAt(camX, 1.2, 0);
-
-  // antenna blink
-  antBallMat.emissive.setHex(0x1e3a8a);
-  antBallMat.emissive.lerpColors(
-    new THREE.Color(0x1e3a8a),
-    new THREE.Color(0x93c5fd),
-    0.5+0.5*Math.sin(now*0.004));
-
-  renderer.render(scene, camera);
-}
+var pop=Array.from({length:POP},function(){return{gene:newGene(),fit:0};});
+var genNum=0,ti=0,tt=0,bestFit=0,bestGene=null;
 
 function evolve(){
   pop.sort(function(a,b){return b.fit-a.fit;});
-  if(pop[0].fit>bestFit){ bestFit=pop[0].fit; bestGene=JSON.parse(JSON.stringify(pop[0].gene)); }
-  gen++;
-
-  var msg = gen<=2?'Still figuring out balance...':
-            bestFit<0.3?'Trying random moves...':
-            bestFit<1?'Found something! Improving...':
-            bestFit<3?'Learning to walk! Gen '+gen:
-            bestFit<7?'Blue Fish is walking! Best: '+bestFit.toFixed(1)+'m':
-            'Blue Fish has learned to walk! '+bestFit.toFixed(1)+'m';
-  document.getElementById('status').textContent=msg;
-
-  // elite + children
+  if(pop[0].fit>bestFit){bestFit=pop[0].fit;bestGene=JSON.parse(JSON.stringify(pop[0].gene));}
+  genNum++;
+  document.getElementById('status').textContent=
+    genNum<=2?'Testing random motor patterns...':
+    bestFit<0.2?'Still figuring out balance...':
+    bestFit<0.8?'Found something — motors learning!':
+    bestFit<2?'Walking attempt! Gen '+genNum:
+    bestFit<5?'Walking! Best: '+bestFit.toFixed(1)+'m — Gen '+genNum:
+    'Blue Fish walks! '+bestFit.toFixed(1)+'m in '+genNum+' gens';
   var next=[
     {gene:JSON.parse(JSON.stringify(pop[0].gene)),fit:0},
     {gene:JSON.parse(JSON.stringify(pop[1].gene)),fit:0}
   ];
   for(var i=2;i<POP;i++){
-    var g = Math.random()<0.5
-      ? mutate(pop[Math.floor(Math.random()*3)].gene)
-      : mutate(cross(pop[0].gene, pop[1+Math.floor(Math.random()*3)].gene));
+    var g=Math.random()<.5
+      ?mutate(pop[Math.floor(Math.random()*3)].gene)
+      :mutate(cross(pop[0].gene,pop[1+Math.floor(Math.random()*3)].gene));
     next.push({gene:g,fit:0});
   }
-  pop=next; ti=0;
+  pop=next;ti=0;tt=0;
+  resetPhys(pop[0].gene);
+}
 
-  // reset trail for new gen
-  trailDots.forEach(function(d){scene.remove(d);}); trailDots.length=0;
-  resetRobot(pop[0].gene);
+// ============================================================
+//  THREE.JS SCENE
+// ============================================================
+var scene=new THREE.Scene();
+scene.background=new THREE.Color(0x030810);
+scene.fog=new THREE.FogExp2(0x030810,0.020);
+var cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.1,300);
+cam.position.set(-4,3,5);cam.lookAt(0,1.2,0);
+var ren=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
+ren.setPixelRatio(devicePixelRatio);ren.setSize(innerWidth,innerHeight);
+ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;
+
+scene.add(new THREE.AmbientLight(0x1a2a4a,2));
+var sun=new THREE.DirectionalLight(0x9bc8f0,2.5);
+sun.position.set(8,14,6);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+var rim=new THREE.DirectionalLight(0x2b4f99,1.2);rim.position.set(-8,3,-6);scene.add(rim);
+
+var fl=new THREE.Mesh(new THREE.PlaneGeometry(600,600),
+  new THREE.MeshLambertMaterial({color:0x08111f}));
+fl.rotation.x=-Math.PI/2;fl.receiveShadow=true;scene.add(fl);
+scene.add(new THREE.GridHelper(600,200,0x112236,0x0a1a2e));
+for(var mi=1;mi<=40;mi++){
+  var mc=mi%5===0?0xfbbf24:0x1d4ed8;
+  var mk=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.5,8),
+    new THREE.MeshLambertMaterial({color:mc,emissive:mi%5===0?new THREE.Color(0x92400e):new THREE.Color(0)}));
+  mk.position.set(mi*2,0.25,0);scene.add(mk);
+}
+
+// --- Robot materials ---
+var bfM=new THREE.MeshLambertMaterial({color:0xdce8f8});
+var jM =new THREE.MeshLambertMaterial({color:0x1a56db});
+var eyM=new THREE.MeshLambertMaterial({color:0x60a5fa,emissive:new THREE.Color(0x1e3a8a)});
+var srnM=new THREE.MeshLambertMaterial({color:0x020c18});
+var ftM=new THREE.MeshLambertMaterial({color:0x1e40af});
+var aballM=new THREE.MeshLambertMaterial({color:0x93c5fd,emissive:new THREE.Color(0x3b82f6)});
+
+// --- Torso group (positioned at torso CM) ---
+var robot=new THREE.Group();
+
+var torsoV=new THREE.Mesh(new THREE.BoxGeometry(0.58,0.78,0.38),bfM);
+torsoV.castShadow=true;robot.add(torsoV);
+var srnV=new THREE.Mesh(new THREE.BoxGeometry(0.28,0.18,0.02),srnM);
+srnV.position.set(0,0.12,0.2);torsoV.add(srnV);
+
+var headV=new THREE.Mesh(new THREE.BoxGeometry(0.48,0.48,0.40),bfM);
+headV.position.y=0.63;headV.castShadow=true;robot.add(headV);
+var eyeV=new THREE.Mesh(new THREE.SphereGeometry(0.11,12,12),eyM);
+eyeV.position.set(0.08,0,0.21);headV.add(eyeV);
+var lnsV=new THREE.Mesh(new THREE.TorusGeometry(0.11,0.025,8,16),jM);
+lnsV.position.set(0.08,0,0.21);lnsV.rotation.y=Math.PI/2;headV.add(lnsV);
+var antV=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.38,8),jM);
+antV.position.y=0.43;headV.add(antV);
+var aballV=new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8),aballM);
+aballV.position.y=0.62;headV.add(aballV);
+[-1,1].forEach(function(sx){
+  var sd=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.06,12),jM);
+  sd.rotation.z=Math.PI/2;sd.position.set(sx*0.37,0.1,0);robot.add(sd);
+});
+
+// --- Legs ---
+var legs3=[];
+[-1,1].forEach(function(sx,idx){
+  var hip=new THREE.Group();hip.position.set(sx*0.21,HYL,0);
+  var hd=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.06,12),jM);
+  hd.rotation.z=Math.PI/2;hip.add(hd);
+  var ul=new THREE.Mesh(new THREE.BoxGeometry(0.14,UL,0.14),bfM);
+  ul.position.y=-UL/2;ul.castShadow=true;hip.add(ul);
+  var kne=new THREE.Group();kne.position.y=-UL;
+  var kd=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,0.06,12),jM);
+  kd.rotation.z=Math.PI/2;kne.add(kd);
+  var ll=new THREE.Mesh(new THREE.BoxGeometry(0.11,LLS-0.08,0.11),bfM);
+  ll.position.y=-(LLS-0.08)/2;ll.castShadow=true;kne.add(ll);
+  var ft=new THREE.Mesh(new THREE.BoxGeometry(0.17,0.075,0.28),ftM);
+  ft.position.set(0,-LLS+0.04,0.05);ft.castShadow=true;kne.add(ft);
+  // Contact indicator
+  var ciM=new THREE.MeshLambertMaterial({color:0xef4444,emissive:new THREE.Color(0x7f1d1d)});
+  var ci=new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8),ciM);
+  ci.position.set(0,-LLS+0.0,0.05);kne.add(ci);
+  hip.add(kne);robot.add(hip);
+  legs3.push({hip:hip,kne:kne,ciM:ciM});
+});
+scene.add(robot);
+
+// Fall markers
+var fallM=new THREE.MeshBasicMaterial({color:0xef4444});
+var trail=[];
+function addFallMark(x){
+  var m=new THREE.Mesh(new THREE.SphereGeometry(0.07,6,6),fallM);
+  m.position.set(x,0.07,0.6);scene.add(m);trail.push(m);
+  if(trail.length>60)scene.remove(trail.shift());
+}
+
+// ============================================================
+//  MAIN LOOP
+// ============================================================
+var SIM_SPEED=1;
+function toggleSpd(){
+  SIM_SPEED=SIM_SPEED===1?8:SIM_SPEED===8?20:1;
+  document.getElementById('spdbtn').textContent=
+    SIM_SPEED===1?'Speed Up':SIM_SPEED===8?'Max Speed':'Normal';
+}
+
+var camX=0;
+var lastMs=performance.now();
+
+function loop(){
+  requestAnimationFrame(loop);
+  var now=performance.now(),rawDt=Math.min((now-lastMs)/1000,0.05);
+  lastMs=now;
+
+  for(var step=0;step<SIM_SPEED;step++){
+    var dt=rawDt/SIM_SPEED;
+    tt+=dt;
+    geneTargets(pop[ti].gene,tt);
+    stepPhys(dt);
+
+    if(tt>=TSEC||!ph.alive){
+      var fit=Math.max(0, ph.alive?ph.x : ph.x*0.4);
+      pop[ti].fit=fit;
+      if(!ph.alive&&SIM_SPEED===1) addFallMark(ph.x);
+      ti++;
+      if(ti>=POP) evolve();
+      else{tt=0;resetPhys(pop[ti].gene);}
+    }
+  }
+
+  // --- Sync Three.js to physics ---
+  robot.position.set(ph.x, ph.y, 0);
+  robot.rotation.z = -ph.th;
+
+  legs3[0].hip.rotation.x = sa[0];
+  legs3[0].kne.rotation.x =-Math.max(0,sa[1]);
+  legs3[1].hip.rotation.x = sa[2];
+  legs3[1].kne.rotation.x =-Math.max(0,sa[3]);
+
+  // Contact indicator colours
+  for(var s=0;s<2;s++){
+    var leg=fk(s);
+    var ct=leg.fy<0.02;
+    legs3[s].ciM.color.setHex(ct?0x22c55e:0xef4444);
+    legs3[s].ciM.emissive.setHex(ct?0x166534:0x7f1d1d);
+  }
+
+  // --- HUD ---
+  document.getElementById('dist').textContent=ph.x.toFixed(2);
+  document.getElementById('trial').textContent=(ti+1)+'/'+POP;
+  document.getElementById('gen').textContent=genNum;
+  document.getElementById('best').textContent=bestFit.toFixed(2);
+  document.getElementById('tilt').textContent=deg(ph.th);
+  document.getElementById('upt').textContent=tt.toFixed(1);
+  document.getElementById('fallst').textContent=ph.alive?'OK':'FALLEN';
+  document.getElementById('fallst').style.color=ph.alive?'#22c55e':'#ef4444';
+
+  // --- Joint panel ---
+  var maxdeg=[75,100,75,100];
+  for(var i=0;i<4;i++){
+    var d=deg(sa[i]);
+    document.getElementById('a'+i).textContent=d+'&#176;';
+    var pct=i%2===0?(50+d/maxdeg[i]*50):(d/maxdeg[i]*100);
+    document.getElementById('j'+i).style.width=clamp(pct,0,100)+'%';
+    // Red if near limit
+    var near=Math.abs(d)>maxdeg[i]*0.85;
+    document.getElementById('j'+i).style.background=near?'#ef4444':'#3b82f6';
+  }
+
+  // Antenna blink
+  aballM.emissive.lerpColors(
+    new THREE.Color(0x1e3a8a),new THREE.Color(0x93c5fd),
+    0.5+0.5*Math.sin(now*0.004));
+
+  // Camera follow
+  camX+=(ph.x-camX)*0.04;
+  cam.position.x=camX-4;
+  cam.position.y=2.5+ph.y*0.3;
+  cam.lookAt(camX,ph.y+0.4,0);
+
+  ren.render(scene,cam);
+}
+
+// Sync real hardware servos
+function syncReal(){
+  var angles=sa.map(function(a){return Math.round(a*57.3);});
+  fetch('/servos',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({angles:angles})}).catch(function(){});
 }
 
 window.addEventListener('resize',function(){
-  camera.aspect=innerWidth/innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth,innerHeight);
+  cam.aspect=innerWidth/innerHeight;
+  cam.updateProjectionMatrix();
+  ren.setSize(innerWidth,innerHeight);
 });
 
+resetPhys(pop[0].gene);
 loop();
 </script></body></html>""")
 
