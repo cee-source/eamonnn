@@ -1264,6 +1264,8 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
         path = urlparse(self.path).path
         if path == "/login":
             self._login_page(); return
+        if path == "/sim":
+            self._sim_page(); return
         if not self._check_session():
             self._login_page(); return
         if path == "/history":
@@ -1423,6 +1425,234 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
         else:
             self.send_response(404); self.send_header("Content-Length","0"); self.end_headers()
 
+    def _sim_page(self):
+        self._send_html("""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blue Fish Sim</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#050c18;color:#e6edf3;font-family:monospace;overflow:hidden;
+  display:flex;flex-direction:column;height:100vh;}
+#sim-wrap{flex:1;position:relative;overflow:hidden;}
+canvas{display:block;}
+.bar{display:flex;gap:6px;padding:8px 10px;background:#0d1117;border-top:1px solid #30363d;flex-shrink:0;}
+.bar input{flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;
+  border-radius:7px;padding:7px 11px;font-family:monospace;font-size:12px;outline:none;}
+.bar input:focus{border-color:#38bdf8;}
+.bar button,.preset{background:#38bdf8;color:#0d1117;border:none;border-radius:7px;
+  padding:7px 14px;font-weight:700;cursor:pointer;font-family:monospace;font-size:12px;}
+.presets{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 8px;background:#0d1117;flex-shrink:0;}
+.preset{font-size:10px;padding:3px 8px;background:rgba(56,189,248,0.08);
+  border:1px solid rgba(56,189,248,0.2);color:#38bdf8;}
+</style>
+</head>
+<body>
+<div id="sim-wrap"><canvas id="cv"></canvas></div>
+<div class="presets">
+  <button class="preset" onclick="go('get me my glass')">get me my glass</button>
+  <button class="preset" onclick="go('bring me the book')">bring the book</button>
+  <button class="preset" onclick="go('fetch the remote')">fetch remote</button>
+</div>
+<div class="bar">
+  <input id="cmd" placeholder='e.g. "get me my glass"'>
+  <button onclick="go(document.getElementById('cmd').value);document.getElementById('cmd').value=''">Go</button>
+</div>
+<script>
+var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+var W,H,FY,SIM,lastCmd='',running=false;
+var COLS=['#60a5fa','#f97316','#a78bfa','#34d399','#fbbf24','#f87171'];
+var colIdx=3;
+
+function resize(){
+  var wrap=document.getElementById('sim-wrap');
+  W=wrap.clientWidth; H=wrap.clientHeight;
+  cv.width=W*devicePixelRatio; cv.height=H*devicePixelRatio;
+  cv.style.width=W+'px'; cv.style.height=H+'px';
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  FY=H-50;
+  if(SIM){SIM.o.glass.x=Math.round(W*.62);SIM.o.book.x=Math.round(W*.45);SIM.o.remote.x=Math.round(W*.78);}
+}
+
+function init(){
+  SIM={frame:0,fetched:[],
+    o:{glass:{c:'#60a5fa',found:false,up:false},book:{c:'#f97316',found:false,up:false},remote:{c:'#a78bfa',found:false,up:false}},
+    bf:{x:70,dir:1,wp:0,state:'idle',tgt:null,held:null,lt:0,thought:'',tt:0,bT:160,bL:0,ss:null}};
+  resize();
+  window.addEventListener('resize',function(){ctx.setTransform(1,0,0,1,0,0);resize();});
+  document.getElementById('cmd').addEventListener('keydown',function(e){if(e.key==='Enter'){go(e.target.value);e.target.value='';}});
+  setInterval(poll,2000);
+  running=true;
+  loop();
+}
+
+function place(name){
+  if(!SIM.o[name]){
+    SIM.o[name]={c:COLS[(colIdx++)%COLS.length],found:false,up:false,x:Math.round(170+(Object.keys(SIM.o).length*110)%(W-260))};
+  } else if(!SIM.o[name].x){
+    SIM.o[name].x=Math.round(180+Math.random()*(W-320));
+  }
+}
+
+function go(text){
+  text=(text||'').trim(); if(!text)return;
+  var bf=SIM.bf; if(bf.state!=='idle')return;
+  var t=text.toLowerCase(), name=null;
+  for(var k in SIM.o){if(t.indexOf(k)>=0){name=k;break;}}
+  if(!name){var m=t.match(/(?:get|bring|fetch|grab|pick up)\\s+(?:me\\s+)?(?:my\\s+)?(?:the\\s+)?(.+)/);if(m)name=m[1].trim().replace(/[?.!\\s]+$/,'');}
+  if(!name)return;
+  place(name);
+  bf.tgt=name;
+  if(SIM.o[name].found){bf.state='walking_to';bf.thought='On my way!';bf.tt=60;}
+  else{bf.state='searching';bf.ss={dir:1,timer:0,l:60,r:180};bf.thought='Searching\u2026';bf.tt=60;}
+}
+
+function poll(){
+  if(!running)return;
+  fetch('/history').then(function(r){return r.json();}).then(function(h){
+    if(!h||!h.length)return;
+    var last=h[h.length-1];
+    if(last.role==='user'&&last.content!==lastCmd){lastCmd=last.content;go(last.content);}
+  }).catch(function(){});
+}
+
+function loop(){requestAnimationFrame(loop);update();draw();}
+
+function update(){
+  SIM.frame++;var bf=SIM.bf,spd=2.8;
+  bf.bT--;if(bf.bT<=0){if(bf.bL>0){bf.bL--;if(!bf.bL)bf.bT=140+Math.random()*80;}else bf.bL=5;}
+  if(bf.tt>0)bf.tt--;
+  switch(bf.state){
+    case 'idle':bf.wp+=0.02;break;
+    case 'searching':{
+      var ss=bf.ss;bf.x+=ss.dir*1.5;bf.dir=ss.dir;bf.wp+=0.13;
+      bf.thought='Looking for "'+bf.tgt+'"\u2026';bf.tt=25;ss.timer++;
+      if(bf.x>=ss.r){ss.dir=-1;ss.r=Math.min(W-50,ss.r+65);}
+      if(bf.x<=ss.l){ss.dir=1;ss.l=Math.max(50,ss.l-65);}
+      var o=SIM.o[bf.tgt];
+      if(o&&Math.abs(bf.x-o.x)<55){o.found=true;bf.thought='Found it!';bf.tt=70;bf.state='walking_to';}
+      else if(ss.timer>440){if(o)o.found=true;bf.thought='There it is!';bf.tt=50;bf.state='walking_to';}
+      break;
+    }
+    case 'walking_to':{
+      var o=SIM.o[bf.tgt];if(!o){bf.state='idle';break;}
+      var dx=o.x-bf.x;
+      if(Math.abs(dx)<spd+1){bf.x=o.x;bf.state='picking_up';bf.lt=0;}
+      else{bf.dir=dx>0?1:-1;bf.x+=bf.dir*spd;bf.wp+=0.19;}
+      break;
+    }
+    case 'picking_up':
+      bf.lt=Math.min(1,bf.lt+0.045);
+      if(bf.lt>=1){bf.held=bf.tgt;SIM.o[bf.held].up=true;bf.thought='Got it!';bf.tt=55;bf.state='returning';}
+      break;
+    case 'returning':{
+      var dx=70-bf.x;bf.thought='Bringing the '+bf.held+'\u2026';bf.tt=25;
+      if(Math.abs(dx)<spd+1){bf.x=70;bf.state='dropping';bf.lt=0;bf.thought='Here you go!';bf.tt=100;}
+      else{bf.dir=dx>0?1:-1;bf.x+=bf.dir*spd;bf.wp+=0.19;}
+      break;
+    }
+    case 'dropping':
+      bf.lt=Math.min(1,bf.lt+0.045);
+      if(bf.lt>=1){var nm=bf.held;bf.held=null;bf.lt=0;SIM.o[nm].up=false;
+        SIM.o[nm].x=90+SIM.fetched.length*44+30;SIM.fetched.push(nm);bf.state='idle';bf.tgt=null;bf.dir=-1;}
+      break;
+  }
+}
+
+function rr(x,y,w,h,r){r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.arcTo(x+w,y,x+w,y+r,r);ctx.lineTo(x+w,y+h-r);ctx.arcTo(x+w,y+h,x+w-r,y+h,r);ctx.lineTo(x+r,y+h);ctx.arcTo(x,y+h,x,y+h-r,r);ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();}
+
+function draw(){
+  if(!W||!H)return;
+  ctx.clearRect(0,0,W,H);
+  var bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#040a14');bg.addColorStop(1,'#071020');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(255,255,255,0.025)';ctx.lineWidth=1;
+  for(var gx=0;gx<W;gx+=60){ctx.beginPath();ctx.moveTo(gx,0);ctx.lineTo(gx,FY);ctx.stroke();}
+  var fg=ctx.createLinearGradient(0,FY,0,H);fg.addColorStop(0,'#162035');fg.addColorStop(1,'#09111f');ctx.fillStyle=fg;ctx.fillRect(0,FY,W,H-FY);
+  ctx.strokeStyle='#1e3252';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,FY);ctx.lineTo(W,FY);ctx.stroke();
+  ctx.strokeStyle='rgba(56,189,248,0.3)';ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(70,FY,20,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='rgba(56,189,248,0.07)';ctx.beginPath();ctx.arc(70,FY,20,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(56,189,248,0.4)';ctx.font='7px monospace';ctx.textAlign='center';ctx.fillText('HOME',70,FY+11);ctx.textAlign='left';
+  for(var nm in SIM.o){
+    var o=SIM.o[nm];if(o.up||!o.x)continue;
+    ctx.fillStyle='rgba(0,0,0,0.3)';ctx.beginPath();ctx.ellipse(o.x,FY,16,4,0,0,Math.PI*2);ctx.fill();
+    ctx.shadowColor=o.c;ctx.shadowBlur=8;ctx.fillStyle=o.c;rr(o.x-15,FY-30,30,30,4);ctx.fill();ctx.shadowBlur=0;
+    ctx.strokeStyle='rgba(255,255,255,0.2)';ctx.lineWidth=1;rr(o.x-15,FY-30,30,30,4);ctx.stroke();
+    ctx.fillStyle='#fff';ctx.font='bold 8px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(nm.length>7?nm.slice(0,6)+'\u2026':nm,o.x,FY-15);ctx.textAlign='left';ctx.textBaseline='alphabetic';
+    if(o.found){ctx.fillStyle='#34d399';ctx.beginPath();ctx.arc(o.x+13,FY-28,3.5,0,Math.PI*2);ctx.fill();}
+  }
+  drawBF();
+  var bf=SIM.bf;
+  if(bf.thought&&bf.tt>0){bubble(bf.x,FY-148,bf.thought,Math.min(1,bf.tt/20));}
+}
+
+function drawBF(){
+  var bf=SIM.bf,x=bf.x,y=FY;
+  var isWalk=bf.state==='walking_to'||bf.state==='returning';
+  var walk=isWalk?Math.sin(bf.wp)*0.25:Math.sin(bf.wp)*0.03;
+  var cr=(bf.state==='picking_up'||bf.state==='dropping')?bf.lt*10:0;
+  ctx.save();ctx.translate(x,y+cr);
+  ctx.fillStyle='rgba(0,0,0,0.3)';ctx.beginPath();ctx.ellipse(0,0,20,4,0,0,Math.PI*2);ctx.fill();
+  for(var s=-1;s<=1;s+=2){
+    ctx.save();ctx.translate(s*8,-12);ctx.rotate(-s*walk);
+    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1;rr(-4,0,8,18,2);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,18,5.5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#7ec8f8';ctx.beginPath();ctx.arc(0,18,3,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';rr(-3,18,6,16,2);ctx.fill();ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle='#1d4ed8';ctx.beginPath();ctx.ellipse(0,-12,16,5,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1.5;rr(-16,-64,32,50,4);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#040e1e';rr(-9,-57,18,16,2);ctx.fill();
+  var bars=isWalk?[[.4,'#f87171'],[.65,'#fbbf24'],[.5,'#34d399']]:[[.9,'#34d399'],[.7,'#34d399'],[.55,'#34d399']];
+  bars.forEach(function(b,i){ctx.fillStyle=b[1];ctx.fillRect(-7,-54+i*5,Math.round(14*b[0]),3);});
+  var aLift=(bf.state==='picking_up'||bf.state==='dropping')?bf.lt*0.5:0;
+  for(var s=-1;s<=1;s+=2){
+    ctx.save();ctx.translate(s*16,-55);ctx.rotate(s*walk*0.4+s*(-aLift));
+    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1;rr(-4,0,8,20,2);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,20,5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';rr(-3,20,6,15,2);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,35,4,0,Math.PI*2);ctx.fill();
+    if(s===1&&bf.held){var col=SIM.o[bf.held]?SIM.o[bf.held].c:'#fff';
+      ctx.save();ctx.translate(0,42);ctx.fillStyle=col;ctx.strokeStyle='rgba(255,255,255,0.3)';rr(-12,-8,24,16,3);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#fff';ctx.font='bold 7px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(bf.held.length>6?bf.held.slice(0,5)+'\u2026':bf.held,0,0);ctx.restore();}
+    ctx.restore();
+  }
+  ctx.fillStyle='#1d4ed8';ctx.beginPath();ctx.arc(-16,-50,7,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(16,-50,7,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#3b82f6';ctx.beginPath();ctx.arc(-16,-50,4,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(16,-50,4,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#1d4ed8';ctx.beginPath();ctx.ellipse(0,-64,10,4,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#ddeeff';ctx.strokeStyle='#9ab8d8';ctx.lineWidth=1.5;rr(-15,-108,30,42,4);ctx.fill();ctx.stroke();
+  ctx.strokeStyle='#607090';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-108);ctx.lineTo(0,-122);ctx.stroke();
+  ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(0,-124,4,0,Math.PI*2);ctx.fill();
+  ctx.shadowColor='#3b82f6';ctx.shadowBlur=8;ctx.fillStyle='#93c5fd';ctx.beginPath();ctx.arc(0,-124,2,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+  var ex=bf.dir>0?6:-6,blink=bf.bL>0&&bf.bT<=0;
+  ctx.shadowColor='#3b82f6';ctx.shadowBlur=10;ctx.strokeStyle='#60a5fa';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(ex,-88,13,0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;
+  ctx.fillStyle='#071020';ctx.beginPath();ctx.arc(ex,-88,11,0,Math.PI*2);ctx.fill();
+  if(!blink){
+    ctx.fillStyle='#1565c0';ctx.beginPath();ctx.arc(ex,-88,9,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#1e40af';ctx.beginPath();ctx.arc(ex,-88,6,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#90caf9';ctx.beginPath();ctx.arc(ex,-88,3.5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex+2.5,-90,1.5,0,Math.PI*2);ctx.fill();
+  } else{ctx.strokeStyle='#3b82f6';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(ex-9,-88);ctx.lineTo(ex+9,-88);ctx.stroke();}
+  ctx.restore();
+}
+
+function bubble(x,y,text,alpha){
+  ctx.save();ctx.globalAlpha=Math.min(1,alpha);ctx.font='700 10px monospace';
+  var tw=ctx.measureText(text).width,pw=tw+16,ph=22,bx=x-pw/2,by=y;
+  rr(bx,by,pw,ph,5);ctx.fillStyle='#e8f4ff';ctx.fill();ctx.strokeStyle='#3b82f6';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x-5,by+ph);ctx.lineTo(x,by+ph+7);ctx.lineTo(x+5,by+ph);ctx.closePath();ctx.fillStyle='#e8f4ff';ctx.fill();ctx.strokeStyle='#3b82f6';ctx.stroke();
+  ctx.fillStyle='#071428';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,x,by+ph/2);ctx.restore();
+}
+
+init();
+</script>
+</body>
+</html>""")
+
     def _chat_page(self):
         self._send_html("""<!DOCTYPE html>
 <html>
@@ -1580,17 +1810,8 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
       </div>
       <div id="plist"></div>
     </div>
-    <div class="tab-pane" id="tab-sim" style="display:none">
-      <div id="sim-wrap"><canvas id="sim-canvas"></canvas></div>
-      <div class="sim-presets">
-        <button onclick="simCmd('get me my glass')">get me my glass</button>
-        <button onclick="simCmd('bring me the book')">bring the book</button>
-        <button onclick="simCmd('fetch the remote')">fetch remote</button>
-      </div>
-      <div class="sim-bar">
-        <input id="sim-in" placeholder='Command — "get me my glass"'>
-        <button onclick="simCmd(document.getElementById('sim-in').value);document.getElementById('sim-in').value=''">Go</button>
-      </div>
+    <div id="tab-sim" style="display:none;flex-direction:column;">
+      <iframe id="sim-frame" src="/sim" style="width:100%;border:none;display:block;flex:1;" scrolling="no"></iframe>
     </div>
   </div>
 </div>
@@ -1895,9 +2116,7 @@ setInterval(loadStats, 10000);
 loadProfiles();
 setInterval(loadProfiles, 20000);
 
-// ══════════════════════════════════════════════════════════
-//  SIMULATION
-// ══════════════════════════════════════════════════════════
+// ── Tabs ──
 function switchTab(tab) {
   var isSim = (tab === 'sim');
   document.getElementById('tbp').className = 'tab-btn' + (isSim ? '' : ' active');
@@ -1906,29 +2125,14 @@ function switchTab(tab) {
   var simPane = document.getElementById('tab-sim');
   simPane.style.display = isSim ? 'flex' : 'none';
   if (isSim) {
-    // JS-driven height so we don't depend on flex:1 propagation through grid
     var profs = document.querySelector('.profs');
     var phdr = profs.querySelector('.phdr');
     var tabBar = profs.querySelector('.tab-bar');
-    var presets = simPane.querySelector('.sim-presets');
-    var simBar2 = simPane.querySelector('.sim-bar');
-    var totalH = profs.offsetHeight || window.innerHeight;
-    var wrapH = totalH - phdr.offsetHeight - tabBar.offsetHeight
-                       - presets.offsetHeight - simBar2.offsetHeight - 4;
-    document.getElementById('sim-wrap').style.height = Math.max(120, wrapH) + 'px';
-    if (!simRunning) setTimeout(simInit, 50);
+    var h = (profs.offsetHeight || window.innerHeight) - phdr.offsetHeight - tabBar.offsetHeight;
+    document.getElementById('sim-frame').style.height = Math.max(100, h) + 'px';
   }
 }
-
-var simRunning = false;
-var SIM, CW, CH, FLOOR_Y, simCanvas, simCtx;
-var simLastCmd = '';
-
-function simInit() {
-  simRunning = true;
-  simCanvas = document.getElementById('sim-canvas');
-  simCtx = simCanvas.getContext('2d');
-  var wrap = document.getElementById('sim-wrap');
+/*
   function resize() {
     CW = wrap.clientWidth || wrap.offsetWidth || 400;
     CH = wrap.clientHeight || wrap.offsetHeight || 300;
@@ -2142,13 +2346,7 @@ function simDrawBF(c,bf,FY) {
   c.restore();
 }
 
-function simBubble(c,x,y,text,alpha){
-  c.save();c.globalAlpha=Math.min(1,alpha);c.font='700 10px monospace';
-  var tw=c.measureText(text).width,pw=tw+16,ph=22,bx=x-pw/2,by=y;
-  simRR(c,bx,by,pw,ph,5);c.fillStyle='#e8f4ff';c.fill();c.strokeStyle='#3b82f6';c.lineWidth=1.5;c.stroke();
-  c.beginPath();c.moveTo(x-5,by+ph);c.lineTo(x,by+ph+7);c.lineTo(x+5,by+ph);c.closePath();c.fillStyle='#e8f4ff';c.fill();c.strokeStyle='#3b82f6';c.stroke();
-  c.fillStyle='#071428';c.textAlign='center';c.textBaseline='middle';c.fillText(text,x,by+ph/2);c.restore();
-}
+*/
 </script>
 </body>
 </html>""")
