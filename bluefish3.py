@@ -1530,6 +1530,26 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
   .chat{border-right:none;}
   #log,.cf{border-right:none;}
 }
+/* ── Simulation tab ── */
+.tab-bar{display:flex;border-bottom:1px solid #30363d;}
+.tab-btn{flex:1;padding:8px 0;font-family:monospace;font-size:11px;font-weight:700;
+  letter-spacing:1.5px;border:none;background:none;cursor:pointer;color:#484f58;
+  border-bottom:2px solid transparent;margin-bottom:-1px;}
+.tab-btn.active{color:#38bdf8;border-bottom-color:#38bdf8;}
+.tab-pane{display:none;flex:1;min-height:0;flex-direction:column;}
+.tab-pane.active{display:flex;}
+#sim-wrap{flex:1;position:relative;background:#050c18;overflow:hidden;}
+#sim-canvas{display:block;width:100%;height:100%;}
+.sim-bar{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #30363d;flex-shrink:0;}
+.sim-bar input{flex:1;background:#161b22;color:#e6edf3;border:1px solid #30363d;
+  border-radius:7px;padding:7px 11px;font-family:monospace;font-size:12px;outline:none;}
+.sim-bar input:focus{border-color:#38bdf8;}
+.sim-bar button{background:#38bdf8;color:#0d1117;border:none;border-radius:7px;
+  padding:7px 14px;font-weight:700;cursor:pointer;font-family:monospace;font-size:12px;}
+.sim-presets{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 8px;flex-shrink:0;}
+.sim-presets button{font-size:10px;padding:3px 8px;background:rgba(56,189,248,0.08);
+  border:1px solid rgba(56,189,248,0.2);color:#38bdf8;border-radius:5px;cursor:pointer;
+  font-family:monospace;}
 </style>
 </head>
 <body>
@@ -1546,14 +1566,32 @@ body{background:#0d1117;color:#e6edf3;font-family:monospace;overflow:hidden;heig
   </div>
   <div class="profs">
     <div class="phdr">
-      <div class="hdr-l">👤 VOICE PROFILES <span id="pcnt" style="color:#484f58;font-size:11px;font-weight:normal;"></span></div>
+      <div class="hdr-l">🐟 BLUE FISH <span id="pcnt" style="color:#484f58;font-size:11px;font-weight:normal;"></span></div>
       <button class="new-btn" id="new-btn">+ NEW</button>
     </div>
-    <div id="enroll-banner" style="display:none;background:#0d2a1a;border:1px solid #3fb950;border-radius:6px;padding:10px 14px;margin:8px 12px 0;font-size:12px;color:#8b949e;line-height:1.6;">
-      🎤 <span id="enroll-msg">Voice enrollment in progress...</span>
-      <button type="button" onclick="document.getElementById('enroll-banner').style.display='none';clearInterval(_enrollPoll);_enrollPoll=null;" style="float:right;background:none;border:none;color:#484f58;cursor:pointer;font-size:14px;line-height:1;">×</button>
+    <div class="tab-bar">
+      <button class="tab-btn active" id="tbp" onclick="switchTab('profiles')">👤 PROFILES</button>
+      <button class="tab-btn" id="tbs" onclick="switchTab('sim')">🤖 SIMULATION</button>
     </div>
-    <div id="plist"></div>
+    <div class="tab-pane active" id="tab-profiles">
+      <div id="enroll-banner" style="display:none;background:#0d2a1a;border:1px solid #3fb950;border-radius:6px;padding:10px 14px;margin:8px 12px 0;font-size:12px;color:#8b949e;line-height:1.6;">
+        🎤 <span id="enroll-msg">Voice enrollment in progress...</span>
+        <button type="button" onclick="document.getElementById('enroll-banner').style.display='none';clearInterval(_enrollPoll);_enrollPoll=null;" style="float:right;background:none;border:none;color:#484f58;cursor:pointer;font-size:14px;line-height:1;">×</button>
+      </div>
+      <div id="plist"></div>
+    </div>
+    <div class="tab-pane" id="tab-sim">
+      <div id="sim-wrap"><canvas id="sim-canvas"></canvas></div>
+      <div class="sim-presets">
+        <button onclick="simCmd('get me my glass')">get me my glass</button>
+        <button onclick="simCmd('bring me the book')">bring the book</button>
+        <button onclick="simCmd('fetch the remote')">fetch remote</button>
+      </div>
+      <div class="sim-bar">
+        <input id="sim-in" placeholder='Command — "get me my glass"'>
+        <button onclick="simCmd(document.getElementById('sim-in').value);document.getElementById('sim-in').value=''">Go</button>
+      </div>
+    </div>
   </div>
 </div>
 <div class="mbg" id="modal">
@@ -1856,6 +1894,243 @@ setInterval(loadStats, 10000);
 
 loadProfiles();
 setInterval(loadProfiles, 20000);
+
+// ══════════════════════════════════════════════════════════
+//  SIMULATION
+// ══════════════════════════════════════════════════════════
+function switchTab(tab) {
+  document.getElementById('tbp').classList.toggle('active', tab==='profiles');
+  document.getElementById('tbs').classList.toggle('active', tab==='sim');
+  document.getElementById('tab-profiles').classList.toggle('active', tab==='profiles');
+  document.getElementById('tab-sim').classList.toggle('active', tab==='sim');
+  if (tab==='sim' && !simRunning) simInit();
+}
+
+var simRunning = false;
+var SIM, CW, CH, FLOOR_Y, simCanvas, simCtx;
+var simLastCmd = '';
+
+function simInit() {
+  simRunning = true;
+  simCanvas = document.getElementById('sim-canvas');
+  simCtx = simCanvas.getContext('2d');
+  var wrap = document.getElementById('sim-wrap');
+  function resize() {
+    CW = wrap.clientWidth; CH = wrap.clientHeight;
+    simCanvas.width = CW * devicePixelRatio; simCanvas.height = CH * devicePixelRatio;
+    simCanvas.style.width = CW+'px'; simCanvas.style.height = CH+'px';
+    simCtx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+    FLOOR_Y = CH - 50;
+    if (SIM) { SIM.objects.glass.x=Math.round(CW*.62); SIM.objects.book.x=Math.round(CW*.45); SIM.objects.remote.x=Math.round(CW*.78); }
+  }
+  SIM = {
+    frame:0,
+    objects:{ glass:{color:'#60a5fa',found:false,pickedUp:false}, book:{color:'#f97316',found:false,pickedUp:false}, remote:{color:'#a78bfa',found:false,pickedUp:false} },
+    fetched:[],
+    bf:{ x:85, dir:1, walkPhase:0, state:'idle', target:null, held:null, leanT:0,
+         thought:'', thoughtTimer:0, blinkT:160, blinkLen:0, ss:null }
+  };
+  resize();
+  new ResizeObserver(function(){ simCtx.setTransform(1,0,0,1,0,0); resize(); }).observe(wrap);
+  document.getElementById('sim-in').addEventListener('keydown', function(e){ if(e.key==='Enter'){ simCmd(e.target.value); e.target.value=''; }});
+  requestAnimationFrame(simLoop);
+  // Poll chat history for real voice commands
+  setInterval(simPollHistory, 2000);
+}
+
+var simColours = ['#60a5fa','#f97316','#a78bfa','#34d399','#fbbf24','#f87171','#e879f9'];
+var simNextCol = 3;
+
+function simPlace(name) {
+  if (!SIM.objects[name]) {
+    var idx = Object.keys(SIM.objects).length;
+    SIM.objects[name] = { color: simColours[(simNextCol++)%simColours.length], found:false, pickedUp:false,
+                          x: Math.round(180 + (idx*120)%(CW-280)) };
+  } else if (!SIM.objects[name].x) {
+    SIM.objects[name].x = Math.round(200 + Math.random()*(CW-350));
+  }
+}
+
+function simCmd(text) {
+  if (!simRunning) { switchTab('sim'); setTimeout(function(){ simCmd(text); }, 300); return; }
+  text = (text||'').trim(); if (!text) return;
+  var bf = SIM.bf;
+  if (bf.state !== 'idle') return;
+  var t = text.toLowerCase();
+  var name = null;
+  for (var k of Object.keys(SIM.objects)) { if (t.includes(k)) { name=k; break; } }
+  if (!name) { var m=t.match(/(?:get|bring|fetch|grab|pick up)\s+(?:me\s+)?(?:my\s+)?(?:the\s+)?(.+)/); if(m) name=m[1].trim().replace(/[?.!\s]+$/,''); }
+  if (!name) return;
+  simPlace(name);
+  bf.target = name;
+  if (SIM.objects[name].found) {
+    bf.state='walking_to'; bf.thought='On my way!'; bf.thoughtTimer=60;
+  } else {
+    bf.state='searching'; bf.ss={dir:1,timer:0,l:65,r:200};
+    bf.thought='Searching\u2026'; bf.thoughtTimer=60;
+  }
+}
+
+function simPollHistory() {
+  if (!simRunning) return;
+  fetch('/history').then(function(r){return r.json();}).then(function(hist){
+    if (!hist||!hist.length) return;
+    var last = hist[hist.length-1];
+    if (last.role==='user' && last.content !== simLastCmd) {
+      simLastCmd = last.content;
+      simCmd(last.content);
+    }
+  }).catch(function(){});
+}
+
+function simLoop() {
+  if (!simRunning) return;
+  simUpdate(); simDraw();
+  requestAnimationFrame(simLoop);
+}
+
+function simUpdate() {
+  SIM.frame++; var bf=SIM.bf;
+  bf.blinkT--; if(bf.blinkT<=0){if(bf.blinkLen>0){bf.blinkLen--;if(!bf.blinkLen)bf.blinkT=150+Math.random()*80;}else bf.blinkLen=5;}
+  if(bf.thoughtTimer>0)bf.thoughtTimer--;
+  var spd=2.6;
+  switch(bf.state){
+  case 'idle': bf.walkPhase+=0.02; break;
+  case 'searching': {
+    var ss=bf.ss; bf.x+=ss.dir*1.5; bf.dir=ss.dir; bf.walkPhase+=0.13;
+    bf.thought='Looking for "'+bf.target+'"\u2026'; bf.thoughtTimer=25; ss.timer++;
+    if(bf.x>=ss.r){ss.dir=-1;ss.r=Math.min(CW-45,ss.r+70);}
+    if(bf.x<=ss.l){ss.dir=1;ss.l=Math.max(45,ss.l-70);}
+    var o=SIM.objects[bf.target];
+    if(o&&Math.abs(bf.x-o.x)<55){o.found=true;bf.thought='Found it!';bf.thoughtTimer=70;bf.state='walking_to';}
+    else if(ss.timer>420){if(o)o.found=true;bf.thought='There it is!';bf.thoughtTimer=50;bf.state='walking_to';}
+    break;
+  }
+  case 'walking_to': {
+    var o=SIM.objects[bf.target]; if(!o){bf.state='idle';break;}
+    var dx=o.x-bf.x;
+    if(Math.abs(dx)<spd+1){bf.x=o.x;bf.state='picking_up';bf.leanT=0;}
+    else{bf.dir=dx>0?1:-1;bf.x+=bf.dir*spd;bf.walkPhase+=0.19;}
+    break;
+  }
+  case 'picking_up':
+    bf.leanT=Math.min(1,bf.leanT+0.045);
+    if(bf.leanT>=1){bf.held=bf.target;SIM.objects[bf.held].pickedUp=true;bf.thought='Got it!';bf.thoughtTimer=55;bf.state='returning';}
+    break;
+  case 'returning': {
+    var dx=85-bf.x; bf.thought='Bringing the '+bf.held+'\u2026'; bf.thoughtTimer=25;
+    if(Math.abs(dx)<spd+1){bf.x=85;bf.state='dropping';bf.leanT=0;bf.thought='Here you go!';bf.thoughtTimer=100;}
+    else{bf.dir=dx>0?1:-1;bf.x+=bf.dir*spd;bf.walkPhase+=0.19;}
+    break;
+  }
+  case 'dropping':
+    bf.leanT=Math.min(1,bf.leanT+0.045);
+    if(bf.leanT>=1){var nm=bf.held;bf.held=null;bf.leanT=0;SIM.objects[nm].pickedUp=false;SIM.objects[nm].x=100+SIM.fetched.length*40+60;SIM.fetched.push(nm);bf.state='idle';bf.target=null;bf.dir=-1;}
+    break;
+  }
+}
+
+function simRR(c,x,y,w,h,r){r=Math.min(r,w/2,h/2);c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.arcTo(x+w,y,x+w,y+r,r);c.lineTo(x+w,y+h-r);c.arcTo(x+w,y+h,x+w-r,y+h,r);c.lineTo(x+r,y+h);c.arcTo(x,y+h,x,y+h-r,r);c.lineTo(x,y+r);c.arcTo(x,y,x+r,y,r);c.closePath();}
+
+function simDraw() {
+  var c=simCtx,W=CW,H=CH,FY=FLOOR_Y,bf=SIM.bf;
+  c.clearRect(0,0,W,H);
+  // bg
+  var bg=c.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#040a14');bg.addColorStop(1,'#071020');c.fillStyle=bg;c.fillRect(0,0,W,H);
+  // grid
+  c.strokeStyle='rgba(255,255,255,0.025)';c.lineWidth=1;
+  for(var gx=0;gx<W;gx+=55){c.beginPath();c.moveTo(gx,0);c.lineTo(gx,FY);c.stroke();}
+  // floor
+  var fg=c.createLinearGradient(0,FY,0,H);fg.addColorStop(0,'#162035');fg.addColorStop(1,'#09111f');c.fillStyle=fg;c.fillRect(0,FY,W,H-FY);
+  c.strokeStyle='#1e3252';c.lineWidth=2;c.beginPath();c.moveTo(0,FY);c.lineTo(W,FY);c.stroke();
+  // home circle
+  c.strokeStyle='rgba(56,189,248,0.3)';c.lineWidth=1;c.setLineDash([3,3]);c.beginPath();c.arc(85,FY,18,0,Math.PI*2);c.stroke();c.setLineDash([]);
+  c.fillStyle='rgba(56,189,248,0.07)';c.beginPath();c.arc(85,FY,18,0,Math.PI*2);c.fill();
+  c.fillStyle='rgba(56,189,248,0.35)';c.font='7px monospace';c.textAlign='center';c.fillText('HOME',85,FY+11);c.textAlign='left';
+  // objects
+  for(var nm in SIM.objects){var o=SIM.objects[nm];if(o.pickedUp||!o.x)continue;
+    var ox=o.x;c.fillStyle='rgba(0,0,0,0.25)';c.beginPath();c.ellipse(ox,FY,16,4,0,0,Math.PI*2);c.fill();
+    c.shadowColor=o.color;c.shadowBlur=8;c.fillStyle=o.color;simRR(c,ox-15,FY-28,30,28,4);c.fill();c.shadowBlur=0;
+    c.strokeStyle='rgba(255,255,255,0.2)';c.lineWidth=1;simRR(c,ox-15,FY-28,30,28,4);c.stroke();
+    c.fillStyle='#fff';c.font='bold 8px monospace';c.textAlign='center';c.textBaseline='middle';
+    c.fillText(nm.length>7?nm.slice(0,6)+'…':nm,ox,FY-14);c.textAlign='left';c.textBaseline='alphabetic';
+    if(o.found){c.fillStyle='#34d399';c.beginPath();c.arc(ox+13,FY-26,3.5,0,Math.PI*2);c.fill();}
+  }
+  // blue fish character
+  simDrawBF(c,bf,FY);
+  // speech
+  if(bf.thought&&bf.thoughtTimer>0)simBubble(c,bf.x,FY-145,bf.thought,Math.min(1,bf.thoughtTimer/20));
+}
+
+function simDrawBF(c,bf,FY) {
+  var x=bf.x,y=FY,isWalk=bf.state==='walking_to'||bf.state==='returning';
+  var walk=isWalk?Math.sin(bf.walkPhase)*0.25:Math.sin(bf.walkPhase)*0.03;
+  var cr=(bf.state==='picking_up'||bf.state==='dropping')?bf.leanT*10:0;
+  c.save();c.translate(x,y+cr);
+  // shadow
+  c.fillStyle='rgba(0,0,0,0.3)';c.beginPath();c.ellipse(0,0,20,4,0,0,Math.PI*2);c.fill();
+  // legs
+  for(var s=-1;s<=1;s+=2){
+    c.save();c.translate(s*8,-12);c.rotate(-s*walk);
+    c.fillStyle='#ddeeff';c.strokeStyle='#9ab8d8';c.lineWidth=1;simRR(c,-4,0,8,18,2);c.fill();c.stroke();
+    c.fillStyle='#2563eb';c.beginPath();c.arc(0,18,5.5,0,Math.PI*2);c.fill();
+    c.fillStyle='#7ec8f8';c.beginPath();c.arc(0,18,3,0,Math.PI*2);c.fill();
+    c.fillStyle='#ddeeff';c.strokeStyle='#9ab8d8';simRR(c,-3,18,6,16,2);c.fill();c.stroke();
+    c.restore();
+  }
+  // hip
+  c.fillStyle='#1d4ed8';c.beginPath();c.ellipse(0,-12,16,5,0,0,Math.PI*2);c.fill();
+  // torso
+  c.fillStyle='#ddeeff';c.strokeStyle='#9ab8d8';c.lineWidth=1.5;simRR(c,-16,-64,32,50,4);c.fill();c.stroke();
+  // screen
+  c.fillStyle='#040e1e';simRR(c,-9,-57,18,16,2);c.fill();
+  var bars=isWalk?[[.4,'#f87171'],[.65,'#fbbf24'],[.5,'#34d399']]:[[.9,'#34d399'],[.7,'#34d399'],[.55,'#34d399']];
+  bars.forEach(function(b,i){c.fillStyle=b[1];c.fillRect(-7,-54+i*5,Math.round(14*b[0]),3);});
+  // arms
+  var aLift=(bf.state==='picking_up'||bf.state==='dropping')?bf.leanT*0.5:0;
+  for(var s=-1;s<=1;s+=2){
+    c.save();c.translate(s*16,-55);c.rotate(s*walk*0.4+s*(-aLift));
+    c.fillStyle='#ddeeff';c.strokeStyle='#9ab8d8';c.lineWidth=1;simRR(c,-4,0,8,20,2);c.fill();c.stroke();
+    c.fillStyle='#2563eb';c.beginPath();c.arc(0,20,5,0,Math.PI*2);c.fill();
+    c.fillStyle='#ddeeff';c.strokeStyle='#9ab8d8';simRR(c,-3,20,6,15,2);c.fill();c.stroke();
+    c.fillStyle='#2563eb';c.beginPath();c.arc(0,35,4,0,Math.PI*2);c.fill();
+    if(s===1&&bf.held){var col=SIM.objects[bf.held]?SIM.objects[bf.held].color:'#fff';
+      c.save();c.translate(0,42);c.fillStyle=col;c.strokeStyle='rgba(255,255,255,0.3)';simRR(c,-12,-8,24,16,3);c.fill();c.stroke();
+      c.fillStyle='#fff';c.font='bold 7px monospace';c.textAlign='center';c.textBaseline='middle';
+      c.fillText(bf.held.length>6?bf.held.slice(0,5)+'…':bf.held,0,0);c.restore();}
+    c.restore();
+  }
+  // shoulder discs
+  c.fillStyle='#1d4ed8';c.beginPath();c.arc(-16,-50,7,0,Math.PI*2);c.fill();c.beginPath();c.arc(16,-50,7,0,Math.PI*2);c.fill();
+  c.fillStyle='#3b82f6';c.beginPath();c.arc(-16,-50,4,0,Math.PI*2);c.fill();c.beginPath();c.arc(16,-50,4,0,Math.PI*2);c.fill();
+  // neck
+  c.fillStyle='#1d4ed8';c.beginPath();c.ellipse(0,-64,10,4,0,0,Math.PI*2);c.fill();
+  // head
+  c.fillStyle='#ddeeff';c.strokeStyle='#9ab8d8';c.lineWidth=1.5;simRR(c,-15,-108,30,42,4);c.fill();c.stroke();
+  // antenna
+  c.strokeStyle='#607090';c.lineWidth=2;c.beginPath();c.moveTo(0,-108);c.lineTo(0,-122);c.stroke();
+  c.fillStyle='#2563eb';c.beginPath();c.arc(0,-124,4,0,Math.PI*2);c.fill();
+  c.shadowColor='#3b82f6';c.shadowBlur=8;c.fillStyle='#93c5fd';c.beginPath();c.arc(0,-124,2,0,Math.PI*2);c.fill();c.shadowBlur=0;
+  // eye
+  var ex=bf.dir>0?6:-6, blink=bf.blinkLen>0&&bf.blinkT<=0;
+  c.shadowColor='#3b82f6';c.shadowBlur=10;c.strokeStyle='#60a5fa';c.lineWidth=1.5;c.beginPath();c.arc(ex,-88,13,0,Math.PI*2);c.stroke();c.shadowBlur=0;
+  c.fillStyle='#071020';c.beginPath();c.arc(ex,-88,11,0,Math.PI*2);c.fill();
+  if(!blink){
+    c.fillStyle='#1565c0';c.beginPath();c.arc(ex,-88,9,0,Math.PI*2);c.fill();
+    c.fillStyle='#1e40af';c.beginPath();c.arc(ex,-88,6,0,Math.PI*2);c.fill();
+    c.fillStyle='#90caf9';c.beginPath();c.arc(ex,-88,3.5,0,Math.PI*2);c.fill();
+    c.fillStyle='#fff';c.beginPath();c.arc(ex+2.5,-90,1.5,0,Math.PI*2);c.fill();
+  } else {c.strokeStyle='#3b82f6';c.lineWidth=2;c.beginPath();c.moveTo(ex-9,-88);c.lineTo(ex+9,-88);c.stroke();}
+  c.restore();
+}
+
+function simBubble(c,x,y,text,alpha){
+  c.save();c.globalAlpha=Math.min(1,alpha);c.font='700 10px monospace';
+  var tw=c.measureText(text).width,pw=tw+16,ph=22,bx=x-pw/2,by=y;
+  simRR(c,bx,by,pw,ph,5);c.fillStyle='#e8f4ff';c.fill();c.strokeStyle='#3b82f6';c.lineWidth=1.5;c.stroke();
+  c.beginPath();c.moveTo(x-5,by+ph);c.lineTo(x,by+ph+7);c.lineTo(x+5,by+ph);c.closePath();c.fillStyle='#e8f4ff';c.fill();c.strokeStyle='#3b82f6';c.stroke();
+  c.fillStyle='#071428';c.textAlign='center';c.textBaseline='middle';c.fillText(text,x,by+ph/2);c.restore();
+}
 </script>
 </body>
 </html>""")
