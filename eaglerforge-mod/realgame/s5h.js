@@ -1,0 +1,13 @@
+(async()=>{const H=await require('./h.js')();const {page,sleep,cmd,wev,logs}=H;
+ const plog=[]; page.on('console',m=>{if(['error','warning'].includes(m.type()))plog.push(m.type()+': '+m.text().slice(0,300))}); page.on('pageerror',e=>plog.push('PAGEERROR: '+String(e).slice(0,300)));
+ const l0=logs.length;
+ const fx=`(()=>{const p=ModAPI.server.serverConfigManager.playerEntityList.get(0);const m=p.activePotionsMap;const w=ModAPI.util.wrap(m.getRef?m.getRef():m);const it=w.values().iterator();const a=[];while(it.hasNext()){const e=it.next();const r=e.getRef?e.getRef():e;const v=r.$value8||r.$value||r;a.push({id:v.$potionID,amp:v.$amplifier,dur:v.$duration})}return JSON.stringify(a)})()`;
+ await cmd('/effect @p clear'); await cmd('/clear @p'); await cmd('/give @p potion 1 8203'); await page.evaluate(()=>{ModAPI.player.inventory.currentItem=0}); await sleep(400);
+ await cmd('/brewlevel 1000',2000);
+ await page.mouse.move(400,225); await page.mouse.down({button:'right'}); await sleep(2300); await page.mouse.up({button:'right'}); await sleep(1500);
+ console.log('server fx',await wev(fx)); 
+ console.log('client fx',await page.evaluate(()=>{const m=ModAPI.player.activePotionsMap;const w=ModAPI.util.wrap(m.getRef?m.getRef():m);const it=w.values().iterator();const a=[];while(it.hasNext()){const e=it.next();const r=e.getRef?e.getRef():e;const v=r.$value8||r.$value||r;a.push({id:v.$potionID,amp:v.$amplifier,dur:v.$duration})}return JSON.stringify(a)}));
+ const y0=await page.evaluate(()=>ModAPI.player.posY); let maxy=y0;
+ await page.keyboard.down('Space'); for(let i=0;i<12;i++){await sleep(100);maxy=Math.max(maxy,await page.evaluate(()=>ModAPI.player.posY))} await page.keyboard.up('Space'); await sleep(3000);
+ console.log('jump boost 128: y0',y0,'max y within 1.2s',maxy,'y later',await page.evaluate(()=>ModAPI.player.posY));
+ console.log('worker new logs',logs.slice(l0),'page errors',plog); await H.shot('s5h'); process.exit(0)})();

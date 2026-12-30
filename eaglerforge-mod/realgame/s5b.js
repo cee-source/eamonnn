@@ -1,0 +1,13 @@
+(async()=>{const H=await require('./h.js')();const {page,sleep,cmd,wev,logs}=H;
+ const plog=[]; page.on('console',m=>{if(['error','warning'].includes(m.type()))plog.push(m.type()+': '+m.text().slice(0,300))}); page.on('pageerror',e=>plog.push('PAGEERROR: '+String(e).slice(0,300)));
+ const l0=logs.length;
+ const srvFx=`(()=>{const p=ModAPI.server.serverConfigManager.playerEntityList.get(0);const m=p.activePotionsMap;const w=ModAPI.util.wrap(m.getRef?m.getRef():m);const it=w.values().iterator();const a=[];while(it.hasNext()){const e=it.next();const r=e.getRef?e.getRef():e;const v=r.$value8||r.$value||r;a.push({id:v.$potionID,amp:v.$amplifier,dur:v.$duration})}return JSON.stringify(a)})()`;
+ console.log('server fx before',await wev(srvFx));
+ await page.evaluate(()=>{ModAPI.player.inventory.currentItem=0}); await sleep(300);
+ await page.mouse.move(400,225); await page.mouse.down({button:'right'}); await sleep(2300); await page.mouse.up({button:'right'}); await sleep(1500);
+ console.log('server fx after drinking',await wev(srvFx));
+ console.log('client fx',await page.evaluate(()=>{const m=ModAPI.player.activePotionsMap;const w=ModAPI.util.wrap(m.getRef?m.getRef():m);const it=w.values().iterator();const a=[];while(it.hasNext()){const e=it.next();const r=e.getRef?e.getRef():e;const v=r.$value8||r.$value||r;a.push({id:v.$potionID,amp:v.$amplifier,dur:v.$duration})}return JSON.stringify(a)}));
+ console.log('held after',await wev(require('./h.js').rdInv));
+ await cmd('/brewcheck',3000); console.log((await H.tail(4)).reverse().slice(0,2).join('\n'));
+ console.log('worker logs new:',logs.slice(l0)); console.log('page errors:',plog);
+ await H.shot('s5b'); process.exit(0)})();
