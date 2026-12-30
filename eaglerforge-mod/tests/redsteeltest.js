@@ -183,7 +183,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 54, 'client registered 12 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v18 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v19 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 54, 'server registered 12 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -347,7 +347,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v18', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 54 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v19', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 54 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -401,9 +401,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v18/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v19/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v18 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v19 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -419,15 +419,15 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v18/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  assert.ok(/REDSTEEL REPORT v19/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
   console.log('v15: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v18/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v19/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v18 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  assert.ok(g.banners.some(b => /Redsteel v19 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
   console.log('v15: clean game: green banner, guard "unavailable" without the hook: ok');
 }
 // ================================================================ v7: the red tint (no texture pack needed), two independent hooks
@@ -894,7 +894,7 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(m.giveCommand(m.findRecipe('fermentedlapis'), 1).cmd, '/give @p 351 1 4 {display:{Name:"Fermented Lapis"},FermentedLapis:1b}'); assert.strictEqual(m.giveCommand(m.findRecipe('fermentedredstone'), 3).cmd, '/give @p 353 3 0 {display:{Name:"Fermented Redstone"},FermentedRedstone:1b}');
   [1, 2, 7, 13].forEach(n => { assert.strictEqual(m.findRecipe('fermentedlapis_' + n), null); assert.strictEqual(m.findRecipe('fermentedredstone_' + n), null); });
   g.type('/forge'); const lines = g.plain(); assert.ok(lines.some(l => / fermentedredstone: 1 slime_ball, 1 redstone {2}\[SG\]/.test(l))); assert.ok(lines.some(l => / fermentedlapis: 1 slime_ball, 1 lapis lazuli {2}\[SG\]/.test(l)), lines.join('|')); assert.ok(!lines.some(l => /fermented\w*_\d/.test(l)), 'no hidden layouts');
-  assert.ok(lines.some(l => /Fermented Glowstone \(slimeball \+ glowstone dust\), Fermented Redstone \(slimeball \+ redstone\), Fermented Lapis \(slimeball \+ lapis lazuli\).*\/forge fermentedlapis.*Redstone makes its duration insanely long \(1000 hours\).*Lapis sets the enchantments you get to level 1000/.test(l)), 'the listing explains the three');
+  assert.ok(lines.some(l => /Fermented Glowstone \(slimeball \+ glowstone dust\), Fermented Redstone \(slimeball \+ redstone\), Fermented Lapis \(slimeball \+ lapis lazuli\).*\/forge fermentedlapis.*Redstone makes its duration as long as the game can count \(about 1,988 days\).*Lapis sets the enchantments you get to 32767, and Sharpness, Smite and Bane of Arthropods to 2147483647.*\/brewlimits off/.test(l)), 'the listing explains the three');
   // the inventory: only LAPIS (dye damage 4) counts as lapis, other dyes do not; the report lists every counted item
   const dye = (slot, damage, n) => { g.client.inv[slot] = { item: g.client.items.dye, stackSize: n, getItem() { return this.item; }, getItemDamage() { return damage; }, getMetadata() { return damage; }, getRef() { return this; } }; };
   giveStack(g, 3, 'slime_ball', 2); dye(4, 1, 5); dye(5, 15, 7); g.type('/forge fermentedlapis'); assert.ok(g.plain().some(l => /Not enough for 1 Fermented Lapis: 1 more lapis lazuli \(have 0, need 1\)/.test(l)), 'red and white dye are not lapis: ' + g.plain().slice(-3).join('|'));
@@ -915,4 +915,4 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(draw(stack('Lapis Lazuli', I.dye)), -1, 'a plain lapis that carries NBT but another name is left alone'); assert.strictEqual(draw(stack('Fermented Soup', I.sugar)), -1);
   console.log('v18: paint: Fermented Glowstone lime, Redstone crimson, Lapis teal (draw and colour hook), Redsteel red, others untouched: ok');
 }
-console.log('REDSTEEL v18 TESTS: PASSED');
+console.log('REDSTEEL v19 TESTS: PASSED');

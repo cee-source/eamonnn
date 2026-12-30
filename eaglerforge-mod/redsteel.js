@@ -43,7 +43,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v18";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v19";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -1186,7 +1186,7 @@
         say(S + "7 " + r.key + ": " + parts.join(", ") + "  [" + r.rows.join("|").replace(/ /g, "_") + "]");
       });
       say(S + "7Redsteel Block: 9 ingots (a full 3x3). It is a block of smooth red sandstone (painted red in your hand): the redsteel portal in realm.js needs exactly these, plain redstone blocks do not work. /forge unblock [n] gives 9 ingots per block back.");
-      say(S + "7Fermented Glowstone (slimeball + glowstone dust), Fermented Redstone (slimeball + redstone), Fermented Lapis (slimeball + lapis lazuli): each anywhere in the crafting grid, next to each other or not, or /forge fermented, /forge fermentedredstone, /forge fermentedlapis. With Brewing+: in a brewing stand Glowstone sets a potion to the highest level a potion can carry (128), Redstone makes its duration insanely long (1000 hours); as the lapis in an enchanting table, Lapis sets the enchantments you get to level 1000 (a few are held back).");
+      say(S + "7Fermented Glowstone (slimeball + glowstone dust), Fermented Redstone (slimeball + redstone), Fermented Lapis (slimeball + lapis lazuli): each anywhere in the crafting grid, next to each other or not, or /forge fermented, /forge fermentedredstone, /forge fermentedlapis. With Brewing+: in a brewing stand Glowstone sets a potion to the highest level a potion can carry (128), Redstone makes its duration as long as the game can count (about 1,988 days); as the lapis in an enchanting table, Lapis sets the enchantments you get to 32767, and Sharpness, Smite and Bane of Arthropods to 2147483647 (a few are held back: /brewlimits off removes that).");
       say(S + "7Tools and bow: red, no enchantments (no shimmer). Holding a pickaxe, axe, shovel or hoe gives Haste. The bow shoots like any bow (Power would be an enchantment). Iron cannot mine obsidian.");
       say(S + "7Armour: iron model, no enchantments (no shimmer), +100 max health per piece (420 in all). All four worn = Resistance V + Regeneration III + Water Breathing. /forge bonus off, /forge heal.");
       say(S + "7You carry " + (have.ok ? (have.counts[INGOT_ITEM] || 0) + " nether brick/ingot item(s)" : "?? (inventory unreadable: " + have.err + ")") +
