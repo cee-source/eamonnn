@@ -41,3 +41,28 @@ Conclusion so far: with a fresh Leaping I and fermented glowstone v9 works in th
 ## Item names in /give (priority d)
 * `/give @p 267 1 0 {...}`, `/give @p minecraft:267 1`, `/give @p 351 1 4`: all fail: `There is no such item with name minecraft:267` / `minecraft:351`. **Numeric ids never work in /give in this build.** redsteel.js "fallback path B" (giveCommand, line ~207: `"/give @p " + id + " " + count ...` with ITEM_IDS numbers) therefore cannot work; realm.js line 281 `/give @p quartz` is a name and is fine.
 * Names work: `/give @p iron_sword 1 0 {display:{Name:"x"}}`, `/give @p dye 1 4 {display:{Name:"Fermented Lapis"},FermentedLapis:1b}` -> "Given [Fermented Lapis] * 1", inventory: `item.dyePowder.blue x1 dmg4 {display:{Name:"Fermented Lapis"},FermentedLapis:1b}`, `sugar` with tag works.
+
+## Priority 2: stacking in the enchanting table (v8) -- WORKS
+
+Hook table keys (worker AND page: the two lists are identical, 43 keys each match; full list): `nmi_ItemStack_getTooltipImpl`, `nmi_ItemStack_isItemEnchantable`, `nme_EnchantmentHelper_{getEnchantmentLevel,getEnchantments,setEnchantments,getMaxEnchantmentLevel,applyEnchantmentModifier,applyEnchantmentModifierArray,func_152377_a,applyThornEnchantments,applyArthropodEnchantments,getKnockbackModifier,getFireAspectModifier,getRespiration,getDepthStriderModifier,getSilkTouchModifier,getFortuneModifier,getLureModifier,addRandomEnchantment,buildEnchantmentList}`, `nme_EnchantmentHelper$ModifierDamage_calculateModifier`, `$ModifierLiving_`, `$HurtIterator_`, `$DamageIterator_`, `nmcg_GuiEnchantment_{drawGuiContainerForegroundLayer,updateScreen,mouseClicked,drawGuiContainerBackgroundLayer,drawScreen}`, `nmi_ContainerEnchantment_{onCraftGuiOpened,detectAndSendChanges,updateProgressBar,onCraftMatrixChanged,enchantItem,func_178148_a,getLapisAmount,onContainerClosed,canInteractWith,transferStackInSlot}`, `nmi_ContainerEnchantment$1_{getInventoryStackLimit,markDirty}`, `$2_{isItemValid,getSlotStackLimit}`, `$3_isItemValid`.
+`ItemStack_isItemEnchantable` exists as a key (the mod does not use it; it hooks `onCraftMatrixChanged`). `ItemStack_getTooltipImpl` exists on the page (and in the worker).
+
+Test (creative, real enchanting table GUI, mouse clicks): `/give @p iron_sword 1 0 {display:{Name:"Keep"},ench:[{id:16,lvl:2}]}` + 64 lapis (`/give @p dye 64 4`) into the table:
+* the table screen shows 3 enchant offers for the already enchanted sword (screenshots/brew2_enchant_offers.png; vanilla shows none). Tooltip: "Keep / Sharpness II".
+* item NBT read in the server container while it is in the table slot, after the offers were worked out: `{display:{Name:"Keep"},ench:[0:{lvl:2,id:16}]}` = unchanged (even the int type of lvl/id kept).
+* click offer 1: `ench:[{lvl:3s,id:16s},{lvl:1s,id:34s}]` (Sharpness 2 -> 3, new Unbreaking I), name kept.
+* click offer 1 again: `ench:[{lvl:3s,id:16s},{lvl:1s,id:34s},{lvl:1s,id:18s}]` (Bane of Arthropods I added), name kept.
+* `/brewcheck` line 2 afterwards: `enchanting table: hooked (2 enchantings seen, 0 enchantments raised); ... stacking ON: hooked (10 enchanted items offered, 1 merges)` (note: 2 enchantings produced changes but only 1 merge is counted).
+* `/brewing`: `Stacking in the enchanting table screen: hooked nmi_ContainerEnchantment_onCraftMatrixChanged (used 16x).`
+* Could not read `container.enchantLevels` from JS (`Cannot convert a Symbol value to a string` on Array.from / empty by index) so the offers' numbers were not read; the screenshot shows 3 buttons with costs. Closing the table with the 'e' key DROPS the items on the floor (vanilla), my inventory read was empty: so "NBT intact after only open/close" was verified only while in the table slot, not after pickup.
+
+## Priority 3: big Sharpness (v7) -- WORKS (hook, damage, tooltip)
+* Hook key in the worker: `nme_EnchantmentHelper_func_152377_a` (no key ends in `_getModifierForCreature`). It is called by the game on real attacks (`big levels: hooked (7 attacks seen, 2 with a big bonus)` after 7 hits).
+* `ModAPI.reflect.getClassById("net.minecraft.enchantment.Enchantment")`: `staticMethods.getEnchantmentById` exists. `calcDamageByCreature` is NOT listed in `instanceMethods` but is callable on the wrapped enchantment object (the mod's bonus is computed, so it works).
+* Hook called directly (`H.nme_EnchantmentHelper_func_152377_a(stack, EnumCreatureAttribute.UNDEFINED)`), `{ench:[{id:16s,...}]}` iron sword: Sharpness 5 -> 6.25; lvl 32767s -> 40958.75; lvl 32767s + `LvlBig:2147483647` -> **2684354558.75**; Smite (id 17) with LvlBig on UNDEFINED -> 0 (correct, only undead).
+* Real attack (left click on a zombie), damage seen at `EntityLivingBase.attackEntityFrom` / `damageEntity`: **2684354565.75** with the big sword.
+* Client tooltip (inventory, hover): `Iron Sword / Sharpness 2147483647 / +40964.75 Attack Damage` (screenshots/brew2_bigsharp_tooltip.png): the big number is shown; the attack-damage line does NOT include the big bonus (cosmetic).
+
+## UNKNOWNS
+* Why the user sees nothing: not reproduced. Not tested: the mods loaded by URL (`web@https://...?v=9`) instead of from IndexedDB; the user's real browser; a world that was saved with older Brewing+ versions; their exact commands (the `/give ... 353` example fails here, so they must have typed something else or crafted it). If they still see nothing: ask for the four `/brewcheck` lines.
+* enchantLevels numbers; NBT after pickup of the dropped item; multi-stand / hopper cases; drinking the Level 49 potion.
