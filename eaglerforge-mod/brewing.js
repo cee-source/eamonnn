@@ -1,5 +1,7 @@
 /*
- * Brewing+ v9 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * Brewing+ v10 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * v10 = v9 without the one dollar sign that v9's server text had (in /brewstep's digit check). The real-game helper ran the dollar-free file: Leaping I + 3 Fermented Glowstone gives level 49 after one round. The
+ * v9 file with the dollar sign was the one that did nothing for the user. The text that goes into the worker must contain no dollar sign (a test enforces it).
  *
  * GLOWSTONE DUST MAKES A POTION ONE LEVEL STRONGER EVERY TIME, WITHOUT A LIMIT.
  *   In a brewing stand the game itself makes level II with the first dust. Every further dust makes the potion one level stronger: III, IV, V ... up to level 128 (the game keeps the level in one byte).
@@ -83,7 +85,7 @@
   "use strict";
 
   var S = "\u00a7";
-  var VERSION = "v9";
+  var VERSION = "v10";
   var MAX_AMP = 127;                       /* a potion effect's amplifier is a BYTE in the game's data: level 128 is the top */
   var ROUND_TICKS = 400;                   /* a brewing round, as in the game: 20 seconds */
   var DURATION_MAX = 2147483647;           /* Fermented Redstone: the biggest whole number the game can count, 2,147,483,647 ticks = about 1,988 days (shown as 1789569:42) */
@@ -108,8 +110,8 @@
   function brewServerMain(spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__brewPlus9) return;
-      var st = G.__brewPlus9 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, enchState: "not tried", enchHooked: [], enchKeys: "", enchCalls: 0, enchBoosted: 0, enchLast: "", enchErr: "", bigState: "not tried", bigHooked: [], bigKeys: "", bigCalls: 0, bigApplied: 0, bigErr: "", limits: true, step: spec.step || 16, fermPieces: 0, stack: true, stackState: "not tried", stackHooked: [], stackSend: [], stackKeys: "", stackSeen: 0, stackMerged: 0, stackErr: "", loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
+      if (G.__brewPlus10) return;
+      var st = G.__brewPlus10 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, enchState: "not tried", enchHooked: [], enchKeys: "", enchCalls: 0, enchBoosted: 0, enchLast: "", enchErr: "", bigState: "not tried", bigHooked: [], bigKeys: "", bigCalls: 0, bigApplied: 0, bigErr: "", limits: true, step: spec.step || 16, fermPieces: 0, stack: true, stackState: "not tried", stackHooked: [], stackSend: [], stackKeys: "", stackSeen: 0, stackMerged: 0, stackErr: "", loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
       var MAXAMP = spec.maxAmp, ROUND = spec.round, DURMAX = spec.durMax, SHORTMAX = spec.shortMax, BIGLV = spec.bigLevel, SUFFIX = "_TileEntityBrewingStand_update", ESUFFIX = "_ContainerEnchantment_enchantItem", BSUFFIXES = ["_EnchantmentHelper_getModifierForCreature", "_EnchantmentHelper_func_152377_a"], CSUFFIX = "_ContainerEnchantment_onCraftMatrixChanged", DSUFFIX = "_ContainerEnchantment_detectAndSendChanges";
       var states = new WeakMap(), step = "";
       function at(name) { step = name; }
@@ -455,14 +457,14 @@
         });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus9) return;
+          if (orig.__brewPlus10) return;
           var w = function (stack, kind) {
             var r = orig.apply(this, arguments), x = 0;         /* the game's own damage bonus, first, always */
             st.bigCalls++;
             try { at("big levels: the damage bonus"); x = bigExtra(stack, kind); if (x) st.bigApplied++; } catch (e) { st.bigErr = step + ": " + msg(e); x = 0; }
             return x ? r + x : r;
           };
-          w.__brewPlus9 = true;
+          w.__brewPlus10 = true;
           H[k] = w; st.bigHooked.push(k);
         });
         return keys.length;
@@ -506,7 +508,7 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= CSUFFIX.length && k.slice(k.length - CSUFFIX.length) === CSUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus9) return;
+          if (orig.__brewPlus10) return;
           var w = function (self) {
             var held = null, item, tag, r;
             if (cur || !st.stack) return orig.apply(this, arguments);
@@ -523,12 +525,12 @@
             finally { cur = null; if (held) giveBack(held); }
             return r;
           };
-          w.__brewPlus9 = true;
+          w.__brewPlus10 = true;
           H[k] = w; st.stackHooked.push(k);
         });
         Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= DSUFFIX.length && k.slice(k.length - DSUFFIX.length) === DSUFFIX; }).forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus9) return;
+          if (orig.__brewPlus10) return;
           var w2 = function (self) {
             var h = cur;
             if (!h) return orig.apply(this, arguments);
@@ -536,7 +538,7 @@
             try { return orig.apply(this, arguments); }
             finally { try { h.item.setTagCompound(null); } catch (e) { /* the tag stays on: the game has done its check by now, and the outer call puts it back anyway */ } }
           };
-          w2.__brewPlus9 = true;
+          w2.__brewPlus10 = true;
           H[k] = w2; st.stackSend.push(k);
         });
         return keys.length;
@@ -545,7 +547,7 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= ESUFFIX.length && k.slice(k.length - ESUFFIX.length) === ESUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus9) return;
+          if (orig.__brewPlus10) return;
           var w = function (self) {
             var paid = false, r, c = null, n;
             st.enchCalls++;
@@ -557,7 +559,7 @@
             } catch (e2) { st.enchErr = step + ": " + msg(e2); }
             return r;
           };
-          w.__brewPlus9 = true;
+          w.__brewPlus10 = true;
           H[k] = w; st.enchHooked.push(k);
         });
         return keys.length;
@@ -566,14 +568,14 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= SUFFIX.length && k.slice(k.length - SUFFIX.length) === SUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus9) return;
+          if (orig.__brewPlus10) return;
           var w = function (self) {
             var r = orig.apply(this, arguments);                /* the game's own update, first, always */
             st.updates++;
             try { driver(self); } catch (e) { st.err = "driver: " + String(e && e.message || e).slice(0, 80); }
             return r;
           };
-          w.__brewPlus9 = true;
+          w.__brewPlus10 = true;
           H[k] = w; st.hooked.push(k);
         });
         return keys.length;
@@ -725,7 +727,7 @@
     if (typeof window !== "undefined") {
       if (window.__brewPlusRunning) {
         var older = String(window.__brewPlusRunning), shown = false;
-        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=9) and reload. This copy did not start.", false);
+        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=10) and reload. This copy did not start.", false);
         try { ModAPI.require("player"); } catch (e1) { /* optional */ }
         try { ModAPI.require("world"); } catch (e2) { /* optional */ }
         ModAPI.addEventListener("update", function () {                    /* the box is gone after 12 seconds: say it in the chat, once, when you are in a world */
