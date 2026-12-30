@@ -43,7 +43,7 @@
   "use strict";
 
   var S = "§";
-  var VERSION = "v20";                // shown in the green box and /forge version: proves WHICH file is running
+  var VERSION = "v21";                // shown in the green box and /forge version: proves WHICH file is running
 
   // ======================================================================================================
   // RECIPE TABLE: edit here. "rows" = the crafting grid, a space is an empty cell, letters map to items in "ing".
@@ -139,9 +139,10 @@
       out: { base: "red_sandstone", meta: 2, name: "Redsteel Block", color: "c", marker: "RedsteelBlock" } }
     /* + the FERMENTED recipes (42: three products, 14 layouts each, generated above) */
   ].concat(FERMENTED_RECIPES);
-  // Numeric ids (Minecraft 1.8) for the /give fallback, and enchantment ids.
-  var ITEM_IDS = { netherbrick: 405, golden_sword: 283, iron_shovel: 256, iron_axe: 258, iron_hoe: 292,
-    bow: 261, iron_pickaxe: 257, iron_helmet: 306, iron_chestplate: 307, iron_leggings: 308, iron_boots: 309, red_sandstone: 179, redstone_block: 152, sugar: 353, dye: 351 };
+  // The items the /give fallback can name, and enchantment ids. MEASURED in the real game: /give does NOT take numeric item ids in this version ("There is no such item with name minecraft:353"), only names, so the
+  // fallback uses the item's registry name (the same word the recipes use as "base").
+  var GIVE_NAMES = { netherbrick: "netherbrick", golden_sword: "golden_sword", iron_shovel: "iron_shovel", iron_axe: "iron_axe", iron_hoe: "iron_hoe",
+    bow: "bow", iron_pickaxe: "iron_pickaxe", iron_helmet: "iron_helmet", iron_chestplate: "iron_chestplate", iron_leggings: "iron_leggings", iron_boots: "iron_boots", red_sandstone: "red_sandstone", redstone_block: "redstone_block", sugar: "sugar", dye: "dye" };
   var ENCH_IDS = { protection: 0, sharpness: 16, efficiency: 32, power: 48 };
   var BLOCK_MARKER = "RedsteelBlock";   // the hidden tag on a Redsteel Block
   var LEGACY_BLOCK = "redstone_block";   // what a Redsteel Block was built on in v14: those can still be turned back into ingots
@@ -203,12 +204,12 @@
     });
   }
   /**
-   * /give command for the fallback path B (numeric ids, no section sign, at most 100 characters).
+   * /give command for the fallback path B (item NAMES, no section sign, at most 100 characters).
    * Returns { cmd, len, dropped: [what had to go], red: bool, enchanted: bool }.
    */
   function giveCommand(rec, count) {
-    var o = rec.out, id = ITEM_IDS[o.base];
-    if (typeof id !== "number") return null;
+    var o = rec.out, id = GIVE_NAMES[o.base];
+    if (typeof id !== "string") return null;
     function build(parts) {
       var tag = [];
       var disp = 'Name:"' + o.name + '"';
