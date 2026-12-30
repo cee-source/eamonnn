@@ -18,3 +18,25 @@ function liftCaps() {
   }
   return lifted;       /* only attackDamage was verified live */
 }
+
+/* PROPOSAL 2 (report 3, check 4): /brewing report says "(the chat could not be read here ...)" in the real game, because of chatLinesAll() (page part).
+   `ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI)` is already usable: `gui.chatLines.size()` = 100 and `.get(i).getChatComponent()` work.
+   But `gui.getCorrective()` returns the RAW (unwrapped) object: `cg.chatLines.size is not a function` -> the catch returns null.
+   Fix: do not call getCorrective(); use the wrapper's own chatLines, and fall back to wrapping the raw one. Tested live below (returns the 16 newest lines). */
+function chatLinesAll_fixed(max) {
+  try {
+    var gui = ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI);
+    var lines = gui.chatLines;
+    if (!lines || typeof lines.size !== "function") {
+      var cg = typeof gui.getCorrective === "function" ? gui.getCorrective() : gui;
+      lines = ModAPI.util.wrap(cg && cg.chatLines);              /* the raw list, wrapped */
+    }
+    var n = lines.size(), out = [], i, cl, t;
+    for (i = 0; i < n && i < max; i++) {
+      cl = lines.get(i); t = "";
+      try { t = compText(cl.getChatComponent()); } catch (e1) { t = ""; }
+      out.push(t);
+    }
+    return out.reverse();
+  } catch (e) { return null; }
+}

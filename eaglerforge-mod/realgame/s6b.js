@@ -1,0 +1,11 @@
+(async()=>{const H=await require('./h.js')();const {page}=H;
+ console.log(JSON.stringify(await page.evaluate(()=>{const o={};const step=(n,f)=>{try{o[n]=f()}catch(e){o[n+'_ERR']=String(e&&e.message||e).slice(0,150)}};
+  step('jc',()=>typeof ModAPI.javaClient); step('ingame',()=>typeof ModAPI.javaClient.$ingameGUI); step('pcg',()=>typeof ModAPI.javaClient.$ingameGUI.$persistantChatGUI);
+  let gui; step('wrap',()=>{gui=ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI);return typeof gui});
+  step('getCorrective',()=>typeof gui.getCorrective); step('chatLines',()=>typeof gui.chatLines);
+  step('size',()=>gui.chatLines.size()); 
+  step('getChatComponent',()=>typeof gui.chatLines.get(0).getChatComponent);
+  step('comp',()=>{const c=gui.chatLines.get(0).getChatComponent();return typeof ModAPI.util.wrap(c.getRef?c.getRef():c).getUnformattedText});
+  step('keys',()=>Object.keys(gui).slice(0,15).join(','));
+  return o})));
+ process.exit(0)})();

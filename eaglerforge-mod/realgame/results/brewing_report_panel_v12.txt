@@ -1,0 +1,10 @@
+Brewing+ report. Click the text, press Cmd+A then Cmd+C, and paste it to Claude. Esc closes this.
+BREWING+ REPORT v12  2026-12-30T23:29:35
+BROWSER: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36
+SERVER PART: queued (59791 chars) for the server worker
+LEVEL NUMERALS: hooked nmu_StatCollector_translateToLocal (used 259x)
+TOOLTIP: hooked nmi_ItemStack_getTooltipImpl (shown 259x)
+STACKING SCREEN: hooked nmi_ContainerEnchantment_onCraftMatrixChanged (used 0x)
+CHAT, oldest first (the server's answer to /brewcheck is the four lines that start at 'Brewing+ server check'):
+  (the chat could not be read here: type /brewcheck and read line 4 to Claude)
+Close

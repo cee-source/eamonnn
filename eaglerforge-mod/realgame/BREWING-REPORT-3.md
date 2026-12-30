@@ -55,3 +55,45 @@ Reaching the player: **`ev.sender.getHeldItem()` works in the worker** (the comm
 * Others: Regeneration 8193 `/brewlevel 1000 30` -> `Your potion is now level 1000, lasting 30 minute(s).` (`Duration:36000, AmplifierBig:999`). Splash strength 16393 `/brewlevel 1000` -> `Your potion is now level 128. Note: a thrown (splash) potion stops at level 128: drink a normal potion for more.` Speed 8194 `/brewlevel 5000 max` -> `...lasting as long as the game can count.` (`Duration:2147483647, AmplifierBig:4999`). Not drunk: the 2147483647-tick speed potion.
 * The PotionEffect 3-argument constructor and `addPotionEffect` through the wrapper WORK (the amplifier 999999 got in); `/brewcheck` shows no `last problem`.
 * Side effect seen: `big levels: hooked (3 attacks seen, 1 with a big bonus)` counts every attack of the test.
+
+## CHECK 4: /brewing report -- the panel opens, but it CANNOT READ THE CHAT (bug found, fix proposed)
+
+Typed `/brewing report`; chat: `Brewing+: asking the server and building the report: it opens in 2 seconds. Click inside it, press Cmd+A then Cmd+C, and paste it to Claude. Esc closes it.` A panel with selectable monospace text (`<div id="bp-report">`, `<pre>`, user-select:text, a Close button) opened after about 2 s (screenshot `screenshots/brew3_report_panel.png`). Esc closed it (`#bp-report` gone). Panel text, verbatim (also in `results/brewing_report_panel_v12.txt`):
+```
+Brewing+ report. Click the text, press Cmd+A then Cmd+C, and paste it to Claude. Esc closes this.
+BREWING+ REPORT v12  2026-12-30T23:29:35
+BROWSER: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36
+SERVER PART: queued (59791 chars) for the server worker
+LEVEL NUMERALS: hooked nmu_StatCollector_translateToLocal (used 259x)
+TOOLTIP: hooked nmi_ItemStack_getTooltipImpl (shown 259x)
+STACKING SCREEN: hooked nmi_ContainerEnchantment_onCraftMatrixChanged (used 0x)
+CHAT, oldest first (the server's answer to /brewcheck is the four lines that start at 'Brewing+ server check'):
+  (the chat could not be read here: type /brewcheck and read line 4 to Claude)
+Close
+```
+**The chat could NOT be read: no BREWING+ chat lines, not the four /brewcheck lines.** Cause (measured in the page): in `chatLinesAll()`, `gui = ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI)` is fine (`gui.chatLines.size()` = 100, `.get(i).getChatComponent()` and `getUnformattedText()` work), but `gui.getCorrective()` returns the RAW object: `cg.chatLines.size is not a function` -> the `catch` returns null -> the panel prints the "could not be read" line. Fix = use `gui.chatLines` directly (fall back to wrapping the raw list); with that the same code returns the 16 newest lines correctly (tested live, includes `Brewing+ server check: hooked nmt_TileEntityBrewingStand_update` and the three following lines). Code in `proposal-v12.js` (`chatLinesAll_fixed`). brewing.js untouched.
+Also: opening the panel calls `document.exitPointerLock()`; the game answers with its pause screen ("Game menu") behind the panel, and it stays after Esc closed the panel (you must click "Back to Game"). Cosmetic.
+
+## FINAL: what works, what fails, unknowns
+
+**Works (real game, URL-loaded mods, v12):**
+* Mods loaded by URL (`web@http://127.0.0.1:8001/x.js?v=12`): all three start; green line `Brewing+ is ready: it watches every brewing stand.`; stand + regeneration potion + 3 CRAFTED Fermented Glowstone -> Level 49 (Amplifier 48b) after one round, ingredient slot empty, `/brewcheck` correct (4 lines above).
+* `/brewlevel`: usage text, one enchantment (`sharpness 1000000000000` -> `lvl:32767s,id:16s,LvlBig:1.0E12d`), all enchantments (`1000000` -> LvlBig 1000000.0d), limits (knockback held at 20, `/brewlimits off` lets 1000 through), error texts; `ev.sender.getHeldItem()` works in the worker; tooltip shows `Sharpness 1000000000000`; real hit = 1250000000007.
+* Potions: `/brewlevel 1000000` on Strength I -> `Amplifier:127b, AmplifierBig:999999`; real drink -> hook runs (`1 drunk, 1 raised`), server effect amplifier 999999; jump boost capped at 128 (note shown), instant health at 29, water bottle message, splash cap note, `lasting N minutes` and `max` work; no error anywhere (worker, page).
+* `/brewing report` opens a selectable panel and Esc closes it.
+
+**Fails / differs from expectation (exact):**
+1. **Strength 999999 does only 2048 damage**: the game's attribute `generic.attackDamage` has `$maximumValue` 2048. With the cap lifted in the worker: attribute 2600002, hit 2600002 (not 3,000,001; strength is +2.6 per level here). Fix proposed: `proposal-v12.js` `liftCaps()`.
+2. **`/brewing report` cannot read the chat** (`cg.chatLines.size is not a function`, because `getCorrective()` returns an unwrapped object). Fix proposed: `chatLinesAll_fixed` in `proposal-v12.js`.
+3. Client's own copy of the strength effect shows amplifier 127 (the byte), server has 999999: by design, the screen does not show the real level (the potion icon/tooltip on screen was not inspected).
+4. Tooltip's `+40964.75 Attack Damage` line ignores the big Sharpness (cosmetic, same as report 2).
+5. User's symptom (stand timer never starts) NOT reproduced, with URL mods or uploaded mods.
+
+**UNKNOWNS:**
+* Why the user's stand did nothing. Not tested: their browser (Safari/Firefox/Chrome on a Mac, real GPU), an old world, their exact way of putting items into the stand, the browser-cached `?v=` copy of the mod (raw.githubusercontent.com caches 5 min), the real fetch from raw.githubusercontent.com in the game (only the byte-identity of the file was checked; the game fetched it from 127.0.0.1 here).
+* Whether other attribute caps (maxHealth 1024, movementSpeed 1024) are lifted by the same trick (only attackDamage verified).
+* What the on-screen potion icon / inventory tooltip of a drunk 999999 effect looks like on the client (only the player's effect object was read).
+* Drinking a Duration 2147483647 speed potion at level 5000 and splash potions were not tried. Regeneration level 1000 for 30 minutes was not drunk.
+* The "Downloading terrain" hang appeared once in two boots here (known issue from REPORT.md).
+
+Files added: `bootu.js`, `bootu.sh` (URL-mod boot), `h.js` (helpers), `s*.js` (the check scripts of this report), `proposal-v12.js`, `results/brewing_report_panel_v12.txt`, `screenshots/brew3_*.png`.

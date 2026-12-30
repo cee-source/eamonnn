@@ -1,0 +1,11 @@
+const fs=require('fs');
+(async()=>{const H=await require('./h.js')();const {page,sleep,cmd}=H;
+ console.log('screen before',await page.evaluate(()=>ModAPI.mc.currentScreen?'open':'none'));
+ await cmd('/brewing report',500); console.log('chat:',JSON.stringify((await H.tail(1))));
+ await sleep(4500);
+ const txt=await page.evaluate(()=>{const o=document.getElementById('bp-report');return o?o.innerText:null});
+ console.log('panel present:',txt!==null); if(txt) fs.writeFileSync('/tmp/report_panel.txt',txt);
+ await H.shot('s6_panel');
+ await page.keyboard.down('Escape'); await sleep(100); await page.keyboard.up('Escape'); await sleep(800);
+ console.log('after Esc panel present:',await page.evaluate(()=>!!document.getElementById('bp-report')),' game screen:',await page.evaluate(()=>ModAPI.mc.currentScreen?'open':'none'));
+ process.exit(0)})();
