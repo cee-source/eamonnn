@@ -1,5 +1,5 @@
 /*
- * Brewing+ v11 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * Brewing+ v12 - an EaglerForge mod for EaglercraftX 1.8.8.
  * v10 = v9 without the one dollar sign that v9's server text had (in /brewstep's digit check). The real-game helper ran the dollar-free file: Leaping I + 3 Fermented Glowstone gives level 49 after one round. The
  * v9 file with the dollar sign was the one that did nothing for the user. The text that goes into the worker must contain no dollar sign (a test enforces it).
  *
@@ -34,6 +34,17 @@
  *   (LvlBig - short) x the worth of one level (Enchantment.calcDamageByCreature(1, kind)) for every damage enchantment of the held item. The CLIENT shows the real number: while the game builds an item's tooltip
  *   (ItemStack.getTooltipImpl, which is hooked only to remember the stack) the translation of "enchantment.level.32767" becomes the LvlBig of the matching enchantment. UNVERIFIED in the real game: both hook names,
  *   Enchantment.getEnchantmentById, calcDamageByCreature. If the damage hook is not found nothing is written to LvlBig and Sharpness is a plain 32767; /brewcheck says which.
+ *
+ * ANY LEVEL (v12): /brewlevel sets the level of what you hold, to any number you type. A potion in your hand: /brewlevel 1000 (every effect), /brewlevel 1000 30 (and 30 minutes), an item with
+ *   enchantments: /brewlevel 1000000000000 (every enchantment) or one enchantment: /brewlevel sharpness 1000000000000 (added when the item does not have it). It is a command of the server part (processcommand),
+ *   it changes the stack in your hand and the game syncs it. WHAT THE GAME CAN DO WITH THE NUMBER: a potion effect's level is a whole number on the server but ONE BYTE in the item and in the packet that tells your
+ *   screen about it, so the item keeps Amplifier (at most 127) and AmplifierBig (the real whole number, up to 2,147,483,646 = the biggest the game can add 1 to), and when you DRINK the potion the mod hooks
+ *   ItemPotion.onItemUseFinish and adds the same effect again with the big whole number (the game's addPotionEffect keeps the bigger one): Strength, Speed, Slowness, Weakness, Health Boost, Absorption,
+ *   Regeneration, Resistance, Poison, Wither ... get it. NOT: haste, mining fatigue and jump boost (your own screen works those out from the byte: they stop at 128), instant health and damage (the game's
+ *   arithmetic overflows above 29), thrown (splash) potions. An enchantment level can be any number up to 1e300: the item keeps the short (at most 32767) that the game reads and LvlBig (a double); Sharpness,
+ *   Smite and Bane of Arthropods use the whole number for their damage (v7's hook on EnchantmentHelper func_152377_a); every other enchantment is shown with the number but works as 32767 at most (its formulas
+ *   would overflow or throw above that: Protection, Efficiency ... saturate long before). The risky ones (Looting, Fortune, Knockback, Punch, Blast Protection, Lure, Luck of the Sea and the one-level ones) are
+ *   held back by /brewlimits while it is ON.
  *
  * STACKING (v8): in the base game the enchanting table refuses an item that is already enchanted (ItemStack.isItemEnchantable is false for it, so the table offers nothing). Now it offers, and what it adds goes on top:
  *   new enchantments are added; the same enchantment gets its levels ADDED UP (never above the ceiling: the limits' caps while /brewlimits is ON, 32767, or for Sharpness / Smite / Bane of Arthropods 2,147,483,647
@@ -85,7 +96,7 @@
   "use strict";
 
   var S = "\u00a7";
-  var VERSION = "v11";
+  var VERSION = "v12";
   var MAX_AMP = 127;                       /* a potion effect's amplifier is a BYTE in the game's data: level 128 is the top */
   var ROUND_TICKS = 400;                   /* a brewing round, as in the game: 20 seconds */
   var DURATION_MAX = 2147483647;           /* Fermented Redstone: the biggest whole number the game can count, 2,147,483,647 ticks = about 1,988 days (shown as 1789569:42) */
@@ -110,9 +121,10 @@
   function brewServerMain(spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__brewPlus11) return;
-      var st = G.__brewPlus11 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, enchState: "not tried", enchHooked: [], enchKeys: "", enchCalls: 0, enchBoosted: 0, enchLast: "", enchErr: "", bigState: "not tried", bigHooked: [], bigKeys: "", bigCalls: 0, bigApplied: 0, bigErr: "", limits: true, why: "", whyNot: "", step: spec.step || 16, fermPieces: 0, stack: true, stackState: "not tried", stackHooked: [], stackSend: [], stackKeys: "", stackSeen: 0, stackMerged: 0, stackErr: "", loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
+      if (G.__brewPlus12) return;
+      var st = G.__brewPlus12 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, enchState: "not tried", enchHooked: [], enchKeys: "", enchCalls: 0, enchBoosted: 0, enchLast: "", enchErr: "", bigState: "not tried", bigHooked: [], bigKeys: "", bigCalls: 0, bigApplied: 0, bigErr: "", limits: true, potState: "not tried", potHooked: [], potKeys: "", potCalls: 0, potApplied: 0, potErr: "", lvlSet: 0, lvlErr: "", why: "", whyNot: "", step: spec.step || 16, fermPieces: 0, stack: true, stackState: "not tried", stackHooked: [], stackSend: [], stackKeys: "", stackSeen: 0, stackMerged: 0, stackErr: "", loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
       var MAXAMP = spec.maxAmp, ROUND = spec.round, DURMAX = spec.durMax, SHORTMAX = spec.shortMax, BIGLV = spec.bigLevel, SUFFIX = "_TileEntityBrewingStand_update", ESUFFIX = "_ContainerEnchantment_enchantItem", BSUFFIXES = ["_EnchantmentHelper_getModifierForCreature", "_EnchantmentHelper_func_152377_a"], CSUFFIX = "_ContainerEnchantment_onCraftMatrixChanged", DSUFFIX = "_ContainerEnchantment_detectAndSendChanges";
+      var BIGMAX = 1e300, POTMAX = 2147483646, CLIENTFX = [3, 4, 8], PSUFFIX = "_ItemPotion_onItemUseFinish";
       var states = new WeakMap(), step = "";
       function at(name) { step = name; }
       function msg(e) { return String(e && e.message || e).slice(0, 100); }
@@ -335,18 +347,15 @@
         return Math.max(1, Math.min(have, most));
       }
       function doRound(stand, ing, mine, kind) {
-        var i, s, m0, target, level, stacks = [], last = "", used = 1, add = 1;
+        var i, s, level, stacks = [], last = "", used = 1, add = 1;
         at("a round: reading the bottles");
         for (i = 0; i < mine.length; i++) stacks.push(slot(stand, mine[i]));
         if (kind === "fglow") { at("a round: counting the fermented glowstone"); used = piecesFor(stacks, count(ing)); add = used * st.step; }
         at("a round: raising the potions");
         for (i = 0; i < mine.length; i++) {
-          s = stacks[i]; m0 = metaOf(s);
-          /* The game decides what an ingredient does from the potion's damage value alone and ignores the custom effects. Its own "level II" marker is bit 32: with it set (and the potion not an extended one)
-             the game finds nothing left to change, so its own brewing never spends a dust on this potion by itself. */
-          target = ((m0 % 16) !== 0 && Math.floor(m0 / 64) % 2 === 0) ? (Math.floor(m0 / 32) % 2 === 1 ? m0 : m0 + 32) : m0;
+          s = stacks[i];
           level = raise(s, kind, add);
-          if (target !== m0) s.setItemDamage(target);
+          markLevel2(s);          /* the game's own "level II" marker, so that its brewing never spends a dust on this potion by itself */
           st.raised++; last += (last ? ", " : "") + "slot " + mine[i] + " now level " + level + (kind === "fglow" ? " (fermented glowstone: " + used + " used, +" + add + ")" : kind === "fred" ? " (fermented redstone: longest duration)" : "");
         }
         at("a round: using the dust");
@@ -415,16 +424,18 @@
          back, because more would break things: Aqua Affinity (6), Silk Touch (33), Flame (50) and Infinity (51) have one level; Luck of the Sea (61) and Lure (62) stop at 3 (a larger Lure can make fishing fail);
          Blast Protection (3) at 6 (above that an explosion pulls you in instead of pushing you away); Looting (21) and Fortune (35) at 100 (32767 would drop tens of thousands of items at a time); Knockback (19)
          and Punch (49) at 20 (more throws things so far that the game freezes working out where they land). */
-      function enchCap(id) {
-        if (st.limits) {
-          if (id === 6 || id === 33 || id === 50 || id === 51) return 1;
-          if (id === 61 || id === 62) return 3;
-          if (id === 3) return 6;
-          if (id === 21 || id === 35) return 100;
-          if (id === 19 || id === 49) return 20;
-        }
-        return SHORTMAX;
+      function riskCap(id) {
+        if (id === 6 || id === 33 || id === 50 || id === 51) return 1;
+        if (id === 61 || id === 62) return 3;
+        if (id === 3) return 6;
+        if (id === 21 || id === 35) return 100;
+        if (id === 19 || id === 49) return 20;
+        return 0;
       }
+      /* the level Fermented Lapis gives: the limits' cap for the risky ones while they are ON, else the biggest short */
+      function enchCap(id) { return st.limits && riskCap(id) ? riskCap(id) : SHORTMAX; }
+      /* the most /brewlevel and stacking accept: any number (up to BIGMAX, so that it stays a number) unless the limits hold the risky ones back */
+      function levelLimit(id) { return st.limits && riskCap(id) ? riskCap(id) : BIGMAX; }
       /* the three damage enchantments (Sharpness 16, Smite 17, Bane of Arthropods 18) can be bigger than a short: the damage is plain multiplication, so the number can be as big as a whole number */
       function isDamageEnch(id) { return id >= 16 && id <= 18; }
       /* sets every enchantment of the stack (the list "ench" of an item, "StoredEnchantments" of a book) to its cap, never lower than it was; returns how many. On an item (not a book) the damage enchantments also
@@ -440,8 +451,8 @@
             c = wrap(list.getCompoundTagAt(i)); id = c.getShort(str("id")); lv = Math.max(c.getShort(str("lvl")), enchCap(id));
             c.setShort(str("lvl"), lv); n++;
             if (k === 0 && st.bigState === "done" && isDamageEnch(id)) {
-              old = c.hasKey(str("LvlBig"), 3) ? c.getInteger(str("LvlBig")) : 0;
-              c.setInteger(str("LvlBig"), Math.max(old, BIGLV));
+              old = c.hasKey(str("LvlBig"), 99) ? c.getDouble(str("LvlBig")) : 0;
+              c.setDouble(str("LvlBig"), Math.max(old, BIGLV));
             }
           }
         }
@@ -464,8 +475,8 @@
         list = wrap(tag.getTagList(str("ench"), 10)); cnt = list.tagCount();
         for (i = 0; i < cnt; i++) {
           c = wrap(list.getCompoundTagAt(i)); id = c.getShort(str("id"));
-          if (!isDamageEnch(id) || !c.hasKey(str("LvlBig"), 3)) continue;
-          big = c.getInteger(str("LvlBig")); lv = c.getShort(str("lvl"));
+          if (!isDamageEnch(id) || !c.hasKey(str("LvlBig"), 99)) continue;
+          big = c.getDouble(str("LvlBig")); lv = c.getShort(str("lvl"));
           if (big <= lv) continue;
           extra += (big - lv) * need(enchObj(id), "calcDamageByCreature")(1, kind);
         }
@@ -480,14 +491,14 @@
         });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus11) return;
+          if (orig.__brewPlus12) return;
           var w = function (stack, kind) {
             var r = orig.apply(this, arguments), x = 0;         /* the game's own damage bonus, first, always */
             st.bigCalls++;
             try { at("big levels: the damage bonus"); x = bigExtra(stack, kind); if (x) st.bigApplied++; } catch (e) { st.bigErr = step + ": " + msg(e); x = 0; }
             return x ? r + x : r;
           };
-          w.__brewPlus11 = true;
+          w.__brewPlus12 = true;
           H[k] = w; st.bigHooked.push(k);
         });
         return keys.length;
@@ -501,7 +512,7 @@
         try { h.item.setTagCompound(h.rawTag); } catch (e) { try { h.item.setTagCompound(h.rawTag); } catch (e2) { st.stackErr = "stacking: could not put the tag back: " + msg(e2); } }
       }
       /* the tag ceiling of one enchantment when levels are added up: the limits' own cap, or for the damage enchantments the big number when the hook that uses it is in place */
-      function stackCeiling(id) { return isDamageEnch(id) && st.bigState === "done" ? BIGLV : enchCap(id); }
+      function stackCeiling(id) { return isDamageEnch(id) && st.bigState !== "done" ? Math.min(SHORTMAX, levelLimit(id)) : levelLimit(id); }
       /* The table adds its new enchantments to the list "ench" without looking at what is there, so after it has been used on an enchanted item the same enchantment can be in the list twice. One entry per
          enchantment is made of them, with the levels added up (never above the ceiling), in the order of first appearance. Returns how many enchantments the item has now, or 0 when nothing was repeated. */
       function mergeEnchants(item) {
@@ -512,7 +523,7 @@
         list = wrap(tag.getTagList(str("ench"), 10)); cnt = list.tagCount();
         for (i = 0; i < cnt; i++) {
           c = wrap(list.getCompoundTagAt(i)); id = c.getShort(str("id")); lv = c.getShort(str("lvl"));
-          big = c.hasKey(str("LvlBig"), 3) ? c.getInteger(str("LvlBig")) : 0;
+          big = c.hasKey(str("LvlBig"), 99) ? c.getDouble(str("LvlBig")) : 0;
           eff = Math.max(lv, big);
           if (seen[id] === undefined) { seen[id] = order.length; order.push({ id: id, eff: eff }); } else { order[seen[id]].eff += eff; merged = true; }
         }
@@ -521,7 +532,7 @@
         for (k = 0; k < order.length; k++) {
           e = order[k]; level = Math.min(e.eff, stackCeiling(e.id));
           nc = newNbt("net.minecraft.nbt.NBTTagCompound"); nc.setShort(str("id"), e.id); nc.setShort(str("lvl"), Math.min(level, SHORTMAX));
-          if (level > SHORTMAX) nc.setInteger(str("LvlBig"), level);
+          if (level > SHORTMAX) nc.setDouble(str("LvlBig"), level);
           nl.appendTag(raw(nc));
         }
         tag.setTag(str("ench"), raw(nl));
@@ -531,7 +542,7 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= CSUFFIX.length && k.slice(k.length - CSUFFIX.length) === CSUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus11) return;
+          if (orig.__brewPlus12) return;
           var w = function (self) {
             var held = null, item, tag, r;
             if (cur || !st.stack) return orig.apply(this, arguments);
@@ -548,12 +559,12 @@
             finally { cur = null; if (held) giveBack(held); }
             return r;
           };
-          w.__brewPlus11 = true;
+          w.__brewPlus12 = true;
           H[k] = w; st.stackHooked.push(k);
         });
         Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= DSUFFIX.length && k.slice(k.length - DSUFFIX.length) === DSUFFIX; }).forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus11) return;
+          if (orig.__brewPlus12) return;
           var w2 = function (self) {
             var h = cur;
             if (!h) return orig.apply(this, arguments);
@@ -561,7 +572,7 @@
             try { return orig.apply(this, arguments); }
             finally { try { h.item.setTagCompound(null); } catch (e) { /* the tag stays on: the game has done its check by now, and the outer call puts it back anyway */ } }
           };
-          w2.__brewPlus11 = true;
+          w2.__brewPlus12 = true;
           H[k] = w2; st.stackSend.push(k);
         });
         return keys.length;
@@ -570,7 +581,7 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= ESUFFIX.length && k.slice(k.length - ESUFFIX.length) === ESUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus11) return;
+          if (orig.__brewPlus12) return;
           var w = function (self) {
             var paid = false, r, c = null, n;
             st.enchCalls++;
@@ -582,8 +593,49 @@
             } catch (e2) { st.enchErr = step + ": " + msg(e2); }
             return r;
           };
-          w.__brewPlus11 = true;
+          w.__brewPlus12 = true;
           H[k] = w; st.enchHooked.push(k);
+        });
+        return keys.length;
+      };
+      /* --- big potions: a DRUNK potion whose effect has AmplifierBig (a level above 128) gets that level on the player, on the server ---
+         The game keeps a potion effect's level in one byte in the item (Amplifier, at most 127) and in the packet that tells the player's screen about the effect. The effect on the SERVER is an ordinary whole number
+         though, and the strength of most effects (Strength, Speed, Health Boost, Absorption, Regeneration, Resistance ...) is worked out there. So after the game has drunk the potion (with the byte), the same
+         effect is added again with the big whole number: the game's own addPotionEffect then keeps the bigger one. Not for the effects that the player's own screen works out from the byte (haste, mining fatigue,
+         jump boost: they stop at 128), not for instant health and damage (they overflow), not for thrown potions. */
+      function applyBigEffects(stack, player) {
+        var s0, tag, list, cnt, i, c, id, big, dur, eff, n = 0, pl;
+        if (!stack) return 0;
+        s0 = wrap(stack);
+        if (!s0.hasTagCompound()) return 0;
+        tag = wrap(s0.getTagCompound());
+        if (!tag.hasKey(str("CustomPotionEffects"), 9)) return 0;
+        list = wrap(tag.getTagList(str("CustomPotionEffects"), 10)); cnt = list.tagCount();
+        pl = wrap(player);
+        for (i = 0; i < cnt; i++) {
+          c = wrap(list.getCompoundTagAt(i));
+          if (!c.hasKey(str("AmplifierBig"), 3)) continue;
+          big = c.getInteger(str("AmplifierBig")); id = c.getByte(str("Id")); dur = c.getInteger(str("Duration"));
+          if (!(big > MAXAMP) || big > POTMAX || instant(id) || CLIENTFX.indexOf(id) >= 0) continue;
+          eff = newObj("net.minecraft.potion.PotionEffect", 3)(id, dur, big);
+          need(pl, "addPotionEffect")(raw(eff));
+          n++;
+        }
+        return n;
+      }
+      var hookPotion = function (H) {
+        var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= PSUFFIX.length && k.slice(k.length - PSUFFIX.length) === PSUFFIX; });
+        keys.forEach(function (k) {
+          var orig = H[k];
+          if (orig.__brewPlus12) return;
+          var w = function (self, stack, world, player) {
+            var r = orig.apply(this, arguments);                /* the game's own drinking, first, always */
+            st.potCalls++;
+            try { at("big potions: the effects"); st.potApplied += applyBigEffects(stack, player); } catch (e) { st.potErr = step + ": " + msg(e); }
+            return r;
+          };
+          w.__brewPlus12 = true;
+          H[k] = w; st.potHooked.push(k);
         });
         return keys.length;
       };
@@ -591,20 +643,20 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= SUFFIX.length && k.slice(k.length - SUFFIX.length) === SUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus11) return;
+          if (orig.__brewPlus12) return;
           var w = function (self) {
             var r = orig.apply(this, arguments);                /* the game's own update, first, always */
             st.updates++;
             try { driver(self); } catch (e) { st.err = "driver: " + String(e && e.message || e).slice(0, 80); }
             return r;
           };
-          w.__brewPlus11 = true;
+          w.__brewPlus12 = true;
           H[k] = w; st.hooked.push(k);
         });
         return keys.length;
       };
       var attempt = function () {
-        if (st.state === "done" && st.enchState === "done" && st.bigState === "done" && st.stackState === "done") return;
+        if (st.state === "done" && st.enchState === "done" && st.bigState === "done" && st.stackState === "done" && st.potState === "done") return;
         try {
           var H = ModAPI.hooks && ModAPI.hooks.methods;
           if (!H) throw new Error("no hook table");
@@ -620,6 +672,10 @@
             if (hookBig(H)) st.bigState = "done";
             else { st.bigState = "failed"; st.bigKeys = Object.keys(H).filter(function (k) { return k.indexOf("EnchantmentHelper") >= 0; }).slice(0, 12).join(", "); }
           }
+          if (st.potState !== "done") {
+            if (hookPotion(H)) st.potState = "done";
+            else { st.potState = "failed"; st.potKeys = Object.keys(H).filter(function (k) { return k.indexOf("ItemPotion") >= 0; }).slice(0, 10).join(", "); }
+          }
           if (st.stackState !== "done") {
             if (hookStack(H)) st.stackState = "done";
             else { st.stackState = "failed"; st.stackKeys = Object.keys(H).filter(function (k) { return k.indexOf("ContainerEnchantment") >= 0; }).slice(0, 10).join(", "); }
@@ -634,10 +690,10 @@
           if (cmd.charAt(0) === "/") cmd = cmd.slice(1);
           parts = cmd.split(" ");
           if (parts[0] !== "brewcheck" || parts.length > 2 || (parts.length === 2 && parts[1] !== "short")) return;
-          if (st.state !== "done" || st.enchState !== "done" || st.bigState !== "done" || st.stackState !== "done") attempt();
-          lines = parts[1] === "short" ? [st.state === "done" ? SEC + "aBrewing+ is ready: it watches every brewing stand." + (st.err ? SEC + "e (last problem: " + st.err + ")" : "") + (st.enchState === "done" ? "" : SEC + "e (the enchanting table was not found: Fermented Lapis will not work)") + (st.bigState === "done" ? "" : SEC + "e (the damage hook was not found: Sharpness stops at 32767)") + (st.stackState === "done" ? "" : SEC + "e (the enchanting table update was not found: stacking will not work)") : SEC + "cBrewing+ is NOT ready: " + st.err + ". Type /brewing and tell Claude what it says."] : [
+          if (st.state !== "done" || st.enchState !== "done" || st.bigState !== "done" || st.stackState !== "done" || st.potState !== "done") attempt();
+          lines = parts[1] === "short" ? [st.state === "done" ? SEC + "aBrewing+ is ready: it watches every brewing stand." + (st.err ? SEC + "e (last problem: " + st.err + ")" : "") + (st.enchState === "done" ? "" : SEC + "e (the enchanting table was not found: Fermented Lapis will not work)") + (st.bigState === "done" ? "" : SEC + "e (the damage hook was not found: Sharpness stops at 32767)") + (st.stackState === "done" ? "" : SEC + "e (the enchanting table update was not found: stacking will not work)") + (st.potState === "done" ? "" : SEC + "e (the potion-drinking method was not found: potions stop at level 128)") : SEC + "cBrewing+ is NOT ready: " + st.err + ". Type /brewing and tell Claude what it says."] : [
             "Brewing+ server check: " + (st.state === "done" ? "hooked " + st.hooked.join(", ") : "NOT hooked (" + st.err + "; brewing stand keys: " + (st.keys || "none") + ")"),
-            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + " (" + st.fermented + " fermented), potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed + "; enchanting table: " + (st.enchState === "done" ? "hooked (" + st.enchCalls + " enchantings seen, " + st.enchBoosted + " enchantments raised" + (st.enchErr ? ", last problem: " + st.enchErr : "") + ")" : "NOT hooked (keys: " + (st.enchKeys || "none") + ")") + "; big levels: " + (st.bigState === "done" ? "hooked (" + st.bigCalls + " attacks seen, " + st.bigApplied + " with a big bonus" + (st.bigErr ? ", last problem: " + st.bigErr : "") + ")" : "NOT hooked (EnchantmentHelper keys: " + (st.bigKeys || "none") + ")") + "; Fermented Glowstone +" + st.step + " each (" + st.fermPieces + " used)" + "; limits " + (st.limits ? "ON" : "OFF") + "; stacking " + (st.stack ? "ON" : "OFF") + ": " + (st.stackState === "done" ? "hooked (" + st.stackSeen + " enchanted items offered, " + st.stackMerged + " merges" + (st.stackSend.length ? "" : ", no screen hook: the item may flicker") + (st.stackErr ? ", last problem: " + st.stackErr : "") + ")" : "NOT hooked (ContainerEnchantment keys: " + (st.stackKeys || "none") + ")"),
+            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + " (" + st.fermented + " fermented), potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed + "; enchanting table: " + (st.enchState === "done" ? "hooked (" + st.enchCalls + " enchantings seen, " + st.enchBoosted + " enchantments raised" + (st.enchErr ? ", last problem: " + st.enchErr : "") + ")" : "NOT hooked (keys: " + (st.enchKeys || "none") + ")") + "; big levels: " + (st.bigState === "done" ? "hooked (" + st.bigCalls + " attacks seen, " + st.bigApplied + " with a big bonus" + (st.bigErr ? ", last problem: " + st.bigErr : "") + ")" : "NOT hooked (EnchantmentHelper keys: " + (st.bigKeys || "none") + ")") + "; big potions: " + (st.potState === "done" ? "hooked (" + st.potCalls + " drunk, " + st.potApplied + " raised" + (st.potErr ? ", last problem: " + st.potErr : "") + ")" : "NOT hooked (ItemPotion keys: " + (st.potKeys || "none") + ")") + "; Fermented Glowstone +" + st.step + " each (" + st.fermPieces + " used)" + "; limits " + (st.limits ? "ON" : "OFF") + "; stacking " + (st.stack ? "ON" : "OFF") + ": " + (st.stackState === "done" ? "hooked (" + st.stackSeen + " enchanted items offered, " + st.stackMerged + " merges" + (st.stackSend.length ? "" : ", no screen hook: the item may flicker") + (st.stackErr ? ", last problem: " + st.stackErr : "") + ")" : "NOT hooked (ContainerEnchantment keys: " + (st.stackKeys || "none") + ")"),
             "effects read via " + (st.route || ("NOTHING YET" + (st.routeErr ? " (" + st.routeErr + ")" : ""))) + "; items recognised by " + (st.itemRoute || "nothing yet"),
             (st.scan ? "last scan: " + st.scan : "no stand with glowstone in it seen yet") + (st.last ? "; last round: " + st.last : "") + "; stand with our ingredient: " + (st.why || "none seen") + "; other stand: " + (st.whyNot || "none seen") + (st.err && st.state === "done" ? "; last problem: " + st.err : "") +
               (st.loreErr ? "; tooltip line: " + st.loreErr : "") + (st.noField ? "; progress arrow: " + st.fieldErr : "")
@@ -716,6 +772,145 @@
           ev.preventDefault = true;
         } catch (e11) { /* no reply */ }
       });
+      /* --- /brewlevel: set ANY level on the potion or the enchantments in your hand ---
+         /brewlevel <number>                   every effect of the potion in your hand, or every enchantment of the item in your hand
+         /brewlevel <number> <minutes>         a potion: and how long it lasts (max = as long as the game can count)
+         /brewlevel <enchantment> <number>     one enchantment of the item in your hand (added when it is not there yet)
+         A potion level can be any whole number up to 2,147,483,647 (the game adds 1 to a whole number: 2,147,483,646 is the last that works); the effects are worked out on the server for every effect but
+         haste, mining fatigue, jump boost (they stop at 128) and instant health and damage (29). An enchantment level can be any number up to 1e300: the item keeps the short (at most 32767) the game reads and the
+         real number in LvlBig; Sharpness, Smite and Bane of Arthropods use the whole number for their damage (the damage hook), every other enchantment works as 32767 at most (the number is shown, not used). */
+      var ENAMES = { protection: 0, fireprotection: 1, featherfalling: 2, blastprotection: 3, projectileprotection: 4, respiration: 5, aquaaffinity: 6, thorns: 7, depthstrider: 8,
+        sharpness: 16, smite: 17, baneofarthropods: 18, bane: 18, knockback: 19, fireaspect: 20, looting: 21, efficiency: 32, silktouch: 33, unbreaking: 34, fortune: 35,
+        power: 48, punch: 49, flame: 50, infinity: 51, luckofthesea: 61, luck: 61, lure: 62 };
+      function normName(w) {
+        var o = "", i, ch;
+        for (i = 0; i < w.length; i++) { ch = w.charAt(i); if (ch !== "_" && ch !== "-") o += ch; }
+        return o;
+      }
+      function isCount(w) { return !!w && w.length <= 300 && allDigits(w) && Number(w) >= 1; }
+      function heldOf(sender) {
+        var h = null;
+        try { h = need(wrap(sender), "getHeldItem")(); } catch (e) { h = null; }
+        return h ? wrap(h) : null;
+      }
+      function tell(ev, lines) {
+        var mk = ModAPI.util.string || ModAPI.util.str, i, cc = ModAPI.reflect.getClassById("net.minecraft.util.ChatComponentText");
+        for (i = 0; i < lines.length; i++) ev.sender.addChatMessage(cc.constructors[0](mk(lines[i])));
+      }
+      /* The game decides what an ingredient does from the potion's damage value alone and ignores the custom effects. Its own "level II" marker is bit 32: with it set (and the potion not an extended one) the
+         game finds nothing left to change, so its own brewing never spends a dust on this potion by itself. */
+      function markLevel2(s0) {
+        var m0 = metaOf(s0), target = ((m0 % 16) !== 0 && Math.floor(m0 / 64) % 2 === 0) ? (Math.floor(m0 / 32) % 2 === 1 ? m0 : m0 + 32) : m0;
+        if (target !== m0) s0.setItemDamage(target);
+      }
+      /* sets one enchantment of an item; returns { level: what it got, note } */
+      function setEnchantLevel(item, id, level) {
+        var tag, list, cnt, i, c, found = null, lim = stackCeiling(id), applied = level, note = "";
+        if (level > lim) {
+          applied = lim;
+          note = riskCap(id) && st.limits && lim === riskCap(id) ? "held back at " + lim + " by the limits (/brewlimits off removes them; it can freeze the game)" : "the damage hook was not found: it works as " + lim;
+        }
+        if (item.hasTagCompound()) tag = wrap(item.getTagCompound()); else { tag = newNbt("net.minecraft.nbt.NBTTagCompound"); item.setTagCompound(raw(tag)); }
+        if (tag.hasKey(str("ench"), 9)) list = wrap(tag.getTagList(str("ench"), 10)); else { list = newNbt("net.minecraft.nbt.NBTTagList"); tag.setTag(str("ench"), raw(list)); }
+        cnt = list.tagCount();
+        for (i = 0; i < cnt; i++) { c = wrap(list.getCompoundTagAt(i)); if (c.getShort(str("id")) === id) { found = c; break; } }
+        if (!found) { found = newNbt("net.minecraft.nbt.NBTTagCompound"); found.setShort(str("id"), id); list.appendTag(raw(found)); }
+        found.setShort(str("lvl"), Math.min(applied, SHORTMAX));
+        if (applied > SHORTMAX || found.hasKey(str("LvlBig"), 99)) found.setDouble(str("LvlBig"), applied);
+        return { level: applied, note: note };
+      }
+      /* every enchantment the item has; returns { count, notes } */
+      function setAllEnchants(item, level) {
+        var tag, list, cnt, i, ids = [], r, notes = [];
+        if (!item.hasTagCompound()) return { count: 0, notes: notes };
+        tag = wrap(item.getTagCompound());
+        if (!tag.hasKey(str("ench"), 9)) return { count: 0, notes: notes };
+        list = wrap(tag.getTagList(str("ench"), 10)); cnt = list.tagCount();
+        for (i = 0; i < cnt; i++) ids.push(wrap(list.getCompoundTagAt(i)).getShort(str("id")));
+        for (i = 0; i < ids.length; i++) { r = setEnchantLevel(item, ids[i], level); if (r.note && notes.indexOf(r.note) < 0) notes.push(r.note); }
+        return { count: ids.length, notes: notes };
+      }
+      /* the potion in your hand: every effect to the level (and for how long); returns { level, notes } or null when it has no effects */
+      function setPotionLevel(stack, level, minutes) {
+        var ef = effectsOf(stack), list, c, j, amp, cap, d, tag, top = 0, notes = [], splash, hasClientFx = false, hasInstant = false, big = st.potState === "done";
+        if (!ef) return null;
+        splash = Math.floor(metaOf(stack) / 16384) % 2 === 1;
+        list = newNbt("net.minecraft.nbt.NBTTagList");
+        for (j = 0; j < ef.length; j++) {
+          if (instant(ef[j].id)) { cap = 28; hasInstant = true; }
+          else if (!big || splash) cap = MAXAMP;
+          else if (CLIENTFX.indexOf(ef[j].id) >= 0) { cap = MAXAMP; hasClientFx = true; }
+          else cap = POTMAX;
+          amp = Math.min(level - 1, cap);
+          d = instant(ef[j].id) || !minutes ? ef[j].dur : Math.min(minutes * 1200, DURMAX);
+          c = newNbt("net.minecraft.nbt.NBTTagCompound");
+          c.setByte(str("Id"), ef[j].id); c.setByte(str("Amplifier"), Math.min(amp, MAXAMP)); c.setInteger(str("Duration"), d); c.setByte(str("Ambient"), 0);
+          if (amp > MAXAMP) c.setInteger(str("AmplifierBig"), amp);
+          list.appendTag(raw(c));
+          if (amp + 1 > top) top = amp + 1;
+        }
+        if (stack.hasTagCompound()) tag = wrap(stack.getTagCompound()); else { tag = newNbt("net.minecraft.nbt.NBTTagCompound"); stack.setTagCompound(raw(tag)); }
+        tag.setTag(str("CustomPotionEffects"), raw(list));
+        try {
+          var disp, lore;
+          if (tag.hasKey(str("display"), 10)) disp = wrap(tag.getCompoundTag(str("display"))); else { disp = newNbt("net.minecraft.nbt.NBTTagCompound"); tag.setTag(str("display"), raw(disp)); }
+          lore = newNbt("net.minecraft.nbt.NBTTagList");
+          lore.appendTag(raw(newObj("net.minecraft.nbt.NBTTagString", 1)(str("Level " + top))));
+          disp.setTag(str("Lore"), raw(lore));
+        } catch (e3) { st.loreErr = String(e3 && e3.message || e3).slice(0, 60); }
+        markLevel2(stack);
+        if (level - 1 > MAXAMP && (!big || splash)) notes.push(splash ? "a thrown (splash) potion stops at level 128: drink a normal potion for more" : "the potion-drinking method was not found, so a potion stops at level 128");
+        if (level - 1 > POTMAX) notes.push("a potion level stops at " + (POTMAX + 1) + ", the biggest whole number the game can add 1 to");
+        if (hasClientFx && level - 1 > MAXAMP && big && !splash) notes.push("haste, mining fatigue and jump boost stop at level 128: your screen works those out from one byte");
+        if (hasInstant && level > 29) notes.push("instant health and damage stop at level 29: above that the game's arithmetic gives 0");
+        return { level: top, notes: notes };
+      }
+      ModAPI.addEventListener("processcommand", function (ev) {
+        try {
+          var cmd = String(ev && ev.command || "").toLowerCase().trim(), parts, SEC = String.fromCharCode(167), held, first, second, level, id, r, lines, minutes = 0, i, w, names = [];
+          if (cmd.charAt(0) === "/") cmd = cmd.slice(1);
+          parts = cmd.split(" ").filter(function (x) { return x.length > 0; });
+          if (parts[0] !== "brewlevel") return;
+          ev.preventDefault = true;
+          first = parts[1]; second = parts[2];
+          for (w in ENAMES) if (ENAMES.hasOwnProperty(w)) names.push(w);
+          if (parts.length < 2 || parts.length > 3) {
+            tell(ev, [SEC + "e/brewlevel sets ANY level on what you hold: /brewlevel 1000 (a potion: every effect; an enchanted item: every enchantment), /brewlevel 1000 30 (a potion, lasting 30 minutes; max = as long as the game can count), /brewlevel sharpness 1000000000000 (one enchantment, added when it is not there). Enchantments: " + names.join(", ") + "."]);
+            return;
+          }
+          held = heldOf(ev.sender);
+          if (!held) { tell(ev, [SEC + "cHold the potion or the item in your hand first (nothing is in your hand)."]); return; }
+          if (isCount(first)) {
+            level = Number(first);
+            if (second !== undefined) minutes = second === "max" ? DURMAX / 1200 : (isCount(second) ? Number(second) : -1);
+            if (minutes < 0) { tell(ev, [SEC + "cThe second number is how many minutes the potion lasts (or max). Example: /brewlevel 1000 30"]); return; }
+            if (isItem(held, "potion", "item.potion")) {
+              r = setPotionLevel(held, level, minutes);
+              if (!r) { tell(ev, [SEC + "cThat potion has no effects to raise (a water bottle or an awkward potion): use a potion with an effect."]); return; }
+              st.lvlSet++;
+              tell(ev, [SEC + "aYour potion is now level " + r.level + (minutes ? ", lasting " + (second === "max" ? "as long as the game can count" : minutes + " minute(s)") : "") + "." + (r.notes.length ? SEC + "e Note: " + r.notes.join("; ") + "." : "")]);
+              return;
+            }
+            if (second !== undefined) { tell(ev, [SEC + "cA number of minutes only goes with a potion in your hand."]); return; }
+            r = setAllEnchants(held, level);
+            if (!r.count) { tell(ev, [SEC + "cYour hand holds neither a potion nor an enchanted item. Name the enchantment instead: /brewlevel sharpness " + first]); return; }
+            st.lvlSet++;
+            tell(ev, [SEC + "aEvery enchantment on your item (" + r.count + ") is now level " + first + "." + (r.notes.length ? SEC + "e Note: " + r.notes.join("; ") + "." : "") + SEC + "7 Sharpness, Smite and Bane of Arthropods use the whole number for their damage; every other enchantment works as level 32767 at most (the number is shown, not used)."]);
+            return;
+          }
+          id = ENAMES[normName(first)];
+          if (id === undefined || !isCount(second)) {
+            tell(ev, [SEC + "cUse /brewlevel <enchantment> <number>, for example /brewlevel sharpness 1000000000000. Enchantments: " + names.join(", ") + ". Or /brewlevel <number> for a potion or for every enchantment on the item."]);
+            return;
+          }
+          r = setEnchantLevel(held, id, Number(second));
+          st.lvlSet++;
+          tell(ev, [SEC + "a" + first + " on your item is now level " + (r.level === Number(second) ? second : r.level) + "." + (r.note ? SEC + "e Note: " + r.note + "." : "") + (isDamageEnch(id) ? "" : SEC + "7 This enchantment works as level " + Math.min(r.level, SHORTMAX) + " at most (the number is shown, not used); only Sharpness, Smite and Bane of Arthropods use the whole number.")]);
+        } catch (e13) {
+          st.lvlErr = step + ": " + msg(e13);
+          try { tell(ev, [String.fromCharCode(167) + "c/brewlevel failed: " + msg(e13)]); } catch (e14) { /* no reply */ }
+        }
+      });
       attempt();
     } catch (e8) { try { console.log("[Brewing+] server code failed: " + e8); } catch (e9) { /* ignore */ } }
   }
@@ -750,7 +945,7 @@
     if (typeof window !== "undefined") {
       if (window.__brewPlusRunning) {
         var older = String(window.__brewPlusRunning), shown = false;
-        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=11) and reload. This copy did not start.", false);
+        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=12) and reload. This copy did not start.", false);
         try { ModAPI.require("player"); } catch (e1) { /* optional */ }
         try { ModAPI.require("world"); } catch (e2) { /* optional */ }
         ModAPI.addEventListener("update", function () {                    /* the box is gone after 12 seconds: say it in the chat, once, when you are in a world */
@@ -764,7 +959,7 @@
       }
       window.__brewPlusRunning = VERSION;
     }
-    try { ModAPI.meta.title("Brewing+"); ModAPI.meta.description("Glowstone dust raises a potion one level in a brewing stand, without a limit."); ModAPI.meta.credits("Eamonn"); } catch (e) { /* optional */ }
+    try { ModAPI.meta.title("Brewing+"); ModAPI.meta.description("Glowstone dust raises a potion one level in a brewing stand; /brewlevel sets any level on what you hold."); ModAPI.meta.credits("Eamonn"); } catch (e) { /* optional */ }
     function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
     function jstr(x) { try { if (x == null) return ""; var r = raw(x); return typeof r === "string" ? r : String(ModAPI.util.unstr(r)); } catch (e) { return ""; } }
     function say(t) { try { ModAPI.displayToChat(t); } catch (e) { /* not in a world */ } }
@@ -805,7 +1000,7 @@
       for (i = 0; i < cnt; i++) {
         c = cw(list.getCompoundTagAt(i));
         if (c.getShort(ModAPI.util.str("lvl")) !== 32767) continue;
-        if (seen++ === n) return c.hasKey(ModAPI.util.str("LvlBig"), 3) ? c.getInteger(ModAPI.util.str("LvlBig")) : 0;
+        if (seen++ === n) return c.hasKey(ModAPI.util.str("LvlBig"), 99) ? c.getDouble(ModAPI.util.str("LvlBig")) : 0;
       }
       return 0;
     }
@@ -981,7 +1176,7 @@
         if ((words[1] || "").toLowerCase() === "report") { startReport(); return; }
         say(S + "6Brewing+ " + VERSION + S + "7: the game makes level II with the first glowstone dust, every further dust in a brewing stand makes the potion one level stronger (III, IV ... up to 128), 20 seconds a round. Fermented Glowstone (a slimeball + a glowstone dust, needs Redsteel) adds 16 levels per piece, a whole stack in one round, up to level 128: the game cannot store more than that in a potion (/brewstep changes the 16). Fermented Redstone (slimeball + redstone) makes every effect last as long as the game can count (about 1,988 days). Fermented Lapis (slimeball + lapis lazuli) as the lapis in an enchanting table sets the enchantments you get to 32767, and Sharpness, Smite and Bane of Arthropods to 2147483647 (a few are held back while the limits are ON: /brewlimits). An enchanted item can go back into the enchanting table: the new enchantments are added on top (/brewstack).");
         say(S + "7Server part: " + info.inject + (info.rearm ? " (queued again " + info.rearm + "x)" : "") + ". Level numerals: " + info.potency + (info.potencyHits ? " (used " + info.potencyHits + "x)" : "") + ".");
-        say(S + "7Commands: /brewing (this; /brewing report opens text to copy), /brewcheck (what the server found), /brewstep (levels per Fermented Glowstone), /brewlimits (enchantment limits), /brewstack (stacking in the enchanting table).");
+        say(S + "7Commands: /brewing (this; /brewing report opens text to copy), /brewcheck (what the server found), /brewlevel (ANY level on what you hold), /brewstep (levels per Fermented Glowstone), /brewlimits (enchantment limits), /brewstack (stacking in the enchanting table).");
         say(S + "7Big enchantment numbers on the tooltip: " + info.tip + (info.bigShown ? " (shown " + info.bigShown + "x)" : "") + ".");
         say(S + "7Stacking in the enchanting table screen: " + info.stackGui + (info.stackGuiSeen ? " (used " + info.stackGuiSeen + "x)" : "") + (info.stackGuiErr ? " (last problem: " + info.stackGuiErr + ")" : "") + ".");
         say(S + "7Asking the server what it found (four lines follow in the chat; if you see \"Unknown command\" or nothing follows, the server part is not running: in Mods click Clear All Mods, add your mods again, reload)...");
@@ -989,7 +1184,7 @@
         ModAPI.player.sendChatMessage(ModAPI.util.str("/brewcheck"));
       } catch (e) { say(S + "cBrewing+: " + e); }
     });
-    banner("Brewing+ " + VERSION + " loaded. Glowstone dust raises a potion one level in a brewing stand; Fermented Glowstone adds " + FERM_STEP + " levels each (stack them, up to level 128), Fermented Redstone makes it last as long as the game can count, Fermented Lapis in an enchanting table gives huge enchantment levels, and enchantments stack: an enchanted item can go back into the table.", true);
+    banner("Brewing+ " + VERSION + " loaded. Glowstone dust raises a potion one level in a brewing stand; Fermented Glowstone adds " + FERM_STEP + " levels each (stack them, up to level 128), Fermented Redstone makes it last as long as the game can count, Fermented Lapis in an enchanting table gives huge enchantment levels, and enchantments stack: an enchanted item can go back into the table. Type /brewlevel to set ANY level on the potion or enchanted item in your hand.", true);
   } catch (err) {
     if (typeof console !== "undefined") console.log("[Brewing+] failed to start", err);
     banner("Brewing+ failed to start: " + err, false);
