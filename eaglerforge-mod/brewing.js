@@ -1,5 +1,5 @@
 /*
- * Brewing+ v12 - an EaglerForge mod for EaglercraftX 1.8.8.
+ * Brewing+ v13 - an EaglerForge mod for EaglercraftX 1.8.8.
  * v10 = v9 without the one dollar sign that v9's server text had (in /brewstep's digit check). The real-game helper ran the dollar-free file: Leaping I + 3 Fermented Glowstone gives level 49 after one round. The
  * v9 file with the dollar sign was the one that did nothing for the user. The text that goes into the worker must contain no dollar sign (a test enforces it).
  *
@@ -45,6 +45,11 @@
  *   Smite and Bane of Arthropods use the whole number for their damage (v7's hook on EnchantmentHelper func_152377_a); every other enchantment is shown with the number but works as 32767 at most (its formulas
  *   would overflow or throw above that: Protection, Efficiency ... saturate long before). The risky ones (Looting, Fortune, Knockback, Punch, Blast Protection, Lure, Luck of the Sea and the one-level ones) are
  *   held back by /brewlimits while it is ON.
+ *
+ * THE STAND TALKS (v13): the real-game helper could not reproduce "a Fermented stand does nothing", so the stand now says by itself in the chat (to every player, only for Fermented ingredients, only when it
+ *   changes) when a round starts, when it is done, why it will not start (nothing to raise, with the bottles; an ingredient that is named or tagged like a Fermented one but is not; an error), /brewtalk off
+ *   silences it. STRENGTH: the game caps the player's attack damage at 2048 (generic.attackDamage is a RangedAttribute): liftCaps() lifts that one cap in the worker (measured: level 999,999 hits for 2,600,002).
+ *   /brewing report reads the chat through the wrapper's own chatLines (getCorrective() hands out a raw object: measured).
  *
  * STACKING (v8): in the base game the enchanting table refuses an item that is already enchanted (ItemStack.isItemEnchantable is false for it, so the table offers nothing). Now it offers, and what it adds goes on top:
  *   new enchantments are added; the same enchantment gets its levels ADDED UP (never above the ceiling: the limits' caps while /brewlimits is ON, 32767, or for Sharpness / Smite / Bane of Arthropods 2,147,483,647
@@ -96,7 +101,7 @@
   "use strict";
 
   var S = "\u00a7";
-  var VERSION = "v12";
+  var VERSION = "v13";
   var MAX_AMP = 127;                       /* a potion effect's amplifier is a BYTE in the game's data: level 128 is the top */
   var ROUND_TICKS = 400;                   /* a brewing round, as in the game: 20 seconds */
   var DURATION_MAX = 2147483647;           /* Fermented Redstone: the biggest whole number the game can count, 2,147,483,647 ticks = about 1,988 days (shown as 1789569:42) */
@@ -121,11 +126,11 @@
   function brewServerMain(spec) {
     try {
       var G = typeof globalThis !== "undefined" ? globalThis : self;
-      if (G.__brewPlus12) return;
-      var st = G.__brewPlus12 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, enchState: "not tried", enchHooked: [], enchKeys: "", enchCalls: 0, enchBoosted: 0, enchLast: "", enchErr: "", bigState: "not tried", bigHooked: [], bigKeys: "", bigCalls: 0, bigApplied: 0, bigErr: "", limits: true, potState: "not tried", potHooked: [], potKeys: "", potCalls: 0, potApplied: 0, potErr: "", lvlSet: 0, lvlErr: "", why: "", whyNot: "", step: spec.step || 16, fermPieces: 0, stack: true, stackState: "not tried", stackHooked: [], stackSend: [], stackKeys: "", stackSeen: 0, stackMerged: 0, stackErr: "", loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
+      if (G.__brewPlus13) return;
+      var st = G.__brewPlus13 = { state: "waiting", hooked: [], keys: "", err: "", updates: 0, stands: 0, rounds: 0, fermented: 0, raised: 0, maxed: 0, enchState: "not tried", enchHooked: [], enchKeys: "", enchCalls: 0, enchBoosted: 0, enchLast: "", enchErr: "", bigState: "not tried", bigHooked: [], bigKeys: "", bigCalls: 0, bigApplied: 0, bigErr: "", limits: true, talk: true, talkErr: "", capText: "not tried", capDone: false, potState: "not tried", potHooked: [], potKeys: "", potCalls: 0, potApplied: 0, potErr: "", lvlSet: 0, lvlErr: "", why: "", whyNot: "", step: spec.step || 16, fermPieces: 0, stack: true, stackState: "not tried", stackHooked: [], stackSend: [], stackKeys: "", stackSeen: 0, stackMerged: 0, stackErr: "", loreErr: "", last: "", scan: "", route: "", routeErr: "", itemRoute: "", noField: 0, fieldErr: "" };
       var MAXAMP = spec.maxAmp, ROUND = spec.round, DURMAX = spec.durMax, SHORTMAX = spec.shortMax, BIGLV = spec.bigLevel, SUFFIX = "_TileEntityBrewingStand_update", ESUFFIX = "_ContainerEnchantment_enchantItem", BSUFFIXES = ["_EnchantmentHelper_getModifierForCreature", "_EnchantmentHelper_func_152377_a"], CSUFFIX = "_ContainerEnchantment_onCraftMatrixChanged", DSUFFIX = "_ContainerEnchantment_detectAndSendChanges";
       var BIGMAX = 1e300, POTMAX = 2147483646, CLIENTFX = [3, 4, 8], PSUFFIX = "_ItemPotion_onItemUseFinish";
-      var states = new WeakMap(), step = "";
+      var states = new WeakMap(), step = "", SECX = String.fromCharCode(167);
       function at(name) { step = name; }
       function msg(e) { return String(e && e.message || e).slice(0, 100); }
       function raw(x) { return x && typeof x.getRef === "function" ? x.getRef() : x; }
@@ -372,6 +377,31 @@
       }
       function halt(T) { T.on = false; T.n = 0; T.sig = ""; }
       /* what the mod does for one stand, once per tick, after the game's own update (a stand that is doing nothing is looked at every 10th tick only) */
+      /* --- the voice: the stand says in the chat, by itself, what it is doing or why it will not start (only for Fermented ingredients, only when it changes, /brewtalk off silences it) ---
+         The mod's replies to commands go to whoever typed them; this goes to every player of the world. The same words are not repeated within two minutes (2400 updates). */
+      function tellPlayers(text) {
+        var list = ModAPI.server.serverConfigManager.playerEntityList, n = list.size(), i, mk = ModAPI.util.string || ModAPI.util.str, cc = classOf("net.minecraft.util.ChatComponentText");
+        for (i = 0; i < n; i++) wrap(list.get(i)).addChatMessage(cc.constructors[0](mk(text)));
+      }
+      function talk(T, text) {
+        if (!st.talk) return;
+        if (T.told === text && st.updates - T.toldAt < 2400) return;
+        T.told = text; T.toldAt = st.updates;
+        try { tellPlayers(SECX + "7Brewing+: " + text); } catch (e) { st.talkErr = msg(e); }
+      }
+      function kindName(kind) { return kind === "fglow" ? "Fermented Glowstone" : kind === "fred" ? "Fermented Redstone" : "glowstone dust"; }
+      /* an item that is named or tagged like a Fermented ingredient but that the mod does not take for one: a Fermented name on sugar or lapis, or a marker tag of the wrong type */
+      function looksOurs(stack) {
+        var tag, d, nm = "", i, k;
+        try {                                                   /* only a hint for the chat: it never raises an error of its own */
+          if (!(isItem(stack, "sugar", "item.sugar") || isItem(stack, "dye", "item.dyePowder.blue"))) return false;
+          if (!stack.hasTagCompound()) return false;
+          tag = wrap(stack.getTagCompound());
+          for (i = 0; i < 2; i++) { k = tagKind(tag, TAGKEYS[i]); if (k && k !== "byte") return true; }
+          if (tag.hasKey(str("display"), 10)) { d = wrap(tag.getCompoundTag(str("display"))); if (d.hasKey(str("Name"), 8)) nm = jstr(d.getString(str("Name"))); }
+          return nm.indexOf("Fermented") >= 0;
+        } catch (e) { return false; }
+      }
       function driver(self) {
         var T = states.get(self), stand, ing, bt, mine, sig, fresh, kind = "";
         if (!T) { T = { stand: null, idle: 0, n: 0, sig: "", on: false, cool: 0 }; states.set(self, T); st.stands++; }
@@ -384,23 +414,35 @@
           ing = slot(stand, 3);
           if (!ing || count(ing) <= 0) { st.whyNot = "the ingredient slot is empty"; halt(T); return; }
           kind = kindOf(ing);
-          if (!kind) { st.whyNot = "the ingredient is not one of ours: " + describe(ing); halt(T); return; }
+          if (!kind) {
+            st.whyNot = "the ingredient is not one of ours: " + describe(ing);
+            if (looksOurs(ing)) talk(T, "the item in this stand is named or tagged like a Fermented ingredient, but the mod does not take it for one (" + describe(ing) + "). Make it again in a crafting table, or with /forge fermented.");
+            halt(T); return;
+          }
           at("reading the brewing time");
           bt = need(stand, "getField")(0);
           if (bt > 0) { st.why = "the game is brewing by itself (brewTime " + bt + ")"; halt(T); return; }                     /* the game is brewing something itself: not ours */
           mine = upgradable(stand, kind);
-          if (!mine.length) { st.why = "nothing to raise with " + kind + ": " + st.scan; halt(T); return; }
+          if (!mine.length) {
+            st.why = "nothing to raise with " + kind + ": " + st.scan;
+            if (kind !== "glow") talk(T, kindName(kind) + " is in this stand, but there is nothing to raise (" + st.scan + "). Put a potion that has an effect in a bottle slot: a water bottle or an awkward potion has none, and a potion that is already at the top cannot rise.");
+            halt(T); return;
+          }
           sig = kind + ":" + mine.map(function (k) { return k + ":" + metaOf(slot(stand, k)); }).join("|");
           fresh = !T.on || sig !== T.sig;
-          if (fresh) st.why = "round running: " + kind + " (" + describe(ing) + ") on bottle(s) " + mine.join("+");
+          if (fresh) {
+            st.why = "round running: " + kind + " (" + describe(ing) + ") on bottle(s) " + mine.join("+");
+            if (kind !== "glow") talk(T, kindName(kind) + " x" + count(ing) + " started on bottle(s) " + mine.join("+") + ": ready in 20 seconds.");
+          }
           if (T.on && sig !== T.sig) T.n = 0;                  /* the bottles were changed: start over, as the game does */
           T.on = true; T.sig = sig; T.n++;
           /* The arrow is NOT written on a fresh tick (the timer just started, the bottles changed, or a round just ended). The game starts a brew of its own only when brewTime is 0 at the start of its
              update, and the arrow would keep that from ever being so (a stand whose last ingredient was another one even resets it again and again): this free tick lets the game start a brew it can do. */
-          if (T.n >= ROUND) { doRound(stand, ing, mine, kind); T.n = 0; T.sig = ""; st.why = "a round is done: " + st.last; }
+          if (T.n >= ROUND) { doRound(stand, ing, mine, kind); T.n = 0; T.sig = ""; st.why = "a round is done: " + st.last; if (kind !== "glow") talk(T, "done: " + st.last + "."); }
           else if (!fresh) showProgress(stand, T.n);
         } catch (e) {
           st.err = step + ": " + String(e && e.message || e).slice(0, 100);
+          talk(T, "a stand could not be handled: " + st.err);
           T.cool = 40; halt(T);
         }
       }
@@ -491,14 +533,14 @@
         });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus12) return;
+          if (orig.__brewPlus13) return;
           var w = function (stack, kind) {
             var r = orig.apply(this, arguments), x = 0;         /* the game's own damage bonus, first, always */
             st.bigCalls++;
             try { at("big levels: the damage bonus"); x = bigExtra(stack, kind); if (x) st.bigApplied++; } catch (e) { st.bigErr = step + ": " + msg(e); x = 0; }
             return x ? r + x : r;
           };
-          w.__brewPlus12 = true;
+          w.__brewPlus13 = true;
           H[k] = w; st.bigHooked.push(k);
         });
         return keys.length;
@@ -542,7 +584,7 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= CSUFFIX.length && k.slice(k.length - CSUFFIX.length) === CSUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus12) return;
+          if (orig.__brewPlus13) return;
           var w = function (self) {
             var held = null, item, tag, r;
             if (cur || !st.stack) return orig.apply(this, arguments);
@@ -559,12 +601,12 @@
             finally { cur = null; if (held) giveBack(held); }
             return r;
           };
-          w.__brewPlus12 = true;
+          w.__brewPlus13 = true;
           H[k] = w; st.stackHooked.push(k);
         });
         Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= DSUFFIX.length && k.slice(k.length - DSUFFIX.length) === DSUFFIX; }).forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus12) return;
+          if (orig.__brewPlus13) return;
           var w2 = function (self) {
             var h = cur;
             if (!h) return orig.apply(this, arguments);
@@ -572,7 +614,7 @@
             try { return orig.apply(this, arguments); }
             finally { try { h.item.setTagCompound(null); } catch (e) { /* the tag stays on: the game has done its check by now, and the outer call puts it back anyway */ } }
           };
-          w2.__brewPlus12 = true;
+          w2.__brewPlus13 = true;
           H[k] = w2; st.stackSend.push(k);
         });
         return keys.length;
@@ -581,7 +623,7 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= ESUFFIX.length && k.slice(k.length - ESUFFIX.length) === ESUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus12) return;
+          if (orig.__brewPlus13) return;
           var w = function (self) {
             var paid = false, r, c = null, n;
             st.enchCalls++;
@@ -593,7 +635,7 @@
             } catch (e2) { st.enchErr = step + ": " + msg(e2); }
             return r;
           };
-          w.__brewPlus12 = true;
+          w.__brewPlus13 = true;
           H[k] = w; st.enchHooked.push(k);
         });
         return keys.length;
@@ -623,18 +665,30 @@
         }
         return n;
       }
+      /* The game's own cap on the player's attack damage: generic.attackDamage is a RangedAttribute whose maximum is 2048, so a Strength potion of level 999,999 still hit for 2048 (MEASURED in the real game). The
+         maximum is a plain field of that one attribute object; with it lifted the same potion hits for 2,600,002 (2 base + 2.6 per level, strength is a multiplier here). Only this attribute: the others have caps that
+         protect the game (Health Boost above 1024 would make the screen draw millions of hearts, Speed above 1024 outruns the loading of the world). The field's name begins with a dollar sign in the compiled
+         game: the sign is made from its character code because this text must not contain one. */
+      function liftCaps() {
+        var S0 = classOf("net.minecraft.entity.SharedMonsterAttributes"), a = S0.staticVariables && S0.staticVariables.attackDamage, ra, key = String.fromCharCode(36) + "maximumValue";
+        if (!a) throw new Error("SharedMonsterAttributes.attackDamage is missing");
+        ra = a.getRef ? a.getRef() : a;
+        if (typeof ra[key] !== "number") throw new Error("attackDamage has no maximumValue");
+        if (ra[key] < BIGMAX) ra[key] = BIGMAX;
+        return "attackDamage";
+      }
       var hookPotion = function (H) {
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= PSUFFIX.length && k.slice(k.length - PSUFFIX.length) === PSUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus12) return;
+          if (orig.__brewPlus13) return;
           var w = function (self, stack, world, player) {
             var r = orig.apply(this, arguments);                /* the game's own drinking, first, always */
             st.potCalls++;
             try { at("big potions: the effects"); st.potApplied += applyBigEffects(stack, player); } catch (e) { st.potErr = step + ": " + msg(e); }
             return r;
           };
-          w.__brewPlus12 = true;
+          w.__brewPlus13 = true;
           H[k] = w; st.potHooked.push(k);
         });
         return keys.length;
@@ -643,14 +697,14 @@
         var keys = Object.keys(H).filter(function (k) { return typeof H[k] === "function" && k.length >= SUFFIX.length && k.slice(k.length - SUFFIX.length) === SUFFIX; });
         keys.forEach(function (k) {
           var orig = H[k];
-          if (orig.__brewPlus12) return;
+          if (orig.__brewPlus13) return;
           var w = function (self) {
             var r = orig.apply(this, arguments);                /* the game's own update, first, always */
             st.updates++;
             try { driver(self); } catch (e) { st.err = "driver: " + String(e && e.message || e).slice(0, 80); }
             return r;
           };
-          w.__brewPlus12 = true;
+          w.__brewPlus13 = true;
           H[k] = w; st.hooked.push(k);
         });
         return keys.length;
@@ -676,6 +730,10 @@
             if (hookPotion(H)) st.potState = "done";
             else { st.potState = "failed"; st.potKeys = Object.keys(H).filter(function (k) { return k.indexOf("ItemPotion") >= 0; }).slice(0, 10).join(", "); }
           }
+          if (!st.capDone) {
+            st.capDone = true;
+            try { st.capText = "lifted " + liftCaps(); } catch (e9) { st.capText = "NOT lifted (" + msg(e9) + ")"; }
+          }
           if (st.stackState !== "done") {
             if (hookStack(H)) st.stackState = "done";
             else { st.stackState = "failed"; st.stackKeys = Object.keys(H).filter(function (k) { return k.indexOf("ContainerEnchantment") >= 0; }).slice(0, 10).join(", "); }
@@ -693,7 +751,7 @@
           if (st.state !== "done" || st.enchState !== "done" || st.bigState !== "done" || st.stackState !== "done" || st.potState !== "done") attempt();
           lines = parts[1] === "short" ? [st.state === "done" ? SEC + "aBrewing+ is ready: it watches every brewing stand." + (st.err ? SEC + "e (last problem: " + st.err + ")" : "") + (st.enchState === "done" ? "" : SEC + "e (the enchanting table was not found: Fermented Lapis will not work)") + (st.bigState === "done" ? "" : SEC + "e (the damage hook was not found: Sharpness stops at 32767)") + (st.stackState === "done" ? "" : SEC + "e (the enchanting table update was not found: stacking will not work)") + (st.potState === "done" ? "" : SEC + "e (the potion-drinking method was not found: potions stop at level 128)") : SEC + "cBrewing+ is NOT ready: " + st.err + ". Type /brewing and tell Claude what it says."] : [
             "Brewing+ server check: " + (st.state === "done" ? "hooked " + st.hooked.join(", ") : "NOT hooked (" + st.err + "; brewing stand keys: " + (st.keys || "none") + ")"),
-            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + " (" + st.fermented + " fermented), potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed + "; enchanting table: " + (st.enchState === "done" ? "hooked (" + st.enchCalls + " enchantings seen, " + st.enchBoosted + " enchantments raised" + (st.enchErr ? ", last problem: " + st.enchErr : "") + ")" : "NOT hooked (keys: " + (st.enchKeys || "none") + ")") + "; big levels: " + (st.bigState === "done" ? "hooked (" + st.bigCalls + " attacks seen, " + st.bigApplied + " with a big bonus" + (st.bigErr ? ", last problem: " + st.bigErr : "") + ")" : "NOT hooked (EnchantmentHelper keys: " + (st.bigKeys || "none") + ")") + "; big potions: " + (st.potState === "done" ? "hooked (" + st.potCalls + " drunk, " + st.potApplied + " raised" + (st.potErr ? ", last problem: " + st.potErr : "") + ")" : "NOT hooked (ItemPotion keys: " + (st.potKeys || "none") + ")") + "; Fermented Glowstone +" + st.step + " each (" + st.fermPieces + " used)" + "; limits " + (st.limits ? "ON" : "OFF") + "; stacking " + (st.stack ? "ON" : "OFF") + ": " + (st.stackState === "done" ? "hooked (" + st.stackSeen + " enchanted items offered, " + st.stackMerged + " merges" + (st.stackSend.length ? "" : ", no screen hook: the item may flicker") + (st.stackErr ? ", last problem: " + st.stackErr : "") + ")" : "NOT hooked (ContainerEnchantment keys: " + (st.stackKeys || "none") + ")"),
+            "update calls " + st.updates + " (stands seen " + st.stands + "), rounds " + st.rounds + " (" + st.fermented + " fermented), potions raised " + st.raised + ", potions at the top in the last scan " + st.maxed + "; enchanting table: " + (st.enchState === "done" ? "hooked (" + st.enchCalls + " enchantings seen, " + st.enchBoosted + " enchantments raised" + (st.enchErr ? ", last problem: " + st.enchErr : "") + ")" : "NOT hooked (keys: " + (st.enchKeys || "none") + ")") + "; big levels: " + (st.bigState === "done" ? "hooked (" + st.bigCalls + " attacks seen, " + st.bigApplied + " with a big bonus" + (st.bigErr ? ", last problem: " + st.bigErr : "") + ")" : "NOT hooked (EnchantmentHelper keys: " + (st.bigKeys || "none") + ")") + "; big potions: " + (st.potState === "done" ? "hooked (" + st.potCalls + " drunk, " + st.potApplied + " raised" + (st.potErr ? ", last problem: " + st.potErr : "") + ")" : "NOT hooked (ItemPotion keys: " + (st.potKeys || "none") + ")") + "; attack damage cap: " + st.capText + "; Fermented Glowstone +" + st.step + " each (" + st.fermPieces + " used)" + "; limits " + (st.limits ? "ON" : "OFF") + "; stacking " + (st.stack ? "ON" : "OFF") + ": " + (st.stackState === "done" ? "hooked (" + st.stackSeen + " enchanted items offered, " + st.stackMerged + " merges" + (st.stackSend.length ? "" : ", no screen hook: the item may flicker") + (st.stackErr ? ", last problem: " + st.stackErr : "") + ")" : "NOT hooked (ContainerEnchantment keys: " + (st.stackKeys || "none") + ")"),
             "effects read via " + (st.route || ("NOTHING YET" + (st.routeErr ? " (" + st.routeErr + ")" : ""))) + "; items recognised by " + (st.itemRoute || "nothing yet"),
             (st.scan ? "last scan: " + st.scan : "no stand with glowstone in it seen yet") + (st.last ? "; last round: " + st.last : "") + "; stand with our ingredient: " + (st.why || "none seen") + "; other stand: " + (st.whyNot || "none seen") + (st.err && st.state === "done" ? "; last problem: " + st.err : "") +
               (st.loreErr ? "; tooltip line: " + st.loreErr : "") + (st.noField ? "; progress arrow: " + st.fieldErr : "")
@@ -705,6 +763,23 @@
           }
           ev.preventDefault = true;
         } catch (e7) { /* no reply: the client says "no answer" */ }
+      });
+      /* /brewtalk [on|off]: whether a stand with a Fermented ingredient says in the chat what it is doing (started, done, why it will not start). ON by default; a new world starts ON. */
+      ModAPI.addEventListener("processcommand", function (ev) {
+        try {
+          var cmd = String(ev && ev.command || "").toLowerCase().trim(), parts, SEC = String.fromCharCode(167), line, mk, comp;
+          if (cmd.charAt(0) === "/") cmd = cmd.slice(1);
+          parts = cmd.split(" ");
+          if (parts[0] !== "brewtalk" || parts.length > 2 || (parts.length === 2 && parts[1] !== "on" && parts[1] !== "off")) return;
+          if (parts.length === 2) st.talk = parts[1] === "on";
+          line = st.talk ?
+            SEC + "aBrewing+ talks: a stand with Fermented Glowstone or Fermented Redstone says here when a round starts, when it is done, and why it will not start. Type /brewtalk off to silence it." :
+            SEC + "eBrewing+ is quiet: stands do not say anything. Type /brewtalk on to hear them again.";
+          mk = ModAPI.util.string || ModAPI.util.str;
+          comp = ModAPI.reflect.getClassById("net.minecraft.util.ChatComponentText").constructors[0](mk(line));
+          ev.sender.addChatMessage(comp);
+          ev.preventDefault = true;
+        } catch (e15) { /* no reply */ }
       });
       /* a word that is only digits (a loop, not a regular expression: a dollar sign would be the only one in the text that goes into the worker) */
       function allDigits(a) {
@@ -863,6 +938,7 @@
         if (level - 1 > POTMAX) notes.push("a potion level stops at " + (POTMAX + 1) + ", the biggest whole number the game can add 1 to");
         if (hasClientFx && level - 1 > MAXAMP && big && !splash) notes.push("haste, mining fatigue and jump boost stop at level 128: your screen works those out from one byte");
         if (hasInstant && level > 29) notes.push("instant health and damage stop at level 29: above that the game's arithmetic gives 0");
+        if (big && !splash && level > 250) for (j = 0; j < ef.length; j++) if (ef[j].id === 21 || ef[j].id === 1) { notes.push("Health Boost and Speed are capped by the game at 1024 (Health Boost is there at about level 250): more would freeze your game"); break; }
         return { level: top, notes: notes };
       }
       ModAPI.addEventListener("processcommand", function (ev) {
@@ -945,7 +1021,7 @@
     if (typeof window !== "undefined") {
       if (window.__brewPlusRunning) {
         var older = String(window.__brewPlusRunning), shown = false;
-        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=12) and reload. This copy did not start.", false);
+        banner("Brewing+ is loaded TWICE (" + older + " is already running, and this is " + VERSION + "): in Mods delete the OLD Brewing+ entry (the one whose link does not end in ?v=13) and reload. This copy did not start.", false);
         try { ModAPI.require("player"); } catch (e1) { /* optional */ }
         try { ModAPI.require("world"); } catch (e2) { /* optional */ }
         ModAPI.addEventListener("update", function () {                    /* the box is gone after 12 seconds: say it in the chat, once, when you are in a world */
@@ -1098,9 +1174,13 @@
     /* the chat lines, oldest first, or null when they cannot be read (the same fields that redsteel.js and villagetown.js read) */
     function chatLinesAll(max) {
       try {
-        var gui = ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI);
-        var cg = typeof gui.getCorrective === "function" ? gui.getCorrective() : gui;
-        var lines = cg.chatLines, n = lines.size(), out = [], i, cl, t;
+        var gui = ModAPI.util.wrap(ModAPI.javaClient.$ingameGUI.$persistantChatGUI), lines = gui.chatLines, cg, n, out = [], i, cl, t;
+        /* MEASURED in the real game: the wrapper's own chatLines is a usable list; gui.getCorrective() hands out the RAW object (cg.chatLines.size is not a function), so it is only the second way */
+        if (!lines || typeof lines.size !== "function") {
+          cg = typeof gui.getCorrective === "function" ? gui.getCorrective() : gui;
+          lines = cw(cg && cg.chatLines);
+        }
+        n = lines.size();
         for (i = 0; i < n && i < max; i++) {
           cl = lines.get(i); t = "";
           try { t = compText(cl.getChatComponent()); } catch (e1) { t = ""; }
@@ -1176,7 +1256,7 @@
         if ((words[1] || "").toLowerCase() === "report") { startReport(); return; }
         say(S + "6Brewing+ " + VERSION + S + "7: the game makes level II with the first glowstone dust, every further dust in a brewing stand makes the potion one level stronger (III, IV ... up to 128), 20 seconds a round. Fermented Glowstone (a slimeball + a glowstone dust, needs Redsteel) adds 16 levels per piece, a whole stack in one round, up to level 128: the game cannot store more than that in a potion (/brewstep changes the 16). Fermented Redstone (slimeball + redstone) makes every effect last as long as the game can count (about 1,988 days). Fermented Lapis (slimeball + lapis lazuli) as the lapis in an enchanting table sets the enchantments you get to 32767, and Sharpness, Smite and Bane of Arthropods to 2147483647 (a few are held back while the limits are ON: /brewlimits). An enchanted item can go back into the enchanting table: the new enchantments are added on top (/brewstack).");
         say(S + "7Server part: " + info.inject + (info.rearm ? " (queued again " + info.rearm + "x)" : "") + ". Level numerals: " + info.potency + (info.potencyHits ? " (used " + info.potencyHits + "x)" : "") + ".");
-        say(S + "7Commands: /brewing (this; /brewing report opens text to copy), /brewcheck (what the server found), /brewlevel (ANY level on what you hold), /brewstep (levels per Fermented Glowstone), /brewlimits (enchantment limits), /brewstack (stacking in the enchanting table).");
+        say(S + "7Commands: /brewing (this; /brewing report opens text to copy), /brewcheck (what the server found), /brewlevel (ANY level on what you hold), /brewstep (levels per Fermented Glowstone), /brewtalk (stands say what they do), /brewlimits (enchantment limits), /brewstack (stacking in the enchanting table).");
         say(S + "7Big enchantment numbers on the tooltip: " + info.tip + (info.bigShown ? " (shown " + info.bigShown + "x)" : "") + ".");
         say(S + "7Stacking in the enchanting table screen: " + info.stackGui + (info.stackGuiSeen ? " (used " + info.stackGuiSeen + "x)" : "") + (info.stackGuiErr ? " (last problem: " + info.stackGuiErr + ")" : "") + ".");
         say(S + "7Asking the server what it found (four lines follow in the chat; if you see \"Unknown command\" or nothing follows, the server part is not running: in Mods click Clear All Mods, add your mods again, reload)...");
