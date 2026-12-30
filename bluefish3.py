@@ -1450,426 +1450,627 @@ button{{width:100%;background:#38bdf8;color:#0d1117;border:none;
 *{margin:0;padding:0;box-sizing:border-box;}
 body{background:#030810;overflow:hidden;font-family:monospace;}
 #c{display:block;width:100vw;height:100vh;}
-#hud{position:fixed;top:10px;left:10px;color:#38bdf8;font-size:11px;line-height:1.9;
-  background:rgba(0,0,0,0.75);padding:8px 14px;border-radius:8px;
-  border:1px solid #1e3252;pointer-events:none;min-width:155px;}
+#hud{position:fixed;top:10px;left:10px;color:#38bdf8;font-size:11px;line-height:2;
+  background:rgba(0,0,0,.8);padding:8px 14px;border-radius:8px;
+  border:1px solid #1e3252;pointer-events:none;min-width:170px;}
 #joints{position:fixed;top:10px;right:10px;color:#e6edf3;font-size:11px;
-  background:rgba(0,0,0,0.75);padding:8px 14px;border-radius:8px;
-  border:1px solid #1e3252;pointer-events:none;min-width:150px;}
+  background:rgba(0,0,0,.8);padding:8px 14px;border-radius:8px;
+  border:1px solid #1e3252;pointer-events:none;min-width:155px;}
 .jrow{display:flex;align-items:center;gap:5px;margin-bottom:4px;}
-.jlbl{width:40px;}
-.jtrk{flex:1;height:7px;background:#1e3252;border-radius:3px;overflow:hidden;position:relative;}
-.jfil{height:100%;border-radius:3px;}
-.jval{width:35px;text-align:right;}
+.jlbl{width:46px;color:#94a3b8;}
+.jtrk{flex:1;height:6px;background:#1e3252;border-radius:3px;overflow:hidden;}
+.jfil{height:100%;border-radius:3px;transition:width .05s;}
+.jval{width:38px;text-align:right;color:#38bdf8;}
 #status{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);
-  color:#e6edf3;font-size:13px;background:rgba(0,0,0,0.75);padding:7px 20px;
-  border-radius:20px;border:1px solid #30363d;white-space:nowrap;}
-#btns{position:fixed;bottom:14px;right:10px;display:flex;gap:6px;}
-#btns button{background:#1d4ed8;color:#fff;border:none;padding:7px 12px;
+  color:#e6edf3;font-size:13px;background:rgba(0,0,0,.8);padding:7px 22px;
+  border-radius:20px;border:1px solid #30363d;white-space:nowrap;z-index:9;}
+#btns{position:fixed;bottom:14px;right:10px;display:flex;gap:6px;z-index:9;}
+#btns button{background:#1d4ed8;color:#fff;border:none;padding:8px 13px;
   border-radius:6px;cursor:pointer;font-size:11px;font-family:monospace;}
-</style></head><body>
+#btns button:hover{background:#2563eb;}
+#gen-bar{position:fixed;bottom:48px;left:10px;right:10px;height:4px;
+  background:#1e3252;border-radius:2px;}
+#gen-fill{height:100%;background:#38bdf8;border-radius:2px;width:0;transition:width .3s;}
+</style>
+</head><body>
 <canvas id="c"></canvas>
 <div id="hud">
- <div>Gen: <span id="gen">0</span></div>
- <div>Best: <span id="best">0.00</span> m</div>
- <div>Trial: <span id="trial">1</span>/10</div>
- <div>Dist: <span id="dist">0.00</span> m</div>
- <div>Tilt: <span id="tilt">0</span>&#176;</div>
- <div>Time: <span id="upt">0.0</span>s</div>
- <div>Status: <span id="fallst">OK</span></div>
+  <b style="color:#fff;font-size:12px">Blue Fish Sim</b><br>
+  Gen: <span id="hGen">0</span><br>
+  Best: <span id="hBest">0.00 m</span><br>
+  Current: <span id="hCur">0.00 m</span><br>
+  FPS: <span id="hFps">0</span><br>
+  Physics: <span id="hPhys">Cannon.js</span>
 </div>
 <div id="joints">
- <div style="color:#38bdf8;margin-bottom:5px">Motors (degrees)</div>
- <div class="jrow"><span class="jlbl">L-Hip</span><div class="jtrk"><div class="jfil" id="j0" style="background:#3b82f6"></div></div><span class="jval" id="a0">0&#176;</span></div>
- <div class="jrow"><span class="jlbl">L-Kne</span><div class="jtrk"><div class="jfil" id="j1" style="background:#3b82f6"></div></div><span class="jval" id="a1">0&#176;</span></div>
- <div class="jrow"><span class="jlbl">R-Hip</span><div class="jtrk"><div class="jfil" id="j2" style="background:#3b82f6"></div></div><span class="jval" id="a2">0&#176;</span></div>
- <div class="jrow"><span class="jlbl">R-Kne</span><div class="jtrk"><div class="jfil" id="j3" style="background:#3b82f6"></div></div><span class="jval" id="a3">0&#176;</span></div>
- <div style="margin-top:6px;color:#94a3b8;font-size:10px">Green foot = ground contact</div>
+  <b style="color:#fff;font-size:12px">Servos</b><br>
+  <div id="jlist"></div>
 </div>
-<div id="status">Blue Fish learning to walk...</div>
+<div id="gen-bar"><div id="gen-fill"></div></div>
+<div id="status">Loading physics...</div>
 <div id="btns">
- <button id="spdbtn" onclick="toggleSpd()">Speed Up</button>
- <button onclick="syncReal()">Sync Robot</button>
+  <button onclick="resetSim()">Reset</button>
+  <button onclick="togglePause()" id="pauseBtn">Pause</button>
+  <button onclick="showBest()">Best</button>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
 <script>
-// ============================================================
-//  REALISTIC PHYSICS ENGINE  (2-D sagittal plane)
-//  Servo motors drive FK; contact forces drive torso dynamics
-// ============================================================
-var G_   = 9.81;    // gravity m/s^2
-var TM   = 1.8;     // torso mass kg
-var TI   = 0.42;    // torso rotational inertia kg*m^2
-var UL   = 0.48;    // upper leg length m
-var LLS  = 0.52;    // lower leg + foot contact length m
-var HX   = 0.21;    // hip lateral offset from torso CM m
-var HYL  = -0.50;   // hip below torso CM m
-var SMAX = 7.0;     // servo max speed rad/s
-var STRQ = 20.0;    // servo stall torque N*m
-var GK   = 2800;    // ground spring stiffness N/m
-var GB   = 160;     // ground spring damping N*s/m
-var MU   = 0.72;    // friction coefficient
-var TSEC = 4.0;     // trial duration seconds
-var POP  = 10;      // population size
+// ── THREE setup ───────────────────────────────────────────────────────────────
+const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
 
-function clamp(v,lo,hi){return v<lo?lo:v>hi?hi:v;}
-function deg(r){return Math.round(r*57.296);}
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030810);
+scene.fog = new THREE.Fog(0x030810, 12, 40);
 
-// ── Physics state ──
-var ph; // {x,y,vx,vy,th,om,alive,t}
-var sa=[0,0,0,0]; // servo actual angles rad [LHip,LKne,RHip,RKne]
-var st=[0,0,0,0]; // servo target angles rad
+const cam = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.05, 80);
+cam.position.set(0, 2.5, 5.5);
+cam.lookAt(0, 0.6, 0);
 
-function resetPhys(g,t0){
-  ph={x:0,y:1.5,vx:0,vy:0,th:0,om:0,alive:true,t:0};
-  sa=[0,0,0,0]; st=[0,0,0,0];
-  t0=t0||0;
-  geneTargets(g,t0);
+window.addEventListener('resize', ()=>{
+  renderer.setSize(innerWidth,innerHeight);
+  cam.aspect = innerWidth/innerHeight;
+  cam.updateProjectionMatrix();
+});
+
+// Lighting
+const ambient = new THREE.AmbientLight(0x334466, 0.6);
+scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xffeedd, 1.4);
+sun.position.set(5, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+sun.shadow.camera.near = 0.5;
+sun.shadow.camera.far = 40;
+sun.shadow.camera.left = -8;
+sun.shadow.camera.right = 8;
+sun.shadow.camera.top = 8;
+sun.shadow.camera.bottom = -8;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x2244aa, 0.3);
+fill.position.set(-4, 3, -3);
+scene.add(fill);
+
+// Checkerboard floor
+const floorTex = (()=>{
+  const sz = 256, sq = 32;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = sz;
+  const ctx = cv.getContext('2d');
+  for(let r=0;r<sz/sq;r++) for(let c=0;c<sz/sq;c++){
+    ctx.fillStyle = (r+c)%2===0 ? '#0a1628' : '#0d1f3c';
+    ctx.fillRect(c*sq,r*sq,sq,sq);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(20,20);
+  return t;
+})();
+const floorMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 80),
+  new THREE.MeshStandardMaterial({map:floorTex,metalness:0.1,roughness:0.9})
+);
+floorMesh.rotation.x = -Math.PI/2;
+floorMesh.receiveShadow = true;
+scene.add(floorMesh);
+
+// Grid lines
+const gridHelper = new THREE.GridHelper(80, 80, 0x1e3a5f, 0x1e3a5f);
+gridHelper.position.y = 0.001;
+scene.add(gridHelper);
+
+// ── CANNON setup ─────────────────────────────────────────────────────────────
+const world = new CANNON.World();
+world.gravity.set(0, -9.81, 0);
+world.broadphase = new CANNON.NaiveBroadphase();
+world.solver.iterations = 20;
+world.defaultContactMaterial.friction = 0.6;
+world.defaultContactMaterial.restitution = 0.0;
+
+const GRP_ROBOT = 1;
+const GRP_GROUND = 2;
+
+// Ground body
+const groundBody = new CANNON.Body({mass:0});
+groundBody.addShape(new CANNON.Plane());
+groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0), -Math.PI/2);
+groundBody.collisionFilterGroup = GRP_GROUND;
+groundBody.collisionFilterMask  = GRP_ROBOT;
+world.addBody(groundBody);
+
+// ── Robot dimensions ──────────────────────────────────────────────────────────
+// (all in meters)
+const D = {
+  torsoW: 0.18, torsoH: 0.22, torsoD: 0.12,
+  upperLegLen: 0.18, upperLegR: 0.025,
+  lowerLegLen: 0.22, lowerLegR: 0.022,
+  footLen: 0.08, footH: 0.025, footD: 0.05,
+  hipOffX: 0.09,   // half torso width  — hip hinge X from torso center
+  hipOffY: -0.11,  // bottom of torso
+  kneeOff: 0.09,   // half upper leg from bottom
+};
+
+// Materials (PBR)
+const matTorso   = new THREE.MeshStandardMaterial({color:0x1a6fa8,metalness:0.6,roughness:0.4});
+const matUpper   = new THREE.MeshStandardMaterial({color:0x38bdf8,metalness:0.5,roughness:0.5});
+const matLower   = new THREE.MeshStandardMaterial({color:0x0ea5e9,metalness:0.4,roughness:0.6});
+const matFoot    = new THREE.MeshStandardMaterial({color:0xfbbf24,metalness:0.3,roughness:0.7});
+const matHead    = new THREE.MeshStandardMaterial({color:0x0284c7,metalness:0.6,roughness:0.35});
+const matEye     = new THREE.MeshStandardMaterial({color:0x00ffcc,metalness:0.0,roughness:0.2,emissive:0x00ffcc,emissiveIntensity:0.6});
+
+// Impact particle pool
+const PART_COUNT = 60;
+const partGeo = new THREE.SphereGeometry(0.012, 4, 4);
+const partMat = new THREE.MeshBasicMaterial({color:0xfbbf24});
+const particles = [];
+for(let i=0;i<PART_COUNT;i++){
+  const m = new THREE.Mesh(partGeo,partMat);
+  m.visible = false;
+  m.userData = {vx:0,vy:0,vz:0,life:0};
+  scene.add(m);
+  particles.push(m);
 }
-
-function geneTargets(g,t){
-  for(var i=0;i<4;i++)
-    st[i]=g.amp[i]*Math.sin(2*Math.PI*g.freq[i]*t+g.phase[i])+g.off[i];
+let partIdx = 0;
+function spawnParticles(x,y,z){
+  for(let i=0;i<6;i++){
+    const p = particles[partIdx++ % PART_COUNT];
+    p.position.set(x,y,z);
+    p.userData.vx = (Math.random()-.5)*.8;
+    p.userData.vy = Math.random()*.5+.2;
+    p.userData.vz = (Math.random()-.5)*.8;
+    p.userData.life = 1;
+    p.visible = true;
+  }
 }
-
-// Forward kinematics: returns hip,knee,foot world positions for one leg
-function fk(sideIdx){
-  var hi=sideIdx*2, ki=hi+1;
-  var ha=sa[hi], ka=Math.max(0,sa[ki]);
-  var side=sideIdx===0?-1:1;
-  var c=Math.cos(ph.th), s=Math.sin(ph.th);
-  var hx=ph.x+c*(side*HX)-s*HYL;
-  var hy=ph.y+s*(side*HX)+c*HYL;
-  var hatot=ph.th+ha;
-  var kx=hx+UL*Math.sin(hatot);
-  var ky=hy-UL*Math.cos(hatot);
-  var katot=hatot-ka;
-  var fx=kx+LLS*Math.sin(katot);
-  var fy=ky-LLS*Math.cos(katot);
-  return{hx:hx,hy:hy,kx:kx,ky:ky,fx:fx,fy:fy};
+function updateParticles(dt){
+  for(const p of particles){
+    if(!p.visible) continue;
+    p.userData.life -= dt*2.5;
+    if(p.userData.life <= 0){ p.visible=false; continue; }
+    p.userData.vy -= 9.81*dt;
+    p.position.x += p.userData.vx*dt;
+    p.position.y += p.userData.vy*dt;
+    p.position.z += p.userData.vz*dt;
+    if(p.position.y < 0){ p.visible=false; }
+    p.material.opacity = p.userData.life;
+  }
 }
+partMat.transparent = true;
 
-function stepPhys(dt){
-  if(!ph.alive)return;
-  ph.t+=dt;
+// ── Robot builder ─────────────────────────────────────────────────────────────
+let robot = null;
+let torsoMesh = null;
 
-  // --- 1. Servo dynamics (position-controlled, speed & torque limited) ---
-  var torqueUsed=0;
-  for(var i=0;i<4;i++){
-    var err=st[i]-sa[i];
-    var maxd=SMAX*dt;
-    var demand=clamp(err,-maxd,maxd);
-    // Torque required proportional to angular acceleration demand
-    var trq=Math.abs(err/dt)*0.08;
-    if(trq>STRQ) demand*=STRQ/trq; // torque limit
-    sa[i]+=demand;
-    // Physical angle limits: hip +-75 deg, knee 0-100 deg
-    if(i%2===0) sa[i]=clamp(sa[i],-1.31,1.31);
-    else        sa[i]=clamp(sa[i], 0.0, 1.75);
-    torqueUsed+=Math.abs(err);
+function buildRobot(startY){
+  if(robot){
+    robot.bodies.forEach(b=>world.remove(b));
+    robot.meshes.forEach(m=>scene.remove(m));
+    robot.constraints.forEach(c=>world.removeConstraint(c));
   }
 
-  // --- 2. Ground contact forces from both feet ---
-  var Fx=0,Fy=0,Tau=0;
-  for(var s=0;s<2;s++){
-    var leg=fk(s);
-    var pen=-leg.fy; // penetration below y=0
-    if(pen>0.001){
-      // Foot velocity from torso kinematics
-      var rx=leg.fx-ph.x, ry=leg.fy-ph.y;
-      var vfx=ph.vx-ph.om*ry;
-      var vfy=ph.vy+ph.om*rx;
-      // Spring-damper normal force (no pull)
-      var fn=Math.max(0, GK*pen - GB*vfy);
-      // Coulomb friction (velocity-dependent blend for stability)
-      var slip=Math.abs(vfx);
-      var mu=slip>0.05?MU:MU*(slip/0.05);
-      var ff=-mu*fn*Math.sign(vfx);
-      Fx+=ff; Fy+=fn;
-      // Torque about torso CM
-      Tau+=rx*fn - ry*ff;
-    }
+  const bodies = [], meshes = [], constraints = [];
+  const prevFootY = [0,0]; // track foot contact
+
+  function mkBody(mass, shape, px, py, pz){
+    const b = new CANNON.Body({mass});
+    b.addShape(shape);
+    b.position.set(px,py,pz);
+    b.collisionFilterGroup = GRP_ROBOT;
+    b.collisionFilterMask  = GRP_GROUND;
+    b.linearDamping  = 0.05;
+    b.angularDamping = 0.1;
+    world.addBody(b);
+    bodies.push(b);
+    return b;
   }
 
-  // --- 3. Newton's 2nd law on torso ---
-  var ax=Fx/TM;
-  var ay=Fy/TM - G_;
-  var alpha=Tau/TI;
+  function mkMesh(geo, mat){
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    scene.add(m);
+    meshes.push(m);
+    return m;
+  }
 
-  ph.vx+=ax*dt; ph.vx*=Math.pow(0.985,dt*60); // small air drag
-  ph.vy+=ay*dt;
-  ph.om+=alpha*dt; ph.om*=Math.pow(0.90,dt*60);
+  // Torso
+  const tY = startY + D.upperLegLen + D.lowerLegLen + D.footH + 0.02;
+  const torsoBody = mkBody(2.0,
+    new CANNON.Box(new CANNON.Vec3(D.torsoW/2, D.torsoH/2, D.torsoD/2)),
+    0, tY, 0);
+  torsoMesh = mkMesh(new THREE.BoxGeometry(D.torsoW, D.torsoH, D.torsoD), matTorso);
 
-  ph.x+=ph.vx*dt;
-  ph.y+=ph.vy*dt;
-  ph.th+=ph.om*dt;
+  // Head (visual only — attached to torso mesh)
+  const headMesh = mkMesh(new THREE.BoxGeometry(0.11,0.09,0.09), matHead);
+  const eyeL = mkMesh(new THREE.SphereGeometry(0.012,8,8), matEye);
+  const eyeR = mkMesh(new THREE.SphereGeometry(0.012,8,8), matEye);
 
-  // Floor guard for torso CM (catastrophic fall)
-  if(ph.y<0.25){ph.y=0.25;ph.vy=Math.max(0,ph.vy);}
+  // Per-side leg data
+  const sides = [{side:'L',sx:-1},{side:'R',sx:1}];
+  const legBodies = [];
+  const servoTargets = [0,0,0,0]; // [lHip,lKnee,rHip,rKnee] in radians
 
-  // Fall detection
-  if(Math.abs(ph.th)>1.3) ph.alive=false;  // tipped >75 deg
-  if(ph.y<0.42) ph.alive=false;            // torso too low
-}
+  sides.forEach(({side,sx}, si)=>{
+    const hipX = sx * D.hipOffX;
 
-// ============================================================
-//  GENETIC ALGORITHM
-// ============================================================
-function newGene(){
-  return{
-    amp: [0.35+Math.random()*0.65, 0.15+Math.random()*0.55,
-          0.35+Math.random()*0.65, 0.15+Math.random()*0.55],
-    freq:[0.6+Math.random()*1.6,  0.6+Math.random()*1.6,
-          0.6+Math.random()*1.6,  0.6+Math.random()*1.6],
-    phase:[Math.random()*6.28, Math.random()*6.28,
-           Math.random()*6.28+Math.PI, Math.random()*6.28],
-    off: [(Math.random()-.5)*.3, Math.random()*.25,
-          (Math.random()-.5)*.3, Math.random()*.25]
+    // Upper leg body — pivot at top
+    const ulCy = tY + D.hipOffY - D.upperLegLen/2;
+    const upperBody = mkBody(0.3,
+      new CANNON.Cylinder(D.upperLegR, D.upperLegR, D.upperLegLen, 8),
+      hipX, ulCy, 0);
+    const ulMesh = mkMesh(
+      new THREE.CylinderGeometry(D.upperLegR,D.upperLegR,D.upperLegLen,10),
+      matUpper);
+
+    // Lower leg body — pivot at top of lower
+    const llCy = ulCy - D.upperLegLen/2 - D.lowerLegLen/2;
+    const lowerBody = mkBody(0.2,
+      new CANNON.Cylinder(D.lowerLegR, D.lowerLegR, D.lowerLegLen, 8),
+      hipX, llCy, 0);
+    const llMesh = mkMesh(
+      new THREE.CylinderGeometry(D.lowerLegR,D.lowerLegR,D.lowerLegLen,10),
+      matLower);
+
+    // Foot (compound shape on lower leg body — box at bottom)
+    const footBody = mkBody(0.1,
+      new CANNON.Box(new CANNON.Vec3(D.footLen/2, D.footH/2, D.footD/2)),
+      hipX, llCy - D.lowerLegLen/2 - D.footH/2, 0);
+    const ftMesh = mkMesh(
+      new THREE.BoxGeometry(D.footLen, D.footH, D.footD),
+      matFoot);
+
+    // Hip hinge: torso <-> upper leg
+    // Pivot in torso local: (hipOffX, hipOffY, 0)
+    // Pivot in upper local: (0, +upperLegLen/2, 0)
+    const hipC = new CANNON.HingeConstraint(torsoBody, upperBody, {
+      pivotA: new CANNON.Vec3(hipX, D.hipOffY, 0),
+      axisA:  new CANNON.Vec3(0,0,1),
+      pivotB: new CANNON.Vec3(0, D.upperLegLen/2, 0),
+      axisB:  new CANNON.Vec3(0,0,1),
+    });
+    hipC.enableMotor();
+    hipC.setMotorSpeed(0);
+    hipC.setMotorMaxForce(12);
+    world.addConstraint(hipC);
+    constraints.push(hipC);
+
+    // Knee hinge: upper <-> lower
+    const kneeC = new CANNON.HingeConstraint(upperBody, lowerBody, {
+      pivotA: new CANNON.Vec3(0, -D.upperLegLen/2, 0),
+      axisA:  new CANNON.Vec3(0,0,1),
+      pivotB: new CANNON.Vec3(0, D.lowerLegLen/2, 0),
+      axisB:  new CANNON.Vec3(0,0,1),
+    });
+    kneeC.enableMotor();
+    kneeC.setMotorSpeed(0);
+    kneeC.setMotorMaxForce(10);
+    world.addConstraint(kneeC);
+    constraints.push(kneeC);
+
+    // Ankle (fixed — foot rigidly to lower leg)
+    const ankleC = new CANNON.LockConstraint(lowerBody, footBody);
+    world.addConstraint(ankleC);
+    constraints.push(ankleC);
+
+    legBodies.push({upperBody,lowerBody,footBody,ulMesh,llMesh,ftMesh,hipC,kneeC,si});
+    prevFootY[si] = footBody.position.y;
+  });
+
+  robot = {
+    bodies, meshes, constraints,
+    torsoBody, torsoMesh, headMesh, eyeL, eyeR,
+    legBodies, servoTargets,
+    startX: 0,
+    prevFootY: [0,0],
+    lastContact: [0,0],
   };
+  return robot;
 }
 
-function mutate(g){
-  var n=JSON.parse(JSON.stringify(g));
-  for(var j=0;j<4;j++){
-    if(Math.random()<.45) n.amp[j]=Math.max(0.05,n.amp[j]+(Math.random()-.5)*.35);
-    if(Math.random()<.3)  n.freq[j]=Math.max(0.2,n.freq[j]+(Math.random()-.5)*.5);
-    if(Math.random()<.5)  n.phase[j]+=(Math.random()-.5)*1.2;
-    if(Math.random()<.3)  n.off[j]=clamp(n.off[j]+(Math.random()-.5)*.12,-0.5,0.5);
+// ── PD servo controller ───────────────────────────────────────────────────────
+const KP = 60, KD = 4, MAX_TORQUE = 15;
+
+function applyServos(dt){
+  if(!robot) return;
+  const {legBodies, servoTargets} = robot;
+  const axis = new CANNON.Vec3(0,0,1);
+
+  legBodies.forEach(({upperBody,lowerBody,hipC,kneeC,si})=>{
+    const hipIdx  = si*2;
+    const kneeIdx = si*2+1;
+
+    // Hip: angle between torso and upper leg around Z
+    const qRel_hip = robot.torsoBody.quaternion.inverse().mult(upperBody.quaternion);
+    const ang_hip  = 2*Math.atan2(qRel_hip.z, qRel_hip.w);
+    const err_hip  = servoTargets[hipIdx] - ang_hip;
+    const omegaRel_hip = upperBody.angularVelocity.z - robot.torsoBody.angularVelocity.z;
+    const torque_hip = Math.max(-MAX_TORQUE, Math.min(MAX_TORQUE, KP*err_hip - KD*omegaRel_hip));
+    robot.torsoBody.angularVelocity.z -= torque_hip * dt * 0.5;
+    upperBody.angularVelocity.z       += torque_hip * dt * 0.5;
+
+    // Knee
+    const qRel_kn = upperBody.quaternion.inverse().mult(lowerBody.quaternion);
+    const ang_kn  = 2*Math.atan2(qRel_kn.z, qRel_kn.w);
+    const err_kn  = servoTargets[kneeIdx] - ang_kn;
+    const omegaRel_kn = lowerBody.angularVelocity.z - upperBody.angularVelocity.z;
+    const torque_kn = Math.max(-MAX_TORQUE, Math.min(MAX_TORQUE, KP*err_kn - KD*omegaRel_kn));
+    upperBody.angularVelocity.z  -= torque_kn * dt * 0.5;
+    lowerBody.angularVelocity.z  += torque_kn * dt * 0.5;
+  });
+}
+
+// ── GA ────────────────────────────────────────────────────────────────────────
+// Gene = [lHip_amp, lHip_phase, lHip_offset,
+//         lKnee_amp, lKnee_phase, lKnee_offset,
+//         rHip_amp,  rHip_phase,  rHip_offset,
+//         rKnee_amp, rKnee_phase, rKnee_offset,
+//         freq]  — 13 genes
+const GENE_N = 13;
+const POP_N  = 10;
+const TRIAL_T = 4.5;   // seconds per trial
+const STEPS_PER_FRAME = 4;
+const DT = 1/120;
+
+let population = [];
+let fitnesses  = [];
+let generation = 0;
+let curInd     = 0;
+let trialT     = 0;
+let simT       = 0;
+let bestGenes  = null;
+let bestFit    = 0;
+let paused     = false;
+let showingBest = false;
+
+function randGene(){
+  // [amp, phase, offset] per joint, then freq
+  return Array.from({length:GENE_N}, (_,i)=>{
+    if(i%3===0) return Math.random()*0.6+0.1;  // amplitude 0.1-0.7 rad
+    if(i%3===1) return Math.random()*Math.PI*2; // phase
+    if(i%3===2) return (Math.random()-0.5)*0.4; // offset -0.2..0.2 rad
+    return 0;
+  }).concat().map((v,i)=> i===12 ? Math.random()*1.5+0.5 : v); // freq 0.5-2 Hz
+  // fix: re-do properly
+}
+// redo properly
+function randGene2(){
+  const g = [];
+  for(let j=0;j<4;j++){
+    g.push(Math.random()*0.6+0.1);   // amp
+    g.push(Math.random()*Math.PI*2); // phase
+    g.push((Math.random()-0.5)*0.4); // offset
   }
-  return n;
+  g.push(Math.random()*1.5+0.5);    // freq
+  return g;
 }
 
-function cross(a,b){
-  var n=JSON.parse(JSON.stringify(a));
-  for(var j=0;j<4;j++) if(Math.random()<.5){
-    n.amp[j]=b.amp[j];n.freq[j]=b.freq[j];n.phase[j]=b.phase[j];n.off[j]=b.off[j];
+function evalGene(g, t){
+  const freq = g[12];
+  const th = 2*Math.PI*freq*t;
+  for(let j=0;j<4;j++){
+    const amp=g[j*3], ph=g[j*3+1], off=g[j*3+2];
+    robot.servoTargets[j] = off + amp*Math.sin(th + ph);
   }
-  return n;
 }
 
-var pop=Array.from({length:POP},function(){return{gene:newGene(),fit:0};});
-var genNum=0,ti=0,tt=0,bestFit=0,bestGene=null;
+function initPop(){
+  population = Array.from({length:POP_N}, ()=>randGene2());
+  fitnesses  = new Array(POP_N).fill(0);
+  curInd = 0; trialT = 0;
+  buildRobot(0.6);
+  applyServoSnapshot(population[0]);
+}
 
-function evolve(){
-  pop.sort(function(a,b){return b.fit-a.fit;});
-  if(pop[0].fit>bestFit){bestFit=pop[0].fit;bestGene=JSON.parse(JSON.stringify(pop[0].gene));}
-  genNum++;
-  document.getElementById('status').textContent=
-    genNum<=2?'Testing random motor patterns...':
-    bestFit<0.2?'Still figuring out balance...':
-    bestFit<0.8?'Found something — motors learning!':
-    bestFit<2?'Walking attempt! Gen '+genNum:
-    bestFit<5?'Walking! Best: '+bestFit.toFixed(1)+'m — Gen '+genNum:
-    'Blue Fish walks! '+bestFit.toFixed(1)+'m in '+genNum+' gens';
-  var next=[
-    {gene:JSON.parse(JSON.stringify(pop[0].gene)),fit:0},
-    {gene:JSON.parse(JSON.stringify(pop[1].gene)),fit:0}
-  ];
-  for(var i=2;i<POP;i++){
-    var g=Math.random()<.5
-      ?mutate(pop[Math.floor(Math.random()*3)].gene)
-      :mutate(cross(pop[0].gene,pop[1+Math.floor(Math.random()*3)].gene));
-    next.push({gene:g,fit:0});
+function applyServoSnapshot(g){
+  if(robot) robot.servoTargets = g.slice(0,4).map((_,i)=>g[i*3+2]||0);
+}
+
+function breedPop(){
+  // Sort by fitness
+  const idx = fitnesses.map((_,i)=>i).sort((a,b)=>fitnesses[b]-fitnesses[a]);
+  if(fitnesses[idx[0]] > bestFit){
+    bestFit  = fitnesses[idx[0]];
+    bestGenes = population[idx[0]].slice();
   }
-  pop=next;ti=0;tt=0;
-  resetPhys(pop[0].gene);
+  // Top 3 survive, fill rest with crossover + mutation
+  const parents = idx.slice(0,3).map(i=>population[i]);
+  const newPop = parents.map(p=>p.slice());
+  while(newPop.length < POP_N){
+    const pA = parents[Math.floor(Math.random()*parents.length)];
+    const pB = parents[Math.floor(Math.random()*parents.length)];
+    const cut = Math.floor(Math.random()*GENE_N);
+    const child = pA.slice(0,cut).concat(pB.slice(cut));
+    // Mutation
+    for(let i=0;i<GENE_N;i++){
+      if(Math.random()<0.15) child[i] += (Math.random()-0.5)*0.25;
+    }
+    newPop.push(child);
+  }
+  generation++;
+  population = newPop;
+  fitnesses  = new Array(POP_N).fill(0);
+  curInd = 0; trialT = 0;
+  buildRobot(0.6);
 }
 
-// ============================================================
-//  THREE.JS SCENE
-// ============================================================
-var scene=new THREE.Scene();
-scene.background=new THREE.Color(0x030810);
-scene.fog=new THREE.FogExp2(0x030810,0.020);
-var cam=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.1,300);
-cam.position.set(-4,3,5);cam.lookAt(0,1.2,0);
-var ren=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
-ren.setPixelRatio(devicePixelRatio);ren.setSize(innerWidth,innerHeight);
-ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;
+// ── Sync robot meshes from physics ───────────────────────────────────────────
+function syncMeshes(){
+  if(!robot) return;
+  const {torsoBody, torsoMesh, headMesh, eyeL, eyeR, legBodies} = robot;
 
-scene.add(new THREE.AmbientLight(0x1a2a4a,2));
-var sun=new THREE.DirectionalLight(0x9bc8f0,2.5);
-sun.position.set(8,14,6);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
-var rim=new THREE.DirectionalLight(0x2b4f99,1.2);rim.position.set(-8,3,-6);scene.add(rim);
+  // Torso
+  torsoMesh.position.copy(torsoBody.position);
+  torsoMesh.quaternion.copy(torsoBody.quaternion);
 
-var fl=new THREE.Mesh(new THREE.PlaneGeometry(600,600),
-  new THREE.MeshLambertMaterial({color:0x08111f}));
-fl.rotation.x=-Math.PI/2;fl.receiveShadow=true;scene.add(fl);
-scene.add(new THREE.GridHelper(600,200,0x112236,0x0a1a2e));
-for(var mi=1;mi<=40;mi++){
-  var mc=mi%5===0?0xfbbf24:0x1d4ed8;
-  var mk=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.5,8),
-    new THREE.MeshLambertMaterial({color:mc,emissive:mi%5===0?new THREE.Color(0x92400e):new THREE.Color(0)}));
-  mk.position.set(mi*2,0.25,0);scene.add(mk);
+  // Head (visual: sit on top of torso)
+  const hOff = new THREE.Vector3(0, D.torsoH/2+0.05, 0.015);
+  hOff.applyQuaternion(torsoMesh.quaternion);
+  headMesh.position.copy(torsoMesh.position).add(hOff);
+  headMesh.quaternion.copy(torsoMesh.quaternion);
+
+  const eOff = D.torsoD/2+0.01;
+  const eLOff = new THREE.Vector3(-0.028, 0.012, eOff);
+  const eROff = new THREE.Vector3( 0.028, 0.012, eOff);
+  eLOff.applyQuaternion(headMesh.quaternion);
+  eROff.applyQuaternion(headMesh.quaternion);
+  eyeL.position.copy(headMesh.position).add(eLOff);
+  eyeR.position.copy(headMesh.position).add(eROff);
+
+  // Legs
+  legBodies.forEach(({upperBody,lowerBody,footBody,ulMesh,llMesh,ftMesh})=>{
+    ulMesh.position.copy(upperBody.position);
+    ulMesh.quaternion.copy(upperBody.quaternion);
+    llMesh.position.copy(lowerBody.position);
+    llMesh.quaternion.copy(lowerBody.quaternion);
+    ftMesh.position.copy(footBody.position);
+    ftMesh.quaternion.copy(footBody.quaternion);
+  });
+
+  // Foot contact particles
+  legBodies.forEach(({footBody},i)=>{
+    const fy = footBody.position.y;
+    if(fy < 0.04 && robot.prevFootY[i] >= 0.04){
+      spawnParticles(footBody.position.x, 0.01, footBody.position.z);
+    }
+    robot.prevFootY[i] = fy;
+  });
 }
 
-// --- Robot materials ---
-var bfM=new THREE.MeshLambertMaterial({color:0xdce8f8});
-var jM =new THREE.MeshLambertMaterial({color:0x1a56db});
-var eyM=new THREE.MeshLambertMaterial({color:0x60a5fa,emissive:new THREE.Color(0x1e3a8a)});
-var srnM=new THREE.MeshLambertMaterial({color:0x020c18});
-var ftM=new THREE.MeshLambertMaterial({color:0x1e40af});
-var aballM=new THREE.MeshLambertMaterial({color:0x93c5fd,emissive:new THREE.Color(0x3b82f6)});
-
-// --- Torso group (positioned at torso CM) ---
-var robot=new THREE.Group();
-
-var torsoV=new THREE.Mesh(new THREE.BoxGeometry(0.58,0.78,0.38),bfM);
-torsoV.castShadow=true;robot.add(torsoV);
-var srnV=new THREE.Mesh(new THREE.BoxGeometry(0.28,0.18,0.02),srnM);
-srnV.position.set(0,0.12,0.2);torsoV.add(srnV);
-
-var headV=new THREE.Mesh(new THREE.BoxGeometry(0.48,0.48,0.40),bfM);
-headV.position.y=0.63;headV.castShadow=true;robot.add(headV);
-var eyeV=new THREE.Mesh(new THREE.SphereGeometry(0.11,12,12),eyM);
-eyeV.position.set(0.08,0,0.21);headV.add(eyeV);
-var lnsV=new THREE.Mesh(new THREE.TorusGeometry(0.11,0.025,8,16),jM);
-lnsV.position.set(0.08,0,0.21);lnsV.rotation.y=Math.PI/2;headV.add(lnsV);
-var antV=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.38,8),jM);
-antV.position.y=0.43;headV.add(antV);
-var aballV=new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8),aballM);
-aballV.position.y=0.62;headV.add(aballV);
-[-1,1].forEach(function(sx){
-  var sd=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.06,12),jM);
-  sd.rotation.z=Math.PI/2;sd.position.set(sx*0.37,0.1,0);robot.add(sd);
-});
-
-// --- Legs ---
-var legs3=[];
-[-1,1].forEach(function(sx,idx){
-  var hip=new THREE.Group();hip.position.set(sx*0.21,HYL,0);
-  var hd=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.06,12),jM);
-  hd.rotation.z=Math.PI/2;hip.add(hd);
-  var ul=new THREE.Mesh(new THREE.BoxGeometry(0.14,UL,0.14),bfM);
-  ul.position.y=-UL/2;ul.castShadow=true;hip.add(ul);
-  var kne=new THREE.Group();kne.position.y=-UL;
-  var kd=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,0.06,12),jM);
-  kd.rotation.z=Math.PI/2;kne.add(kd);
-  var ll=new THREE.Mesh(new THREE.BoxGeometry(0.11,LLS-0.08,0.11),bfM);
-  ll.position.y=-(LLS-0.08)/2;ll.castShadow=true;kne.add(ll);
-  var ft=new THREE.Mesh(new THREE.BoxGeometry(0.17,0.075,0.28),ftM);
-  ft.position.set(0,-LLS+0.04,0.05);ft.castShadow=true;kne.add(ft);
-  // Contact indicator
-  var ciM=new THREE.MeshLambertMaterial({color:0xef4444,emissive:new THREE.Color(0x7f1d1d)});
-  var ci=new THREE.Mesh(new THREE.SphereGeometry(0.055,8,8),ciM);
-  ci.position.set(0,-LLS+0.0,0.05);kne.add(ci);
-  hip.add(kne);robot.add(hip);
-  legs3.push({hip:hip,kne:kne,ciM:ciM});
-});
-scene.add(robot);
-
-// Fall markers
-var fallM=new THREE.MeshBasicMaterial({color:0xef4444});
-var trail=[];
-function addFallMark(x){
-  var m=new THREE.Mesh(new THREE.SphereGeometry(0.07,6,6),fallM);
-  m.position.set(x,0.07,0.6);scene.add(m);trail.push(m);
-  if(trail.length>60)scene.remove(trail.shift());
+// ── Camera follow ─────────────────────────────────────────────────────────────
+let camTarget = new THREE.Vector3();
+function updateCamera(){
+  if(!robot) return;
+  const tx = robot.torsoBody.position.x;
+  const tz = robot.torsoBody.position.z;
+  camTarget.lerp(new THREE.Vector3(tx,0,tz), 0.04);
+  cam.position.x = camTarget.x;
+  cam.position.z = camTarget.z + 5.5;
+  cam.lookAt(camTarget.x, 0.6, camTarget.z);
 }
 
-// ============================================================
-//  MAIN LOOP
-// ============================================================
-var SIM_SPEED=1;
-function toggleSpd(){
-  SIM_SPEED=SIM_SPEED===1?8:SIM_SPEED===8?20:1;
-  document.getElementById('spdbtn').textContent=
-    SIM_SPEED===1?'Speed Up':SIM_SPEED===8?'Max Speed':'Normal';
+// ── HUD update ────────────────────────────────────────────────────────────────
+let frameCount = 0, lastFpsT = performance.now(), fps = 0;
+const jNames = ['L-Hip','L-Knee','R-Hip','R-Knee'];
+const jColors= ['#38bdf8','#0ea5e9','#7dd3fc','#38bdf8'];
+
+(function buildJoints(){
+  const jl = document.getElementById('jlist');
+  jNames.forEach((n,i)=>{
+    jl.innerHTML += `<div class="jrow">
+      <span class="jlbl">${n}</span>
+      <div class="jtrk"><div class="jfil" id="jf${i}" style="background:${jColors[i]}"></div></div>
+      <span class="jval" id="jv${i}">0°</span>
+    </div>`;
+  });
+})();
+
+function updateHUD(){
+  frameCount++;
+  const now = performance.now();
+  if(now - lastFpsT > 500){
+    fps = Math.round(frameCount*1000/(now-lastFpsT));
+    frameCount=0; lastFpsT=now;
+  }
+  document.getElementById('hGen').textContent = generation;
+  document.getElementById('hBest').textContent = bestFit.toFixed(2)+' m';
+  const cur = robot ? (robot.torsoBody.position.x - robot.startX).toFixed(2) : '0.00';
+  document.getElementById('hCur').textContent = cur+' m';
+  document.getElementById('hFps').textContent = fps;
+
+  // Joint angles
+  if(robot){
+    robot.servoTargets.forEach((t,i)=>{
+      const deg = (t*180/Math.PI).toFixed(0);
+      const pct = Math.max(0,Math.min(100,(t+1.2)/2.4*100));
+      document.getElementById('jf'+i).style.width = pct+'%';
+      document.getElementById('jv'+i).textContent = deg+'°';
+    });
+    // GA progress bar
+    const pct = (trialT/TRIAL_T*100).toFixed(1);
+    document.getElementById('gen-fill').style.width = pct+'%';
+  }
+
+  // Status
+  const st = document.getElementById('status');
+  if(showingBest) st.textContent = `Showing best — ${bestFit.toFixed(2)} m`;
+  else st.textContent = `Gen ${generation} · Individual ${curInd+1}/${POP_N} · t=${trialT.toFixed(1)}s`;
 }
 
-var camX=0;
-var lastMs=performance.now();
+// ── Controls ──────────────────────────────────────────────────────────────────
+function resetSim(){ showingBest=false; initPop(); }
+function togglePause(){ paused=!paused; document.getElementById('pauseBtn').textContent=paused?'Resume':'Pause'; }
+function showBest(){
+  if(!bestGenes){ alert('No best yet — let it run!'); return; }
+  showingBest = true;
+  buildRobot(0.6);
+}
+
+// ── Main loop ─────────────────────────────────────────────────────────────────
+let lastT = performance.now();
 
 function loop(){
   requestAnimationFrame(loop);
-  var now=performance.now(),rawDt=Math.min((now-lastMs)/1000,0.05);
-  lastMs=now;
+  const now = performance.now();
+  let dt = Math.min((now-lastT)/1000, 0.05);
+  lastT = now;
 
-  for(var step=0;step<SIM_SPEED;step++){
-    var dt=rawDt/SIM_SPEED;
-    tt+=dt;
-    geneTargets(pop[ti].gene,tt);
-    stepPhys(dt);
+  if(!paused && robot){
+    for(let s=0;s<STEPS_PER_FRAME;s++){
+      trialT += DT;
+      simT   += DT;
 
-    if(tt>=TSEC||!ph.alive){
-      var fit=Math.max(0, ph.alive?ph.x : ph.x*0.4);
-      pop[ti].fit=fit;
-      if(!ph.alive&&SIM_SPEED===1) addFallMark(ph.x);
-      ti++;
-      if(ti>=POP) evolve();
-      else{tt=0;resetPhys(pop[ti].gene);}
+      if(showingBest){
+        evalGene(bestGenes, trialT);
+      } else {
+        evalGene(population[curInd], trialT);
+      }
+      applyServos(DT);
+      world.step(DT);
+
+      // Terminate fallen robot
+      if(robot.torsoBody.position.y < 0.1){
+        if(!showingBest){
+          fitnesses[curInd] = Math.max(0, robot.torsoBody.position.x - robot.startX);
+          curInd++;
+          if(curInd >= POP_N){ breedPop(); }
+          else { trialT=0; buildRobot(0.6); }
+        } else {
+          trialT=0; buildRobot(0.6);
+        }
+        break;
+      }
+
+      // Trial timeout
+      if(!showingBest && trialT >= TRIAL_T){
+        fitnesses[curInd] = Math.max(0, robot.torsoBody.position.x - robot.startX);
+        curInd++;
+        if(curInd >= POP_N){ breedPop(); }
+        else { trialT=0; buildRobot(0.6); }
+        break;
+      }
     }
   }
 
-  // --- Sync Three.js to physics ---
-  robot.position.set(ph.x, ph.y, 0);
-  robot.rotation.z = -ph.th;
-
-  legs3[0].hip.rotation.x = sa[0];
-  legs3[0].kne.rotation.x =-Math.max(0,sa[1]);
-  legs3[1].hip.rotation.x = sa[2];
-  legs3[1].kne.rotation.x =-Math.max(0,sa[3]);
-
-  // Contact indicator colours
-  for(var s=0;s<2;s++){
-    var leg=fk(s);
-    var ct=leg.fy<0.02;
-    legs3[s].ciM.color.setHex(ct?0x22c55e:0xef4444);
-    legs3[s].ciM.emissive.setHex(ct?0x166534:0x7f1d1d);
-  }
-
-  // --- HUD ---
-  document.getElementById('dist').textContent=ph.x.toFixed(2);
-  document.getElementById('trial').textContent=(ti+1)+'/'+POP;
-  document.getElementById('gen').textContent=genNum;
-  document.getElementById('best').textContent=bestFit.toFixed(2);
-  document.getElementById('tilt').textContent=deg(ph.th);
-  document.getElementById('upt').textContent=tt.toFixed(1);
-  document.getElementById('fallst').textContent=ph.alive?'OK':'FALLEN';
-  document.getElementById('fallst').style.color=ph.alive?'#22c55e':'#ef4444';
-
-  // --- Joint panel ---
-  var maxdeg=[75,100,75,100];
-  for(var i=0;i<4;i++){
-    var d=deg(sa[i]);
-    document.getElementById('a'+i).textContent=d+'&#176;';
-    var pct=i%2===0?(50+d/maxdeg[i]*50):(d/maxdeg[i]*100);
-    document.getElementById('j'+i).style.width=clamp(pct,0,100)+'%';
-    // Red if near limit
-    var near=Math.abs(d)>maxdeg[i]*0.85;
-    document.getElementById('j'+i).style.background=near?'#ef4444':'#3b82f6';
-  }
-
-  // Antenna blink
-  aballM.emissive.lerpColors(
-    new THREE.Color(0x1e3a8a),new THREE.Color(0x93c5fd),
-    0.5+0.5*Math.sin(now*0.004));
-
-  // Camera follow
-  camX+=(ph.x-camX)*0.04;
-  cam.position.x=camX-4;
-  cam.position.y=2.5+ph.y*0.3;
-  cam.lookAt(camX,ph.y+0.4,0);
-
-  ren.render(scene,cam);
+  syncMeshes();
+  updateParticles(dt);
+  updateCamera();
+  updateHUD();
+  renderer.render(scene, cam);
 }
 
-// Sync real hardware servos
-function syncReal(){
-  var angles=sa.map(function(a){return Math.round(a*57.3);});
-  fetch('/servos',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({angles:angles})}).catch(function(){});
-}
-
-window.addEventListener('resize',function(){
-  cam.aspect=innerWidth/innerHeight;
-  cam.updateProjectionMatrix();
-  ren.setSize(innerWidth,innerHeight);
-});
-
-resetPhys(pop[0].gene);
+// ── Boot ──────────────────────────────────────────────────────────────────────
+document.getElementById('status').textContent = 'Initialising...';
+initPop();
+document.getElementById('status').textContent = 'Evolving gait...';
 loop();
-</script></body></html>""")
+</script>
+</body></html>""")
 
     def _chat_page(self):
         self._send_html("""<!DOCTYPE html>
