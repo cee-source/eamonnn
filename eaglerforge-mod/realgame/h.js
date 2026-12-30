@@ -7,3 +7,4 @@ module.exports=async function(){
  const shot=async n=>{await page.screenshot({path:'/tmp/shots/'+n+'.png'});return '/tmp/shots/'+n+'.png'};
  return {...B,tail,cmd,shot,sleep};
 };
+module.exports.rdInv=`(()=>{const U=x=>{try{return x==null?null:typeof x==='string'?x:String(ModAPI.util.unstr(x.getRef?x.getRef():x))}catch(e){return 'ERR'}};const p=ModAPI.server.serverConfigManager.playerEntityList.get(0);const o=[];for(let i=0;i<9;i++){const s=p.inventory.getStackInSlot(i);if(s){const t=s.getTagCompound();o.push([i,U(s.getUnlocalizedName()),s.getItemDamage(),s.stackSize,t?U(t.toString()):''])}}return JSON.stringify(o)})()`;

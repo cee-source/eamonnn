@@ -1,0 +1,12 @@
+(async()=>{const H=await require('./h.js')();const {page,sleep,cmd,wev}=H;
+ console.log(await wev(`(()=>{const Hk=ModAPI.hooks.methods;if(self.__dmgHook)return 'already';self.__dmgHook=1;self.__dmg=[];
+  for(const k of ['nme_EntityLivingBase_attackEntityFrom','nme_EntityLivingBase_damageEntity']){const o=Hk[k];Hk[k]=function($this,a,b){try{self.__dmg.push([k.slice(4),(a&&a.$value!==undefined)?a.$value:a,b,($this.constructor&&$this.constructor.name)||''])}catch(e){}return o.apply(this,arguments)}}return 'hooked'})()`));
+ await cmd('/gamerule doMobSpawning false'); await cmd('/difficulty 1');
+ await cmd('/summon Zombie 12.5 71 -2.5 {NoAI:1b,PersistenceRequired:1b}',2500);
+ await page.evaluate(()=>{ModAPI.player.rotationYaw=-90;ModAPI.player.rotationPitch=0;ModAPI.player.inventory.currentItem=0}); await sleep(800);
+ console.log(await page.evaluate(()=>{const o=ModAPI.mc.objectMouseOver;return o&&o.entityHit?'entity':'no entity'}));
+ await H.shot('s3e'); 
+ await page.mouse.move(400,225); await page.mouse.click(400,225); await sleep(1500);
+ console.log(JSON.stringify(await wev('JSON.stringify(self.__dmg)')));
+ console.log(JSON.stringify(await H.tail(3)));
+ process.exit(0)})();
