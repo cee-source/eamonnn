@@ -625,6 +625,13 @@
           ev.preventDefault = true;
         } catch (e7) { /* no reply: the client says "no answer" */ }
       });
+      /* a word that is only digits (a loop, not a regular expression: a dollar sign would be the only one in the text that goes into the worker) */
+      function allDigits(a) {
+        var i;
+        if (!a.length) return false;
+        for (i = 0; i < a.length; i++) if (a.charAt(i) < "0" || a.charAt(i) > "9") return false;
+        return true;
+      }
       /* /brewstep [number|max|default]: the levels each Fermented Glowstone adds. 1 to 127 (a potion's level stops at 128: amplifier 127); max = 127, so that one piece takes any potion to the top; default = 16.
          It counts for every round that ends afterwards. The state lives in this server worker: a new world starts with the default. */
       ModAPI.addEventListener("processcommand", function (ev) {
@@ -635,7 +642,7 @@
           if (parts[0] !== "brewstep" || parts.length > 2) return;
           arg = parts[1];
           if (arg !== undefined) {
-            n = arg === "max" ? MAXAMP : arg === "default" ? (spec.step || 16) : (/^[0-9]+$/.test(arg) ? parseInt(arg, 10) : 0);
+            n = arg === "max" ? MAXAMP : arg === "default" ? (spec.step || 16) : (allDigits(arg) ? parseInt(arg, 10) : 0);
             if (n >= 1 && n <= MAXAMP) st.step = n; else n = 0;
           }
           line = arg !== undefined && !n ?

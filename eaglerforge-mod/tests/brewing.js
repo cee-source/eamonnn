@@ -200,6 +200,7 @@ const ROUND = M.ROUND_TICKS, SPEC = { maxAmp: M.MAX_AMP, round: M.ROUND_TICKS, d
 {
   assert.deepStrictEqual([1, 2, 3, 4, 5, 9, 10, 14, 40, 49, 90, 128, 400, 3999].map(M.roman), ['I', 'II', 'III', 'IV', 'V', 'IX', 'X', 'XIV', 'XL', 'XLIX', 'XC', 'CXXVIII', 'CD', 'MMMCMXCIX']); ['x', 0, -1, 4000, NaN].forEach(v => assert.strictEqual(M.roman(v), String(v)));
   const src = M.serverSource(); assert.ok(!/[\\`]/.test(src) && src.indexOf('//') < 0 && src.indexOf('\u00a7') < 0, 'no backslash, backtick, two slashes or section sign in the text that goes into the worker');
+  assert.ok(src.indexOf('$') < 0 && src.indexOf('</') < 0 && src.indexOf('<!--') < 0 && src.indexOf('-->') < 0, 'no dollar sign or markup in the text that goes into the worker: the injector pastes it into a page, and v7/v8 (which worked there) had none');
   assert.ok(/"round":400/.test(src) && /"maxAmp":127/.test(src));
   // it runs on its own, outside everything else in the file (a variable from outside would be a ReferenceError that the function swallows: nothing would be hooked)
   const w = server(); const ctx = vm.createContext({ ModAPI: w.api, console }); vm.runInContext(src, ctx);
