@@ -172,7 +172,9 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   assert.deepStrictEqual(m.missingFor({ a: 8 }, { a: 5 }), ['3 more a (have 5, need 8)']);
   m.RECIPES.forEach(r => { const g = m.giveCommand(r, 64); assert.ok(g.ok && g.len <= 100 && g.cmd.indexOf(SEC) < 0, r.key + ' give command: ' + g.cmd + ' ' + g.len); });
   assert.ok(/Sharpness|ench:\[\{id:16,lvl:36\}\]/.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'sword fallback = sharpness 36 on a golden sword (1.8: 5 + 36 x 1.25 = 50)');
-  assert.ok(/^\/give @p 283 /.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'the sword is a golden sword (id 283)');
+  assert.ok(/^\/give @p golden_sword /.test(m.giveCommand(m.findRecipe('sword'), 1).cmd), 'the sword is a golden sword, named by its NAME: this game does not take numeric ids in /give');
+  // MEASURED in the real game: "/give @p 353 3 0 {...}" answers "There is no such item with name minecraft:353". No /give command may carry a number where the item goes.
+  m.RECIPES.forEach(r => { [1, 2, 64].forEach(n => { const g = m.giveCommand(r, n); assert.ok(/^\/give @p [a-z_]+ \d+ \d+ \{/.test(g.cmd) && !/^\/give @p \d/.test(g.cmd), r.key + ' names its item: ' + g.cmd); }); });
   const src = m.serverSource(m.makeSpec());
   assert.ok(!/[\\`]/.test(src) && src.indexOf('//') < 0 && src.indexOf(SEC) < 0, 'server code has no backslash, backtick, line comment or section sign');
   assert.ok(new vm.Script(src), 'server code parses');
@@ -183,7 +185,7 @@ const count = (g, name) => g.client.inv.reduce((a, s) => a + (s && s.item.name =
   const g = boot();
   assert.strictEqual(g.client.recipes.length, 54, 'client registered 12 recipes at load');
   assert.strictEqual(g.client.api.dedicatedServer._data.length, 1, 'server code queued once');
-  assert.ok(g.banners.some(b => /Redsteel v20 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
+  assert.ok(g.banners.some(b => /Redsteel v21 loaded\. Type \/forge/.test(b.text) && /2e7d32/.test(b.css)), 'green banner');
   g.startServer();
   assert.strictEqual(g.server.recipes.length, 54, 'server registered 12 recipes (bootstrap then serverstart fire: no duplicates)');
   vm.runInContext(g.client.api.dedicatedServer._data[0] || g.mod.serverSource(g.mod.makeSpec()), g.serverCtx());
@@ -292,7 +294,7 @@ function failCase(label, o, rx, extra) {
   const give = g.client.sent.find(c => /^\/give /.test(c));
   assert.ok(give, label + ': path B /give was sent: ' + says);
   assert.ok(give.length <= 100 && give.indexOf(SEC) < 0, label + ': ' + give);
-  assert.ok(/\/give @p 283 1 0 \{display:\{Name:"Redsteel Sword"\},ench:\[\{id:16,lvl:36\}\]/.test(give), label + ': sword fallback is golden sword + Sharpness 36: ' + give);
+  assert.ok(/\/give @p golden_sword 1 0 \{display:\{Name:"Redsteel Sword"\},ench:\[\{id:16,lvl:36\}\]/.test(give), label + ': sword fallback is golden sword + Sharpness 36: ' + give);
   assert.ok(/texture pack/.test(says) && /Sharpness 36/.test(says), label + ': chat says plainly it is a golden sword that is red only with the pack: ' + says);
   assert.ok(rx.test(says), label + ': names the failing step. Got: ' + says);
   assert.ok(g.client.sent.indexOf('/clear @p netherbrick 0 2') >= 0, label + ': ingredients still taken after path B');
@@ -347,7 +349,7 @@ failCase('server ignores the packet', { ignorePacket: true }, /never put the ite
 {
   const g = boot(); g.startServer(); g.tick(100);
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  ['REDSTEEL REPORT v20', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 54 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
+  ['REDSTEEL REPORT v21', 'RECIPES: crafting recipes registered: yes', 'server inject: queued', 'server probe: answered - Redsteel server check: 54 recipes registered', 'GAME MODE reading', 'INVENTORY reading: yes',
     'CHAT reading: yes (chat lines)', 'API STEPS', 'OK     ShapedRecipes constructor', 'LAST /forge RESULTS', 'COMMANDS SENT', 'GAME REPLY LINES'].forEach(s => assert.ok(rep.indexOf(s) >= 0, 'report has "' + s + '":\n' + rep));
   assert.ok(rep.length < 3500, 'report is compact: ' + rep.length);
   // leaving the world re-queues the server code for the next world (the Injector empties its list after each launch)
@@ -401,9 +403,9 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(hooks.nlev_EaglercraftUUID_hashCode({ most: 5n, least: 3n }), 6, 'good UUID: the normal answer');
   // 4. the older copy is detected and reported
   g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v20/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v21/.test(t)).pop();
   assert.ok(v && /older copy loaded: YES/.test(v) && /crash guard installed/.test(v), 'version line: ' + v);
-  assert.ok(g.banners.some(b => /Redsteel v20 loaded/.test(b.text)), 'v3 banner');
+  assert.ok(g.banners.some(b => /Redsteel v21 loaded/.test(b.text)), 'v3 banner');
   assert.ok(g.banners.some(b => /OLDER Redsteel is loaded too/.test(b.text) && /c62828|d32f2f|c0392b|b71c1c|e53935|f44336|red|#c|#d|#b/i.test(b.css) || /OLDER Redsteel is loaded too/.test(b.text)), 'warning banner');
   g.tick(70);
   assert.ok(g.plain().some(t => /OLDER Redsteel mod is loaded too/.test(t)), 'in-game chat warning');
@@ -419,15 +421,15 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(late.map.UUIDMost.type, 'int', 'late old recipe repaired by the periodic scan');
   // 7. the report says it all
   g.type('/forge report'); const rep = g.panels[g.panels.length - 1];
-  assert.ok(/REDSTEEL REPORT v20/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
+  assert.ok(/REDSTEEL REPORT v21/.test(rep) && /CRASH GUARD \(UUID hash\): (installed|already installed)/.test(rep) && /OLDER COPY LOADED: YES/.test(rep), rep.split('\n').slice(0, 3).join(' | '));
   console.log('v15: older copy -> own recipes registered, old recipes repaired (client + server), guard installed, warning shown: ok');
 }
 // the guard is optional: a game without that hook still loads, and the report says so
 {
   const g = boot({}); g.tick(3); g.type('/forge version');
-  const v = g.plain().filter(t => /Redsteel v20/.test(t)).pop();
+  const v = g.plain().filter(t => /Redsteel v21/.test(t)).pop();
   assert.ok(v && /crash guard unavailable/.test(v) && /older copy loaded: no/.test(v), v);
-  assert.ok(g.banners.some(b => /Redsteel v20 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
+  assert.ok(g.banners.some(b => /Redsteel v21 loaded/.test(b.text) && /2e7d32/.test(b.css)), 'green when no older copy');
   console.log('v15: clean game: green banner, guard "unavailable" without the hook: ok');
 }
 // ================================================================ v7: the red tint (no texture pack needed), two independent hooks
@@ -584,7 +586,7 @@ console.log('REDSTEEL TEST: PASSED');
   m.RECIPES.forEach(r => { const c = m.giveCommand(r, 1); assert.ok(c.ok && c.len <= 100, r.key + ' /give fits: ' + c.cmd + ' ' + c.len); if (/ench:/.test(c.cmd)) { sharp++; assert.strictEqual(r.key, 'sword'); } });
   assert.strictEqual(sharp, 1);
   // all ids used by the /give fallback exist
-  ['iron_shovel', 'iron_axe', 'iron_hoe'].forEach(n => assert.ok(m.giveCommand(m.findRecipe(n.replace('iron_', '')), 1).cmd.indexOf('/give @p ' + { iron_shovel: 256, iron_axe: 258, iron_hoe: 292 }[n]) === 0, n + ' id'));
+  ['iron_shovel', 'iron_axe', 'iron_hoe'].forEach(n => assert.ok(m.giveCommand(m.findRecipe(n.replace('iron_', '')), 1).cmd.indexOf('/give @p ' + n + ' ') === 0, n + ' is named'));
   console.log('v18: 15 products, none enchanted (nothing shimmers), tools are iron items, bow is a bow, all unbreakable, server too, /give fallback fits: ok');
 }
 // ================================================================ v11: the Redsteel Pickaxe (iron, red, no enchantments) and its Haste while held
@@ -700,7 +702,7 @@ console.log('REDSTEEL TEST: PASSED');
   const m = require(FILE), rec = m.findRecipe('block');
   // the pure side: 9 ingots, smooth red sandstone (block 179, damage 2), the marker, a /give fallback that fits
   assert.deepStrictEqual(m.costOf(rec), { netherbrick: 9 }); assert.deepStrictEqual(rec.rows, ['III', 'III', 'III']); assert.strictEqual(rec.out.base, 'red_sandstone'); assert.strictEqual(rec.out.meta, 2, 'smooth'); assert.notStrictEqual(rec.out.base, 'redstone_block', 'a placed Redsteel Block must not be a redstone block'); assert.strictEqual(rec.out.marker, 'RedsteelBlock');
-  const gv = m.giveCommand(rec, 1); assert.strictEqual(gv.cmd, '/give @p 179 1 2 {display:{Name:"Redsteel Block"},RedsteelBlock:1b}'); assert.ok(gv.ok && gv.len <= 100 && gv.cmd.indexOf(SEC) < 0); assert.deepStrictEqual(gv.dropped, []);
+  const gv = m.giveCommand(rec, 1); assert.strictEqual(gv.cmd, '/give @p red_sandstone 1 2 {display:{Name:"Redsteel Block"},RedsteelBlock:1b}'); assert.ok(gv.ok && gv.len <= 100 && gv.cmd.indexOf(SEC) < 0); assert.deepStrictEqual(gv.dropped, []);
   assert.deepStrictEqual(m.clearCommands(m.costTimes(rec, 2)), ['/clear @p netherbrick 0 18']);
   const spec = m.makeSpec().find(x => x.key === 'block'); assert.deepStrictEqual(spec.ing, { I: 'netherbrick' }); assert.strictEqual(spec.out.marker, 'RedsteelBlock'); assert.strictEqual(spec.out.count, 1); assert.deepStrictEqual([spec.out.base, spec.out.meta], ['red_sandstone', 2]);
   // no other recipe has the same shape (a full 3 x 3 of one item), and no recipe turns a redstone block back into ingots (vanilla already makes redstone dust from it; recipes ignore NBT)
@@ -830,8 +832,8 @@ console.log('REDSTEEL TEST: PASSED');
   assert.deepStrictEqual(m.costOf(m.findRecipe('fermented')), { slime_ball: 1, glowstone_dust: 1 }); [1, 2, 7, 13].forEach(n => assert.strictEqual(m.findRecipe('fermented_' + n), null, 'the other layouts are not products'));
   g.type('/forge'); const lines = g.plain(); assert.ok(lines.some(l => / fermented: 1 slime_ball, 1 glowstone_dust {2}\[SG\]/.test(l)), lines.join('|')); assert.ok(!lines.some(l => /fermented_\d/.test(l)), 'the other layouts are not listed');
   assert.ok(lines.some(l => /Fermented Glowstone \(slimeball \+ glowstone dust\).*Glowstone adds 16 levels per piece \(stack them, a whole stack is used in one round, up to level 128: \/brewstep changes the 16\)/.test(l)), 'the listing says what it is for');
-  // the /give fallback (numeric id of sugar), within 100 characters, no section sign
-  const c = m.giveCommand(m.findRecipe('fermented'), 2); assert.ok(c.ok && c.len <= 100 && c.cmd.indexOf(SEC) < 0); assert.strictEqual(c.cmd, '/give @p 353 2 0 {display:{Name:"Fermented Glowstone"},FermentedGlowstone:1b}');
+  // the /give fallback (the NAME of sugar), within 100 characters, no section sign
+  const c = m.giveCommand(m.findRecipe('fermented'), 2); assert.ok(c.ok && c.len <= 100 && c.cmd.indexOf(SEC) < 0); assert.strictEqual(c.cmd, '/give @p sugar 2 0 {display:{Name:"Fermented Glowstone"},FermentedGlowstone:1b}');
   // the unknown shapes are never "ingredients" of the costs listing: the inventory scan reads slime_ball and glowstone_dust too
   assert.ok(m.RECIPES.filter(r => r.hidden).length === 39 && m.RECIPES.filter(r => !r.hidden).length === 15, 'three listed fermented products and 13 more layouts of each that are not listed');
   assert.strictEqual(m.RECIPES.length, 54);
@@ -891,7 +893,7 @@ console.log('REDSTEEL TEST: PASSED');
   assert.deepStrictEqual(m.clearCommands(m.costOf(m.findRecipe('fermentedlapis'))), ['/clear @p slime_ball 0 1', '/clear @p dye 4 1'], 'lapis is cleared by its damage value: other dyes stay in your pocket');
   assert.deepStrictEqual(m.clearCommands(m.costOf(m.findRecipe('fermentedredstone'))), ['/clear @p slime_ball 0 1', '/clear @p redstone 0 1']);
   assert.deepStrictEqual(m.missingFor({ 'dye:4': 2, slime_ball: 1 }, { 'dye:4': 1, slime_ball: 1 }), ['1 more lapis lazuli (have 1, need 2)']);
-  assert.strictEqual(m.giveCommand(m.findRecipe('fermentedlapis'), 1).cmd, '/give @p 351 1 4 {display:{Name:"Fermented Lapis"},FermentedLapis:1b}'); assert.strictEqual(m.giveCommand(m.findRecipe('fermentedredstone'), 3).cmd, '/give @p 353 3 0 {display:{Name:"Fermented Redstone"},FermentedRedstone:1b}');
+  assert.strictEqual(m.giveCommand(m.findRecipe('fermentedlapis'), 1).cmd, '/give @p dye 1 4 {display:{Name:"Fermented Lapis"},FermentedLapis:1b}'); assert.strictEqual(m.giveCommand(m.findRecipe('fermentedredstone'), 3).cmd, '/give @p sugar 3 0 {display:{Name:"Fermented Redstone"},FermentedRedstone:1b}');
   [1, 2, 7, 13].forEach(n => { assert.strictEqual(m.findRecipe('fermentedlapis_' + n), null); assert.strictEqual(m.findRecipe('fermentedredstone_' + n), null); });
   g.type('/forge'); const lines = g.plain(); assert.ok(lines.some(l => / fermentedredstone: 1 slime_ball, 1 redstone {2}\[SG\]/.test(l))); assert.ok(lines.some(l => / fermentedlapis: 1 slime_ball, 1 lapis lazuli {2}\[SG\]/.test(l)), lines.join('|')); assert.ok(!lines.some(l => /fermented\w*_\d/.test(l)), 'no hidden layouts');
   assert.ok(lines.some(l => /Fermented Glowstone \(slimeball \+ glowstone dust\), Fermented Redstone \(slimeball \+ redstone\), Fermented Lapis \(slimeball \+ lapis lazuli\).*\/forge fermentedlapis.*Redstone makes its duration as long as the game can count \(about 1,988 days\).*Lapis sets the enchantments you get to 32767, and Sharpness, Smite and Bane of Arthropods to 2147483647.*\/brewlimits off/.test(l)), 'the listing explains the three');
@@ -915,4 +917,4 @@ console.log('REDSTEEL TEST: PASSED');
   assert.strictEqual(draw(stack('Lapis Lazuli', I.dye)), -1, 'a plain lapis that carries NBT but another name is left alone'); assert.strictEqual(draw(stack('Fermented Soup', I.sugar)), -1);
   console.log('v18: paint: Fermented Glowstone lime, Redstone crimson, Lapis teal (draw and colour hook), Redsteel red, others untouched: ok');
 }
-console.log('REDSTEEL v20 TESTS: PASSED');
+console.log('REDSTEEL v21 TESTS: PASSED');
