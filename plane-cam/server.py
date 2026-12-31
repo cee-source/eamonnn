@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Drone camera: serves a live MJPEG video page from the Pi Zero itself.
+"""Plane camera: serves a live MJPEG video page from the Pi Zero itself.
 
-Open  http://<pi-zero-ip>:8000  (or http://dronecam.local:8000) in any browser
+Open  http://<pi-zero-ip>:8000  (or http://planecam.local:8000) in any browser
 on the same Wi-Fi. No other computer is needed.
 
 Needs Raspberry Pi OS (Bookworm) with:  sudo apt install -y python3-picamera2
@@ -23,13 +23,13 @@ FPS = 24
 PAGE = b"""<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Drone Cam</title>
+<title>Plane Cam</title>
 <style>
  body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center}
  img{width:100%;max-width:960px;height:auto;background:#000}
  h1{font-size:1.1rem;margin:.6rem}
 </style></head>
-<body><h1>Drone Cam</h1><img src="/stream.mjpg" alt="live video"></body></html>
+<body><h1>Plane Cam</h1><img src="/stream.mjpg" alt="live video"></body></html>
 """
 
 
