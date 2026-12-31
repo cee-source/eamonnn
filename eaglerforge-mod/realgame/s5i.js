@@ -1,0 +1,10 @@
+(async()=>{const H=await require('./h.js')();const {page,sleep,cmd,wev}=H;
+ await cmd('/effect @p clear'); await cmd('/clear @p'); await cmd('/give @p potion 1 8201'); await page.evaluate(()=>{ModAPI.player.inventory.currentItem=0}); await sleep(400);
+ await cmd('/brewlevel 1000000',2000);
+ await page.mouse.move(400,225); await page.mouse.down({button:'right'}); await sleep(2300); await page.mouse.up({button:'right'}); await sleep(1500);
+ console.log('attr after drinking (cap already lifted in the worker):',await wev(`(()=>{const p=ModAPI.server.serverConfigManager.playerEntityList.get(0);const S=ModAPI.reflect.getClassById("net.minecraft.entity.SharedMonsterAttributes");const ad=S.staticVariables.attackDamage;return p.getEntityAttribute(ad).getAttributeValue()})()`));
+ await cmd('/kill @e[type=Zombie]'); await sleep(500);
+ await cmd('/summon Zombie 12.5 71 -2.5 {NoAI:1b,Health:100f}',2500); await wev('self.__dmg2.length=0');
+ await page.evaluate(()=>{ModAPI.player.rotationYaw=-90;ModAPI.player.rotationPitch=0;ModAPI.player.posY;ModAPI.player.inventory.currentItem=5}); await sleep(500);
+ console.log('pos',await page.evaluate(()=>[ModAPI.player.posX,ModAPI.player.posY,ModAPI.player.posZ]));
+ process.exit(0)})();

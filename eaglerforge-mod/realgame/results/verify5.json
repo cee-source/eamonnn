@@ -1,0 +1,29 @@
+{
+ "after_kill": [],
+ "c_nbt_readback": {
+  "ownerUUIDinNBT": false,
+  "ownerEmpty": false,
+  "tameFlagsSeen": [],
+  "client": [
+   {
+    "x": -175.7,
+    "z": 278.1,
+    "tamed": 0,
+    "owner": ""
+   }
+  ]
+ },
+ "d_vanilla_taming_AI_on": {
+  "clicks": 20,
+  "crosshairOnKitten": 0,
+  "tamed": false,
+  "ocelots": [
+   {
+    "x": -189.3,
+    "z": 278.5,
+    "tamed": 0,
+    "owner": ""
+   }
+  ]
+ }
+}

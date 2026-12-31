@@ -1,0 +1,1689 @@
+{
+ "cases": [
+  "1 leaping I + 3 dust",
+  "2 water bottle + 1 dust",
+  "3 awkward + 1 dust",
+  "4 regeneration + redstone",
+  "5 fire resistance + 2 dust",
+  "6 splash regeneration + 2 dust",
+  "7 three leaping + 1 dust",
+  "8 amplifier-127 custom regen + 1 dust"
+ ],
+ "rows": [
+  {
+   "t": 0,
+   "d": {
+    "158,251": {
+     "bt": 230,
+     "o": [
+      [
+       8203,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       3,
+       ""
+      ]
+     ]
+    },
+    "160,251": {
+     "bt": 245,
+     "o": [
+      [
+       0,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 275,
+     "o": [
+      [
+       8193,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "166,251": {
+     "bt": 296,
+     "o": [
+      [
+       8195,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       2,
+       ""
+      ]
+     ]
+    },
+    "168,251": {
+     "bt": 305,
+     "o": [
+      [
+       16385,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       2,
+       ""
+      ]
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 10,
+   "d": {
+    "158,251": {
+     "bt": 30,
+     "o": [
+      [
+       8203,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       3,
+       ""
+      ]
+     ]
+    },
+    "160,251": {
+     "bt": 45,
+     "o": [
+      [
+       0,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 75,
+     "o": [
+      [
+       8193,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "166,251": {
+     "bt": 96,
+     "o": [
+      [
+       8195,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       2,
+       ""
+      ]
+     ]
+    },
+    "168,251": {
+     "bt": 105,
+     "o": [
+      [
+       16385,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       2,
+       ""
+      ]
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 20,
+   "d": {
+    "158,251": {
+     "bt": 236,
+     "o": [
+      [
+       8235,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       2,
+       ""
+      ]
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 296,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 2\"]},CustomPotionEffects:[0:{Amplifier:1b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "168,251": {
+     "bt": 311,
+     "o": [
+      [
+       16417,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 30,
+   "d": {
+    "158,251": {
+     "bt": 36,
+     "o": [
+      [
+       8235,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       2,
+       ""
+      ]
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 96,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 2\"]},CustomPotionEffects:[0:{Amplifier:1b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "168,251": {
+     "bt": 111,
+     "o": [
+      [
+       16417,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 40,
+   "d": {
+    "158,251": {
+     "bt": 236,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 50,
+   "d": {
+    "158,251": {
+     "bt": 36,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 60,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 70,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 80,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 90,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 100,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 110,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 120,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  },
+  {
+   "t": 130,
+   "d": {
+    "158,251": {
+     "bt": 0,
+     "o": [
+      [
+       8235,
+       1,
+       "{display:{Lore:[0:\"Level 4\"]},CustomPotionEffects:[0:{Amplifier:3b,Duration:1800,Ambient:0b,Id:8b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "160,251": {
+     "bt": 0,
+     "o": [
+      [
+       32,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "162,251": {
+     "bt": 0,
+     "o": [
+      [
+       16,
+       1,
+       ""
+      ],
+      null,
+      null,
+      [
+       0,
+       1,
+       ""
+      ]
+     ]
+    },
+    "164,251": {
+     "bt": 0,
+     "o": [
+      [
+       8257,
+       1,
+       ""
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "166,251": {
+     "bt": 0,
+     "o": [
+      [
+       8227,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:3600,Ambient:0b,Id:12b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "168,251": {
+     "bt": 0,
+     "o": [
+      [
+       16417,
+       1,
+       "{display:{Lore:[0:\"Level 3\"]},CustomPotionEffects:[0:{Amplifier:2b,Duration:338,Ambient:0b,Id:10b}]}"
+      ],
+      null,
+      null,
+      null
+     ]
+    },
+    "170,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "172,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "174,251": {
+     "bt": 0,
+     "o": [
+      null,
+      null,
+      null,
+      null
+     ]
+    }
+   }
+  }
+ ],
+ "brewcheck": [
+  "last scan: bottles 16:no effect | empty | empty; last round: slot 0 now level 4",
+  "effects read via PotionHelper.getPotionEffects(meta, 0); items recognised by unlocalized names",
+  "update calls 38584 (stands seen 17), rounds 9, potions raised 9, potions at the top in the last scan 0",
+  "Brewing+ server check: hooked nmt_TileEntityBrewingStand_update"
+ ],
+ "workerBrewLogs": []
+}

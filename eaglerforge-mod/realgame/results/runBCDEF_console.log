@@ -1,0 +1,251 @@
+boot try 1: in world after 121.422 s
+settle 41.1 [ 26.2 ]
+settle 31.1 [ 24.6 ]
+settle 31 [ 27.3 ]
+settle 31.9 [ 26.6 ]
+settle 30.1 [ 24.3 ]
+settle 33.3 [ 43.1 ]
+settle 30.9 [ 23.4 ]
+settle 29.5 [ 23 ]
+settle 29 [ 19.9 ]
+settle 33.1 [ 24.9 ]
+{
+ "wall": 43.888,
+ "finished": 40.888,
+ "raf": {
+  "n": 869,
+  "p50": 45.200000000186265,
+  "p95": 63.80000000074506,
+  "max": 238.3999999994412,
+  "meanHz": 21.639517548452176
+ },
+ "upd": {
+  "n": 803,
+  "p50": 48.59999999962747,
+  "p95": 72.79999999981374,
+  "max": 173.8999999994412,
+  "meanHz": 19.993817373181173
+ },
+ "main": {
+  "busy": 40,
+  "cats": {
+   "native/program (WebGL, GC-less natives)": 523,
+   "other game code": 5361,
+   "entities / rendering other": 2235,
+   "lighting": 71,
+   "GC": 143,
+   "Java long arithmetic (TeaVM Long_*)": 6595,
+   "TeaVM runtime ($rt_*)": 734,
+   "idle": 25939,
+   "packets / network": 207,
+   "meshing / chunk render": 1051,
+   "mod JS (realm/redsteel)": 50,
+   "block placing / world": 331
+  }
+ },
+ "chat": [
+  "Building a Sky Gate and realm with a parkour of 8 islands (61 commands for the first part, about 35 seconds). Stay in the middle of the gate until it says it is done. The game may stutter now and then (it re-lights the sky). The rest of the course is built while you jump along it. This needs cheats ON.",
+  "The gate works now! Step out of it and back in, and hold still, to go up. The trees, the chest and the first islands are still being built: stay near the gate.",
+  "The Sky Gate is ready! Step out of it, then walk back in and hold still for a second. The parkour starts at the east edge of the big island."
+ ]
+}
+boot try 1: in world after 122.797 s
+settle 36.7 [ 29.7 ]
+settle 32.9 [ 28.8 ]
+settle 30.3 [ 29 ]
+settle 31 [ 28.4 ]
+settle 32.3 [ 26.5 ]
+settle 31.2 [ 36.9 ]
+settle 29.8 [ 24.8 ]
+settle 29.5 [ 22.2 ]
+settle 29.6 [ 24.6 ]
+settle 29.8 [ 23.4 ]
+{
+ "wall": 47.305,
+ "finished": 44.304,
+ "raf": {
+  "n": 915,
+  "p50": 45.700000000186265,
+  "p95": 67.19999999925494,
+  "max": 169.3999999994412,
+  "meanHz": 21.022754716894248
+ },
+ "upd": {
+  "n": 870,
+  "p50": 47.59999999962747,
+  "p95": 76.90000000037253,
+  "max": 155.6000000005588,
+  "meanHz": 19.987579639809553
+ },
+ "main": {
+  "busy": 33.9,
+  "cats": {
+   "native/program (WebGL, GC-less natives)": 591,
+   "other game code": 4447,
+   "Java long arithmetic (TeaVM Long_*)": 6801,
+   "GC": 163,
+   "TeaVM runtime ($rt_*)": 682,
+   "packets / network": 128,
+   "entities / rendering other": 2151,
+   "idle": 30868,
+   "meshing / chunk render": 475,
+   "lighting": 77,
+   "block placing / world": 226,
+   "mod JS (realm/redsteel)": 84
+  }
+ },
+ "chat": [
+  "Building a Sky Gate and realm with a parkour of 8 islands (61 commands for the first part, about 35 seconds). Stay in the middle of the gate until it says it is done. The game may stutter now and then (it re-lights the sky). The rest of the course is built while you jump along it. This needs cheats ON.",
+  "The gate works now! Step out of it and back in, and hold still, to go up. The trees, the chest and the first islands are still being built: stay near the gate.",
+  "The Sky Gate is ready! Step out of it, then walk back in and hold still for a second. The parkour starts at the east edge of the big island."
+ ]
+}
+boot try 1: wait world fail
+in world after 340.339 s
+boot try 2: in world after 119.672 s
+injected redsteel.js []
+settle 33.1 [ 28.1 ]
+settle 33.2 [ 30.9 ]
+settle 31 [ 25.6 ]
+settle 31.9 [ 22.7 ]
+settle 30.6 [ 32.5 ]
+settle 28.6 [ 21.1 ]
+settle 28.7 [ 19.6 ]
+settle 35.4 [ 21.2 ]
+settle 31.3 [ 18.7 ]
+settle 31 [ 18.5 ]
+{
+ "wall": 46.809,
+ "finished": 43.808,
+ "raf": {
+  "n": 1138,
+  "p50": 36.80000000074506,
+  "p95": 53.39999999944121,
+  "max": 170.90000000037253,
+  "meanHz": 26.414647235522015
+ },
+ "upd": {
+  "n": 862,
+  "p50": 45.799999999813735,
+  "p95": 73.20000000018626,
+  "max": 163.79999999981374,
+  "meanHz": 20.002601964483013
+ },
+ "main": {
+  "busy": 31.3,
+  "cats": {
+   "native/program (WebGL, GC-less natives)": 546,
+   "other game code": 4584,
+   "mod JS (realm/redsteel)": 79,
+   "entities / rendering other": 2103,
+   "Java long arithmetic (TeaVM Long_*)": 5794,
+   "GC": 351,
+   "TeaVM runtime ($rt_*)": 340,
+   "idle": 31736,
+   "meshing / chunk render": 492,
+   "packets / network": 94,
+   "lighting": 58,
+   "block placing / world": 41
+  }
+ },
+ "chat": [
+  "Building a Sky Gate and realm with a parkour of 8 islands (61 commands for the first part, about 35 seconds). Stay in the middle of the gate until it says it is done. The game may stutter now and then (it re-lights the sky). The rest of the course is built while you jump along it. This needs cheats ON.",
+  "The gate works now! Step out of it and back in, and hold still, to go up. The trees, the chest and the first islands are still being built: stay near the gate.",
+  "The Sky Gate is ready! Step out of it, then walk back in and hold still for a second. The parkour starts at the east edge of the big island."
+ ]
+}
+boot try 1: in world after 120.234 s
+settle 54.1 [ 74.1 ]
+settle 46.6 [ 28 ]
+settle 42.2 [ 24.7 ]
+settle 44.7 [ 26.9 ]
+settle 42.5 [ 23.9 ]
+settle 42.8 [ 22.9 ]
+settle 42.6 [ 19.7 ]
+settle 42.6 [ 17.8 ]
+settle 42.3 [ 20 ]
+settle 45.3 [ 20.8 ]
+{
+ "wall": 33.805,
+ "finished": null,
+ "raf": {
+  "n": 793,
+  "p50": 38.5,
+  "p95": 51.200000000186265,
+  "max": 98,
+  "meanHz": 26.34783129403748
+ },
+ "upd": {
+  "n": 602,
+  "p50": 46.5,
+  "p95": 70.69999999925494,
+  "max": 92.1000000005588,
+  "meanHz": 19.996207042258085
+ },
+ "main": {
+  "busy": 39.6,
+  "cats": {
+   "native/program (WebGL, GC-less natives)": 355,
+   "other game code": 3431,
+   "Java long arithmetic (TeaVM Long_*)": 6513,
+   "entities / rendering other": 1897,
+   "GC": 171,
+   "TeaVM runtime ($rt_*)": 448,
+   "idle": 19998,
+   "lighting": 30,
+   "meshing / chunk render": 176,
+   "packets / network": 105,
+   "mod JS (realm/redsteel)": 7,
+   "block placing / world": 3
+  }
+ },
+ "chat": []
+}
+boot try 1: in world after 119.975 s
+settle 36.8 [ 22.8 ]
+settle 30.2 [ 24.9 ]
+settle 29.9 [ 23.4 ]
+settle 27.6 [ 22.7 ]
+settle 27.5 [ 19.4 ]
+settle 28.5 [ 29.7 ]
+settle 27.2 [ 19.8 ]
+settle 29.4 [ 20.3 ]
+settle 29 [ 18.6 ]
+settle 27.2 [ 16.9 ]
+{
+ "wall": 33.743,
+ "finished": null,
+ "raf": {
+  "n": 754,
+  "p50": 39.299999999813735,
+  "p95": 52.60000000055879,
+  "max": 103.29999999981374,
+  "meanHz": 24.970900444701204
+ },
+ "upd": {
+  "n": 604,
+  "p50": 45.59999999962747,
+  "p95": 77.59999999962747,
+  "max": 95.5,
+  "meanHz": 19.99668380036478
+ },
+ "main": {
+  "busy": 25.5,
+  "cats": {
+   "native/program (WebGL, GC-less natives)": 302,
+   "other game code": 2082,
+   "entities / rendering other": 1368,
+   "TeaVM runtime ($rt_*)": 355,
+   "block placing / world": 112,
+   "Java long arithmetic (TeaVM Long_*)": 3934,
+   "GC": 78,
+   "meshing / chunk render": 166,
+   "idle": 24759,
+   "lighting": 38,
+   "packets / network": 47,
+   "mod JS (realm/redsteel)": 3
+  }
+ },
+ "chat": []
+}
+ALLDONE

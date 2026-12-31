@@ -1,0 +1,13 @@
+(async()=>{const H=await require('./h.js')(); const {page,cmd,sleep}=H;
+ await cmd('/gamerule sendCommandFeedback true'); await cmd('/clear @p');
+ const P=await page.evaluate(()=>[ModAPI.player.posX,ModAPI.player.posY,ModAPI.player.posZ]);
+ console.log('pos',P);
+ const px=Math.floor(P[0]),py=Math.floor(P[1]),pz=Math.floor(P[2]);
+ await cmd('/give @p slime_ball 3'); await cmd('/give @p glowstone_dust 3');
+ await cmd(`/setblock ${px} ${py} ${pz+2} crafting_table`);
+ const dx=0.0, eye=1.62, dz=(pz+2)-(P[2]), dy=(py+0.5)-(P[1]+eye);
+ const pitch=Math.atan2(-dy,dz)*180/Math.PI;
+ await page.evaluate(([x,p])=>{ModAPI.player.rotationYaw=0;ModAPI.player.rotationPitch=p},[0,pitch]); await sleep(500);
+ console.log('pitch',pitch, await H.tail(3));
+ await page.mouse.move(400,225); await page.mouse.click(400,225,{button:'right'}); await sleep(1500);
+ console.log(await H.shot('s1')); process.exit(0)})();

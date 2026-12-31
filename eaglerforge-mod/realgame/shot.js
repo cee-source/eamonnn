@@ -1,0 +1,1 @@
+const L=require('./lib.js');(async()=>{const {page}=await L.connect();await L.shot(page,process.argv[2]||'cur');console.log(await page.evaluate(()=>{try{return JSON.stringify({scr:String(ModAPI.mc.currentScreen&&ModAPI.mc.currentScreen.constructor&&1),p:!!ModAPI.player})}catch(e){return String(e)}}));process.exit(0)})();

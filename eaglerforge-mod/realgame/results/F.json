@@ -1,0 +1,401 @@
+{
+ "name": "F",
+ "mode": "idle",
+ "arg": "30",
+ "pos": [
+  -27.5,
+  66,
+  261.5
+ ],
+ "wallSec": 33.743,
+ "finishedAfterSec": null,
+ "summary": {
+  "main": {
+   "modTotalMs": 3.1,
+   "modTop": [
+    {
+     "fn": "lagNote",
+     "line": "583",
+     "ms": 1.9
+    },
+    {
+     "fn": "wrapped",
+     "line": "1242",
+     "ms": 0.6
+    },
+    {
+     "fn": "perfNow",
+     "line": "579",
+     "ms": 0.6
+    }
+   ],
+   "bursts": [
+    {
+     "startMs": 0,
+     "durMs": 117,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 63,
+      "native/program (WebGL, GC-less natives)": 26,
+      "other game code": 11,
+      "entities / rendering other": 10
+     },
+     "top": [
+      "Long_create 30",
+      "(program) 26",
+      "Long_fromInt 9"
+     ]
+    },
+    {
+     "startMs": 17878,
+     "durMs": 32,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 15,
+      "other game code": 7,
+      "TeaVM runtime ($rt_*)": 5,
+      "entities / rendering other": 4
+     },
+     "top": [
+      "Long_fromInt 8",
+      "$rt_exception 5",
+      "Long_mul 3"
+     ]
+    },
+    {
+     "startMs": 17776,
+     "durMs": 31,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 12,
+      "other game code": 11,
+      "entities / rendering other": 5,
+      "TeaVM runtime ($rt_*)": 2
+     },
+     "top": [
+      "Long_fromInt 5",
+      "nlevi_PlatformInput_update0 4",
+      "nmcm_WorldClient_doVoidFogParticles 4"
+     ]
+    },
+    {
+     "startMs": 5923,
+     "durMs": 30,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 16,
+      "other game code": 7,
+      "entities / rendering other": 3,
+      "native/program (WebGL, GC-less natives)": 1
+     },
+     "top": [
+      "Long_create 7",
+      "Long_fromInt 4",
+      "Long_lo 2"
+     ]
+    },
+    {
+     "startMs": 10234,
+     "durMs": 27,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 16,
+      "other game code": 4,
+      "entities / rendering other": 3,
+      "TeaVM runtime ($rt_*)": 1
+     },
+     "top": [
+      "Long_create 8",
+      "Long_fromInt 3",
+      "Long_mul 3"
+     ]
+    }
+   ],
+   "totalMs": 33242,
+   "idleMs": 24759,
+   "busyPct": 25.5,
+   "programMs": 302,
+   "gcMs": 78,
+   "top15": [
+    {
+     "fn": "Long_create",
+     "loc": "processed.html:968",
+     "ms": 1653
+    },
+    {
+     "fn": "Long_fromInt",
+     "loc": "processed.html:971",
+     "ms": 667.3
+    },
+    {
+     "fn": "Long_mul",
+     "loc": "processed.html:1605695",
+     "ms": 381.7
+    },
+    {
+     "fn": "Long_shru",
+     "loc": "processed.html:1605725",
+     "ms": 322.6
+    },
+    {
+     "fn": "Long_lo",
+     "loc": "processed.html:983",
+     "ms": 289.1
+    },
+    {
+     "fn": "nlev_EaglercraftRandom_nextInt",
+     "loc": "processed.html:153574",
+     "ms": 285.8
+    },
+    {
+     "fn": "$rt_exception",
+     "loc": "processed.html:368",
+     "ms": 242.2
+    },
+    {
+     "fn": "Long_shr",
+     "loc": "processed.html:1605722",
+     "ms": 211.3
+    },
+    {
+     "fn": "Long_and",
+     "loc": "processed.html:1605710",
+     "ms": 127.5
+    },
+    {
+     "fn": "bindVertexArray",
+     "loc": ":-1",
+     "ms": 112.4
+    },
+    {
+     "fn": "ModAPI.hooks.methods.ju_ArrayList_ensureCapacity",
+     "loc": "processed.html:127871",
+     "ms": 107.7
+    },
+    {
+     "fn": "nmcm_ChunkProviderClient_provideChunk",
+     "loc": "processed.html:1569892",
+     "ms": 104.4
+    },
+    {
+     "fn": "ModAPI.hooks.methods.nmwcs_ExtendedBlockStorage_get",
+     "loc": "processed.html:1139834",
+     "ms": 103.4
+    },
+    {
+     "fn": "Long_add",
+     "loc": "processed.html:1605672",
+     "ms": 80.9
+    },
+    {
+     "fn": "ModAPI.hooks.methods.nlevo_FixedFunctionPipeline_update",
+     "loc": "processed.html:247552",
+     "ms": 58.5
+    }
+   ],
+   "cats": {
+    "native/program (WebGL, GC-less natives)": 302,
+    "other game code": 2082,
+    "entities / rendering other": 1368,
+    "TeaVM runtime ($rt_*)": 355,
+    "block placing / world": 112,
+    "Java long arithmetic (TeaVM Long_*)": 3934,
+    "GC": 78,
+    "meshing / chunk render": 166,
+    "idle": 24759,
+    "lighting": 38,
+    "packets / network": 47,
+    "mod JS (realm/redsteel)": 3
+   }
+  },
+  "worker:da44e357": {
+   "modTotalMs": 0,
+   "modTop": [],
+   "bursts": [
+    {
+     "startMs": 17221,
+     "durMs": 166,
+     "cats": {
+      "other game code": 84,
+      "GC": 44,
+      "TeaVM runtime ($rt_*)": 10,
+      "Java long arithmetic (TeaVM Long_*)": 4
+     },
+     "top": [
+      "(garbage collector) 44",
+      "cjj_Deflate_longest_match 26",
+      "cjj_Deflate__tr_tally 17"
+     ]
+    },
+    {
+     "startMs": 17399,
+     "durMs": 117,
+     "cats": {
+      "other game code": 100,
+      "block placing / world": 3,
+      "TeaVM runtime ($rt_*)": 3,
+      "packets / network": 1
+     },
+     "top": [
+      "cjj_Deflate_longest_match 33",
+      "cjj_Deflate__tr_tally 9",
+      "nmwcs_AnvilChunkLoader_writeChunkToNBT 7"
+     ]
+    },
+    {
+     "startMs": 1,
+     "durMs": 55,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 32,
+      "other game code": 17,
+      "entities / rendering other": 2,
+      "packets / network": 1
+     },
+     "top": [
+      "Long_create 12",
+      "Long_lo 5",
+      "Long_shru 3"
+     ]
+    },
+    {
+     "startMs": 17519,
+     "durMs": 33,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 19,
+      "other game code": 8,
+      "entities / rendering other": 2,
+      "TeaVM runtime ($rt_*)": 1
+     },
+     "top": [
+      "Long_fromInt 7",
+      "Long_create 3",
+      "Long_mul 2"
+     ]
+    },
+    {
+     "startMs": 21174,
+     "durMs": 28,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 9,
+      "other game code": 8,
+      "entities / rendering other": 2,
+      "GC": 2
+     },
+     "top": [
+      "Long_create 3",
+      "Long_shru 2",
+      "(garbage collector) 2"
+     ]
+    }
+   ],
+   "totalMs": 32982,
+   "idleMs": 27167,
+   "busyPct": 17.6,
+   "programMs": 55,
+   "gcMs": 90,
+   "top15": [
+    {
+     "fn": "Long_create",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 984.8
+    },
+    {
+     "fn": "postMessage",
+     "loc": ":-1",
+     "ms": 315.5
+    },
+    {
+     "fn": "Long_fromInt",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 269.8
+    },
+    {
+     "fn": "setTimeout",
+     "loc": ":-1",
+     "ms": 185.6
+    },
+    {
+     "fn": "Long_shru",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 172.5
+    },
+    {
+     "fn": "Long_lo",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 138.5
+    },
+    {
+     "fn": "Long_shl",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 121.6
+    },
+    {
+     "fn": "Long_mul",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 117.4
+    },
+    {
+     "fn": "nmwg_ChunkProviderServer_chunkExists",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 89.4
+    },
+    {
+     "fn": "Long_and",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 88.5
+    },
+    {
+     "fn": "ModAPI.hooks.methods.nmwcs_ExtendedBlockStorage_get",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 68.8
+    },
+    {
+     "fn": "ModAPI.hooks.methods.nmwc_Chunk_getBlockState",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 68.3
+    },
+    {
+     "fn": "TeaVMThread.push",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 67.3
+    },
+    {
+     "fn": "nmwg_ChunkProviderServer_provideChunk",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 61.5
+    },
+    {
+     "fn": "Long_fromNumber",
+     "loc": "9b93a39c-75a2-4afa-b473-372ada",
+     "ms": 60.2
+    }
+   ],
+   "cats": {
+    "idle": 27167,
+    "Java long arithmetic (TeaVM Long_*)": 2211,
+    "other game code": 2489,
+    "entities / rendering other": 714,
+    "packets / network": 53,
+    "TeaVM runtime ($rt_*)": 110,
+    "block placing / world": 79,
+    "GC": 90,
+    "lighting": 14,
+    "native/program (WebGL, GC-less natives)": 55,
+    "meshing / chunk render": 1
+   }
+  }
+ },
+ "raf": {
+  "n": 754,
+  "p50": 39.299999999813735,
+  "p95": 52.60000000055879,
+  "max": 103.29999999981374,
+  "meanHz": 24.970900444701204
+ },
+ "upd": {
+  "n": 604,
+  "p50": 45.59999999962747,
+  "p95": 77.59999999962747,
+  "max": 95.5,
+  "meanHz": 19.99668380036478
+ },
+ "chat": [],
+ "pageErrors": 0,
+ "cmdsRelMs": [],
+ "updGapsOver200": []
+}

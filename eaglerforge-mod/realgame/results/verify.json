@@ -1,0 +1,182 @@
+{
+ "1_hooks": {
+  "total": 19067,
+  "renderModel": [
+   "nmcre_RenderItem_renderModel (function)",
+   "nmcre_RenderItem_renderModel1 (function)",
+   "nmcre_RenderItem_renderModel0 (function)"
+  ],
+  "ocelotInteract": [
+   "nmep_EntityOcelot_interact (function)"
+  ],
+  "getColor": [
+   "nmi_Item_getColorFromItemStack (function)"
+  ],
+  "getColorAny": [
+   "nmi_Item_getColorFromItemStack (function)",
+   "nmi_ItemColored_getColorFromItemStack (function)",
+   "nmi_ItemLeaves_getColorFromItemStack (function)",
+   "nmi_ItemLilyPad_getColorFromItemStack (function)",
+   "nmi_ItemDoublePlant_getColorFromItemStack (function)",
+   "nmi_ItemArmor_getColorFromItemStack (function)",
+   "nmi_ItemPotion_getColorFromItemStack (function)",
+   "nmi_ItemMonsterPlacer_getColorFromItemStack (function)",
+   "nmi_ItemFireworkCharge_getColorFromItemStack (function)",
+   "nmi_ItemBanner_getColorFromItemStack (function)"
+  ],
+  "layerArmor": [
+   "nmcrel_LayerArmorBase_renderLayer (function)"
+  ],
+  "uuidHash": [
+   "nlev_EaglercraftUUID_hashCode (function)"
+  ],
+  "keysAndFilterMs": [
+   7.2,
+   3.3,
+   3,
+   2.4,
+   2.2
+  ]
+ },
+ "2_mc": {
+  "useKeyDown": 0,
+  "objectMouseOver": "object",
+  "entityHitType": "object",
+  "mopErr": "TypeError: Cannot convert a Symbol value to a string",
+  "renderDistanceChunks": 4,
+  "rdType": "number"
+ },
+ "player": [
+  -176,
+  78,
+  263
+ ],
+ "4_blocks": {
+  "ctorFound": true,
+  "ids": {
+   "stone": {
+    "empty": false,
+    "id": 1
+   },
+   "lava": {
+    "empty": false,
+    "id": 10
+   },
+   "redstone_block": {
+    "empty": false,
+    "id": 152
+   },
+   "red_sandstone": {
+    "empty": false,
+    "id": 179
+   },
+   "stained_glass": {
+    "empty": false,
+    "id": 95
+   },
+   "air": {
+    "empty": false,
+    "id": 0
+   },
+   "glowstone": {
+    "empty": false,
+    "id": 89
+   },
+   "stained_glass:3": {
+    "empty": false,
+    "id": 95
+   }
+  },
+  "readFullUs": 3.6,
+  "readNoCtorUs": 2.1,
+  "ctorUs": 0,
+  "chunkEmptyUs": 2.1
+ },
+ "6_updateRate": {
+  "n": 202,
+  "p50": 49.299999999813735,
+  "p95": 71.09999999962747,
+  "max": 94.6000000005588,
+  "meanHz": 20.05027531721182
+ },
+ "6_wrapCost": {
+  "wrapUs": 0.15,
+  "propReadUs": 0.22,
+  "methodCallUs": 0.4,
+  "playerPropUs": 0.2,
+  "strUs": 0.75,
+  "entityListSizeUs": 0.5
+ },
+ "yaw": 0,
+ "3a_afterSummon": {
+  "size": 22,
+  "clsFound": true,
+  "ocelots": [
+   {
+    "x": -177.7638888888889,
+    "y": 78.27083333333334,
+    "z": 265.53819444444446,
+    "isTamed": 0,
+    "getOwnerId": "",
+    "getCustomNameTag": "",
+    "isChild": 1,
+    "getGrowingAge": -1,
+    "getDisplayName": "ERR TypeError: Cannot read properties of undefined (reading 'dat",
+    "fns": "function/function/function"
+   }
+  ],
+  "firstEntityPos": [
+   -175.5,
+   78,
+   263.5
+  ]
+ },
+ "3b_afterName": {
+  "size": 22,
+  "clsFound": true,
+  "ocelots": [
+   {
+    "x": -183.29166666666669,
+    "y": 80,
+    "z": 267.90625,
+    "isTamed": 0,
+    "getOwnerId": "",
+    "getCustomNameTag": "Aitheright Kitten",
+    "isChild": 1,
+    "getGrowingAge": -1,
+    "getDisplayName": "ERR TypeError: Cannot read properties of undefined (reading 'dat",
+    "fns": "function/function/function"
+   }
+  ],
+  "firstEntityPos": [
+   -175.5,
+   78,
+   263.5
+  ]
+ },
+ "3_uuid": "THROWN page.evaluate: TypeError: Cannot read properties of undefined (reading 'data')\n    at Object.$rt_ustr (http://localhost:8000/processed.html:1065:36)\n    at eval (eval at evaluate (:311:30), <anonymous",
+ "3c_afterOwner": {
+  "size": 22,
+  "clsFound": true,
+  "ocelots": [
+   {
+    "x": -186.0625,
+    "y": 81,
+    "z": 270.0625,
+    "isTamed": 0,
+    "getOwnerId": "",
+    "getCustomNameTag": "Aitheright Kitten",
+    "isChild": 1,
+    "getGrowingAge": -1,
+    "getDisplayName": "ERR TypeError: Cannot read properties of undefined (reading 'dat",
+    "fns": "function/function/function"
+   }
+  ],
+  "firstEntityPos": [
+   -175.5,
+   78,
+   263.5
+  ]
+ },
+ "chatDuring": []
+}

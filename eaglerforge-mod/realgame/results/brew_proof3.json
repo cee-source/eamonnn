@@ -1,0 +1,55 @@
+{
+ "case7setup": [
+  "Replaced slot 3 with 1 * [Glowstone Dust]",
+  "Replaced slot 2 with 1 * [Potion of Leaping]"
+ ],
+ "case8setup": [
+  "Replaced slot 0 with 1 * [Potion of Regeneration]"
+ ],
+ "t0": [
+  "[[8203,1,\"\"],[8203,1,\"\"],[8203,1,\"\"],[0,1,\"\"]]",
+  "[[1,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]"
+ ],
+ "t10": [
+  "[[8203,1,\"\"],[8203,1,\"\"],[8203,1,\"\"],[0,1,\"\"]]",
+  "[[1,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,[0,1,\"\"]]"
+ ],
+ "t20": [
+  "[[8235,1,\"\"],[8235,1,\"\"],[8235,1,\"\"],null]",
+  "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,null]"
+ ],
+ "t30": [
+  "[[8235,1,\"\"],[8235,1,\"\"],[8235,1,\"\"],null]",
+  "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,null]"
+ ],
+ "t40": [
+  "[[8235,1,\"\"],[8235,1,\"\"],[8235,1,\"\"],null]",
+  "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,null]"
+ ],
+ "t50": [
+  "[[8235,1,\"\"],[8235,1,\"\"],[8235,1,\"\"],null]",
+  "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,null]"
+ ],
+ "t60": [
+  "[[8235,1,\"\"],[8235,1,\"\"],[8235,1,\"\"],null]",
+  "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,null]"
+ ],
+ "t70": [
+  "[[8235,1,\"\"],[8235,1,\"\"],[8235,1,\"\"],null]",
+  "[[33,1,\"{CustomPotionEffects:[0:{Amplifier:127,Id:10}]}\"],null,null,null]"
+ ],
+ "translate": "{\"potency.1\":\"II\",\"potency.2\":\"III\",\"potency.3\":\"IV\",\"potency.4\":\"potion.potency.4\",\"potency.5\":\"potion.potency.5\",\"potency.6\":\"potion.potency.6\",\"potency.7\":\"potion.potency.7\"}",
+ "translateClient": {
+  "potency.1": "II",
+  "potency.2": "III",
+  "potency.3": "IV",
+  "potency.4": "V",
+  "potency.5": "VI",
+  "potency.6": "VII",
+  "potency.7": "VIII"
+ },
+ "give": [
+  "Data tag parsing failed: Unbalanced quotation: {CustomPotionEffects:[{Id:8,Amplifier:4,Duration:1800}],display:{Lore:[\"Level"
+ ],
+ "tooltip": []
+}

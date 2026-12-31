@@ -1,0 +1,27 @@
+{
+ "B": {
+  "settle_windows": 10,
+  "main_busy_last6_mean": 31.0,
+  "worker_busy_last6_mean": 26.4
+ },
+ "C": {
+  "settle_windows": 10,
+  "main_busy_last6_mean": 30.4,
+  "worker_busy_last6_mean": 26.4
+ },
+ "D": {
+  "settle_windows": 10,
+  "main_busy_last6_mean": 30.9,
+  "worker_busy_last6_mean": 21.9
+ },
+ "E": {
+  "settle_windows": 10,
+  "main_busy_last6_mean": 43.0,
+  "worker_busy_last6_mean": 20.8
+ },
+ "F": {
+  "settle_windows": 10,
+  "main_busy_last6_mean": 28.1,
+  "worker_busy_last6_mean": 20.8
+ }
+}

@@ -1,0 +1,689 @@
+{
+ "name": "B",
+ "mode": "build",
+ "arg": "/realm build 8",
+ "pos": [
+  -200.5,
+  67,
+  218.5
+ ],
+ "wallSec": 43.888,
+ "finishedAfterSec": 40.888,
+ "summary": {
+  "main": {
+   "modTotalMs": 49.7,
+   "modTop": [
+    {
+     "fn": "(anon)",
+     "line": "1541",
+     "ms": 9.9
+    },
+    {
+     "fn": "tickBody",
+     "line": "1406",
+     "ms": 8.9
+    },
+    {
+     "fn": "perfNow",
+     "line": "579",
+     "ms": 5.4
+    },
+    {
+     "fn": "hud",
+     "line": "702",
+     "ms": 5.2
+    },
+    {
+     "fn": "posf",
+     "line": "570",
+     "ms": 4.3
+    },
+    {
+     "fn": "wrapped",
+     "line": "1242",
+     "ms": 3.9
+    },
+    {
+     "fn": "courseFor",
+     "line": "559",
+     "ms": 3.2
+    },
+    {
+     "fn": "boundsOf",
+     "line": "565",
+     "ms": 2.3
+    },
+    {
+     "fn": "lagNote",
+     "line": "583",
+     "ms": 1
+    },
+    {
+     "fn": "(anon)",
+     "line": "1395",
+     "ms": 0.7
+    }
+   ],
+   "bursts": [
+    {
+     "startMs": 3303,
+     "durMs": 197,
+     "cats": {
+      "other game code": 96,
+      "Java long arithmetic (TeaVM Long_*)": 46,
+      "native/program (WebGL, GC-less natives)": 31,
+      "entities / rendering other": 13
+     },
+     "top": [
+      " 57",
+      "(program) 31",
+      "Long_create 18"
+     ]
+    },
+    {
+     "startMs": 0,
+     "durMs": 138,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 78,
+      "native/program (WebGL, GC-less natives)": 29,
+      "other game code": 14,
+      "entities / rendering other": 9
+     },
+     "top": [
+      "Long_create 33",
+      "(program) 29",
+      "Long_fromInt 16"
+     ]
+    },
+    {
+     "startMs": 3535,
+     "durMs": 121,
+     "cats": {
+      "other game code": 76,
+      "Java long arithmetic (TeaVM Long_*)": 27,
+      "TeaVM runtime ($rt_*)": 7,
+      "native/program (WebGL, GC-less natives)": 6
+     },
+     "top": [
+      " 63",
+      "Long_create 13",
+      "(program) 6"
+     ]
+    },
+    {
+     "startMs": 23478,
+     "durMs": 84,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 44,
+      "other game code": 26,
+      "meshing / chunk render": 5,
+      "entities / rendering other": 5
+     },
+     "top": [
+      "Long_create 16",
+      "Long_shr 9",
+      "Long_fromInt 6"
+     ]
+    },
+    {
+     "startMs": 3740,
+     "durMs": 75,
+     "cats": {
+      "other game code": 33,
+      "Java long arithmetic (TeaVM Long_*)": 15,
+      "TeaVM runtime ($rt_*)": 8,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "nmwc_Chunk_getBlockState 7",
+      "Long_fromInt 6",
+      "$rt_suspending 6"
+     ]
+    }
+   ],
+   "totalMs": 43240,
+   "idleMs": 25939,
+   "busyPct": 40,
+   "programMs": 523,
+   "gcMs": 143,
+   "top15": [
+    {
+     "fn": "Long_create",
+     "loc": "processed.html:968",
+     "ms": 2584.5
+    },
+    {
+     "fn": "Long_fromInt",
+     "loc": "processed.html:971",
+     "ms": 1125.5
+    },
+    {
+     "fn": "Long_mul",
+     "loc": "processed.html:1605695",
+     "ms": 615
+    },
+    {
+     "fn": "Long_shru",
+     "loc": "processed.html:1605725",
+     "ms": 552.2
+    },
+    {
+     "fn": "Long_lo",
+     "loc": "processed.html:983",
+     "ms": 547.3
+    },
+    {
+     "fn": "Long_shr",
+     "loc": "processed.html:1605722",
+     "ms": 394.2
+    },
+    {
+     "fn": "$rt_exception",
+     "loc": "processed.html:368",
+     "ms": 314.9
+    },
+    {
+     "fn": "ModAPI.hooks.methods.nmcrc_VisGraph_func_178604_a",
+     "loc": "processed.html:1237964",
+     "ms": 278.5
+    },
+    {
+     "fn": "nlev_EaglercraftRandom_nextInt",
+     "loc": "processed.html:153574",
+     "ms": 276.4
+    },
+    {
+     "fn": "Long_and",
+     "loc": "processed.html:1605710",
+     "ms": 250.1
+    },
+    {
+     "fn": "$rt_suspending",
+     "loc": "processed.html:1605846",
+     "ms": 211.4
+    },
+    {
+     "fn": "(anon)",
+     "loc": "processed.html:482723",
+     "ms": 206.8
+    },
+    {
+     "fn": "ModAPI.hooks.methods.nmwcs_ExtendedBlockStorage_get",
+     "loc": "processed.html:1139834",
+     "ms": 188.7
+    },
+    {
+     "fn": "Long_shl",
+     "loc": "processed.html:1605719",
+     "ms": 133.3
+    },
+    {
+     "fn": "Long_add",
+     "loc": "processed.html:1605672",
+     "ms": 130.9
+    }
+   ],
+   "cats": {
+    "native/program (WebGL, GC-less natives)": 523,
+    "other game code": 5361,
+    "entities / rendering other": 2235,
+    "lighting": 71,
+    "GC": 143,
+    "Java long arithmetic (TeaVM Long_*)": 6595,
+    "TeaVM runtime ($rt_*)": 734,
+    "idle": 25939,
+    "packets / network": 207,
+    "meshing / chunk render": 1051,
+    "mod JS (realm/redsteel)": 50,
+    "block placing / world": 331
+   }
+  },
+  "worker:41ae0216": {
+   "modTotalMs": 0,
+   "modTop": [],
+   "bursts": [
+    {
+     "startMs": 18426,
+     "durMs": 302,
+     "cats": {
+      "other game code": 224,
+      "TeaVM runtime ($rt_*)": 13,
+      "Java long arithmetic (TeaVM Long_*)": 7,
+      "entities / rendering other": 6
+     },
+     "top": [
+      "cjj_Deflate_longest_match 55",
+      "cjj_Deflate_deflate_slow 29",
+      "jl_System_doArrayCopy 17"
+     ]
+    },
+    {
+     "startMs": 10776,
+     "durMs": 187,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 109,
+      "other game code": 66,
+      "GC": 4,
+      "entities / rendering other": 4
+     },
+     "top": [
+      "Long_create 33",
+      "Long_shr 20",
+      "Long_and 15"
+     ]
+    },
+    {
+     "startMs": 8626,
+     "durMs": 137,
+     "cats": {
+      "GC": 101,
+      "Java long arithmetic (TeaVM Long_*)": 16,
+      "other game code": 14,
+      "entities / rendering other": 4
+     },
+     "top": [
+      "(garbage collector) 101",
+      "Long_create 8",
+      "nmu_Vec3i 3"
+     ]
+    },
+    {
+     "startMs": 2726,
+     "durMs": 87,
+     "cats": {
+      "other game code": 50,
+      "entities / rendering other": 13,
+      "Java long arithmetic (TeaVM Long_*)": 5,
+      "TeaVM runtime ($rt_*)": 2
+     },
+     "top": [
+      "jl_String_charAt 10",
+      " 7",
+      "nme_EntityLivingBase_onUpdate 7"
+     ]
+    },
+    {
+     "startMs": 18731,
+     "durMs": 80,
+     "cats": {
+      "Java long arithmetic (TeaVM Long_*)": 32,
+      "other game code": 28,
+      "entities / rendering other": 10,
+      "block placing / world": 1
+     },
+     "top": [
+      "Long_create 17",
+      "Long_lo 4",
+      "nmn_CompressedStreamTools_read0 3"
+     ]
+    }
+   ],
+   "totalMs": 43115,
+   "idleMs": 33217,
+   "busyPct": 23,
+   "programMs": 96,
+   "gcMs": 210,
+   "top15": [
+    {
+     "fn": "Long_create",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 1551.9
+    },
+    {
+     "fn": "postMessage",
+     "loc": ":-1",
+     "ms": 405.2
+    },
+    {
+     "fn": "Long_fromInt",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 395.7
+    },
+    {
+     "fn": "Long_lo",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 248.3
+    },
+    {
+     "fn": "Long_shru",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 247.6
+    },
+    {
+     "fn": "setTimeout",
+     "loc": ":-1",
+     "ms": 200.5
+    },
+    {
+     "fn": "Long_shl",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 179.2
+    },
+    {
+     "fn": "Long_mul",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 171.6
+    },
+    {
+     "fn": "Long_and",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 161.1
+    },
+    {
+     "fn": "ModAPI.hooks.methods.nmwcs_ExtendedBlockStorage_get",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 148.8
+    },
+    {
+     "fn": "(anon)",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 119.5
+    },
+    {
+     "fn": "nmwg_ChunkProviderServer_chunkExists",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 117.6
+    },
+    {
+     "fn": "Long_shr",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 98.7
+    },
+    {
+     "fn": "Long_xor",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 90.1
+    },
+    {
+     "fn": "$rt_createLongArray",
+     "loc": "3f7c5978-95fc-485f-b6e1-c95941",
+     "ms": 87.1
+    }
+   ],
+   "cats": {
+    "idle": 33217,
+    "packets / network": 80,
+    "Java long arithmetic (TeaVM Long_*)": 3442,
+    "block placing / world": 175,
+    "entities / rendering other": 1415,
+    "other game code": 4223,
+    "GC": 210,
+    "TeaVM runtime ($rt_*)": 207,
+    "lighting": 51,
+    "native/program (WebGL, GC-less natives)": 96,
+    "meshing / chunk render": 1
+   }
+  }
+ },
+ "raf": {
+  "n": 869,
+  "p50": 45.200000000186265,
+  "p95": 63.80000000074506,
+  "max": 238.3999999994412,
+  "meanHz": 21.639517548452176
+ },
+ "upd": {
+  "n": 803,
+  "p50": 48.59999999962747,
+  "p95": 72.79999999981374,
+  "max": 173.8999999994412,
+  "meanHz": 19.993817373181173
+ },
+ "chat": [
+  "Building a Sky Gate and realm with a parkour of 8 islands (61 commands for the first part, about 35 seconds). Stay in the middle of the gate until it says it is done. The game may stutter now and then (it re-lights the sky). The rest of the course is built while you jump along it. This needs cheats ON.",
+  "The gate works now! Step out of it and back in, and hold still, to go up. The trees, the chest and the first islands are still being built: stay near the gate.",
+  "The Sky Gate is ready! Step out of it, then walk back in and hold still for a second. The parkour starts at the east edge of the big island."
+ ],
+ "pageErrors": 0,
+ "cmdsRelMs": [
+  [
+   37,
+   "/realm build 8"
+  ],
+  [
+   80,
+   "/gamerule sendCommandFeedback false"
+  ],
+  [
+   492,
+   "/fill -202 67 216 -200 72 220 air"
+  ],
+  [
+   1223,
+   "/fill -203 66 215 -199 66 221 stonebrick"
+  ],
+  [
+   1939,
+   "/fill -201 67 216 -201 69 216 quartz_block 2"
+  ],
+  [
+   2272,
+   "/fill -201 67 220 -201 69 220 quartz_block 2"
+  ],
+  [
+   2636,
+   "/fill -201 70 216 -201 70 220 quartz_block 1"
+  ],
+  [
+   3020,
+   "/setblock -201 71 216 glowstone"
+  ],
+  [
+   3755,
+   "/setblock -201 71 218 glowstone"
+  ],
+  [
+   4468,
+   "/setblock -201 71 220 glowstone"
+  ],
+  [
+   5204,
+   "/setblock -203 66 215 sea_lantern"
+  ],
+  [
+   5912,
+   "/setblock -199 66 215 sea_lantern"
+  ],
+  [
+   6628,
+   "/setblock -203 66 221 sea_lantern"
+  ],
+  [
+   7364,
+   "/setblock -199 66 221 sea_lantern"
+  ],
+  [
+   8068,
+   "/fill -207 99 212 -195 99 224 grass"
+  ],
+  [
+   10105,
+   "/fill -207 98 212 -195 98 224 dirt"
+  ],
+  [
+   12109,
+   "/fill -207 98 212 -207 99 212 air"
+  ],
+  [
+   12468,
+   "/fill -207 98 224 -207 99 224 air"
+  ],
+  [
+   12829,
+   "/fill -195 98 212 -195 99 212 air"
+  ],
+  [
+   13175,
+   "/fill -195 98 224 -195 99 224 air"
+  ],
+  [
+   13520,
+   "/fill -206 97 213 -196 97 223 stone"
+  ],
+  [
+   15567,
+   "/fill -205 96 214 -197 96 222 cobblestone"
+  ],
+  [
+   16271,
+   "/fill -204 95 215 -198 95 221 stone"
+  ],
+  [
+   16984,
+   "/fill -203 94 216 -199 94 220 cobblestone"
+  ],
+  [
+   17351,
+   "/fill -202 93 217 -200 93 219 stone"
+  ],
+  [
+   17722,
+   "/fill -206 100 216 -204 105 220 air"
+  ],
+  [
+   18427,
+   "/fill -207 99 215 -203 99 221 stonebrick"
+  ],
+  [
+   19162,
+   "/fill -205 100 216 -205 102 216 quartz_block 2"
+  ],
+  [
+   19512,
+   "/fill -205 100 220 -205 102 220 quartz_block 2"
+  ],
+  [
+   19875,
+   "/fill -205 103 216 -205 103 220 quartz_block 1"
+  ],
+  [
+   20205,
+   "/setblock -205 104 216 glowstone"
+  ],
+  [
+   20930,
+   "/setblock -205 104 218 glowstone"
+  ],
+  [
+   21662,
+   "/setblock -205 104 220 glowstone"
+  ],
+  [
+   22375,
+   "/setblock -207 99 215 sea_lantern"
+  ],
+  [
+   23121,
+   "/setblock -203 99 215 sea_lantern"
+  ],
+  [
+   23872,
+   "/setblock -207 99 221 sea_lantern"
+  ],
+  [
+   24629,
+   "/setblock -203 99 221 sea_lantern"
+  ],
+  [
+   25358,
+   "/fill -199 100 214 -199 103 214 log"
+  ],
+  [
+   25715,
+   "/fill -201 102 212 -197 103 216 leaves 4 keep"
+  ],
+  [
+   26422,
+   "/fill -200 104 213 -198 104 215 leaves 4 keep"
+  ],
+  [
+   26765,
+   "/fill -199 100 222 -199 103 222 log"
+  ],
+  [
+   27127,
+   "/fill -201 102 220 -197 103 224 leaves 4 keep"
+  ],
+  [
+   27870,
+   "/fill -200 104 221 -198 104 223 leaves 4 keep"
+  ],
+  [
+   28213,
+   "/fill -196 100 213 -196 102 213 fence"
+  ],
+  [
+   28559,
+   "/setblock -196 103 213 glowstone"
+  ],
+  [
+   29269,
+   "/fill -196 100 223 -196 102 223 fence"
+  ],
+  [
+   29633,
+   "/setblock -196 103 223 glowstone"
+  ],
+  [
+   30369,
+   "/setblock -202 100 215 chest 3"
+  ],
+  [
+   30731,
+   "/replaceitem block -202 100 215 slot.container.0 diamond 5"
+  ],
+  [
+   31064,
+   "/replaceitem block -202 100 215 slot.container.1 golden_apple 3"
+  ],
+  [
+   31435,
+   "/replaceitem block -202 100 215 slot.container.2 emerald 8"
+  ],
+  [
+   31826,
+   "/replaceitem block -202 100 215 slot.container.3 ender_pearl 4"
+  ],
+  [
+   32167,
+   "/summon Sheep -197.5 100 216.5 {PersistenceRequired:1b}"
+  ],
+  [
+   32504,
+   "/summon Sheep -196.5 100 215.5 {PersistenceRequired:1b}"
+  ],
+  [
+   32863,
+   "/summon Chicken -195.5 100 214.5 {PersistenceRequired:1b}"
+  ],
+  [
+   33202,
+   "/fill -192 99 219 -192 99 219 grass"
+  ],
+  [
+   33567,
+   "/setblock -192 98 219 dirt"
+  ],
+  [
+   33928,
+   "/setblock -192 97 219 glowstone"
+  ],
+  [
+   34679,
+   "/fill -190 99 218 -188 99 219 grass"
+  ],
+  [
+   35020,
+   "/setblock -189 98 218 dirt"
+  ],
+  [
+   35384,
+   "/setblock -189 97 218 glowstone"
+  ],
+  [
+   36109,
+   "/gamerule sendCommandFeedback true"
+  ]
+ ],
+ "updGapsOver200": []
+}
