@@ -2,16 +2,19 @@
 """Plane camera: serves a live MJPEG video page from the Pi Zero itself.
 
 Open  http://<pi-zero-ip>:8000  (or http://planecam.local:8000) in any browser
-on the same Wi-Fi. No other computer is needed.
+on the same Wi-Fi: live video AND flight controls (see control.py).
 
 Needs Raspberry Pi OS (Bookworm) with:  sudo apt install -y python3-picamera2
 """
 import io
+import json
+import os
 import logging
 import socketserver
 from http import server
 from threading import Condition
 
+from control import Link
 from picamera2 import Picamera2
 from picamera2.encoders import MJPEGEncoder
 from picamera2.outputs import FileOutput
@@ -20,17 +23,8 @@ PORT = 8000
 SIZE = (640, 480)   # small = low delay on a Pi Zero. Try (800, 600) if smooth.
 FPS = 24
 
-PAGE = b"""<!doctype html>
-<html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Plane Cam</title>
-<style>
- body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center}
- img{width:100%;max-width:960px;height:auto;background:#000}
- h1{font-size:1.1rem;margin:.6rem}
-</style></head>
-<body><h1>Plane Cam</h1><img src="/stream.mjpg" alt="live video"></body></html>
-"""
+PAGE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html"), "rb").read()
+link = Link()
 
 
 class StreamingOutput(io.BufferedIOBase):
@@ -51,6 +45,26 @@ output = StreamingOutput()
 
 
 class Handler(server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path != "/control":
+            self.send_error(404)
+            return
+        try:
+            n = min(int(self.headers.get("Content-Length", 0)), 400)
+            data = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(data, dict):
+                data = {}
+            link.update(data)
+        except Exception:
+            self.send_error(400)
+            return
+        body = json.dumps(link.status()).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             self.send_response(200)
@@ -90,6 +104,7 @@ class Server(socketserver.ThreadingMixIn, server.HTTPServer):
 
 def main():
     logging.basicConfig(level=logging.INFO)
+    link.start()
     cam = Picamera2()
     cam.configure(cam.create_video_configuration(
         main={"size": SIZE}, controls={"FrameRate": FPS}))

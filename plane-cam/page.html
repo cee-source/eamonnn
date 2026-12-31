@@ -1,0 +1,76 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plane Cam</title>
+<style>
+ body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center}
+ img{width:100%;max-width:960px;height:auto;background:#000}
+ h1{font-size:1.1rem;margin:.5rem}
+ .bar{display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap;margin:.5rem}
+ .pill{padding:.4rem .8rem;border-radius:.5rem;background:#333}
+ .ok{background:#1b5e20}.bad{background:#b71c1c}
+ button{font:inherit;padding:.5rem 1rem;border-radius:.5rem;border:0;cursor:pointer}
+ #kill{background:#b71c1c;color:#fff}#arm{background:#f9a825}
+ .meter{width:160px;height:14px;background:#000;border:1px solid #555;margin:auto}
+ .meter i{display:block;height:100%;background:#4caf50;width:0}
+ small{color:#aaa}
+</style></head><body>
+<h1>Plane Cam</h1>
+<img src="/stream.mjpg" alt="live video">
+<div class="bar">
+ <span id="link" class="pill">link: ?</span>
+ <span id="state" class="pill">DISARMED</span>
+ <span class="pill">Throttle <div class="meter"><i id="tbar"></i></div></span>
+</div>
+<div class="bar">
+ <button id="arm">Arm (Enter)</button>
+ <button id="kill">STOP / Disarm (Space)</button>
+ <label class="pill"><input type="checkbox" id="inv"> invert pitch</label>
+ <select id="mode" class="pill"><option value="0">Mode 0</option><option value="1" selected>Mode 1 (stabilised)</option><option value="2">Mode 2</option></select>
+</div>
+<p><small>Click this page first. Keys: <b>W/S</b> throttle up/down (stays where you leave it) &middot;
+<b>&larr; &rarr;</b> roll &middot; <b>&uarr; &darr;</b> pitch (&uarr; = nose down) &middot; <b>A/D</b> rudder &middot;
+<b>X</b> throttle zero &middot; <b>Space</b> stop.
+If this tab is hidden or the link drops, control stops and the plane's own failsafe takes over.</small></p>
+<script>
+const keys = {};
+let throttle = 0, srvArmed = false, wantArm = false, busy = false, last = performance.now();
+const $ = id => document.getElementById(id);
+addEventListener("keydown", e => {
+  if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === " ") { throttle = 0; srvArmed = false; wantArm = false; }
+  if (e.key === "Enter") wantArm = true;
+  if (e.key.toLowerCase() === "x") throttle = 0;
+});
+addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+$("arm").onclick = () => { wantArm = true; };
+$("kill").onclick = () => { throttle = 0; srvArmed = false; wantArm = false; };
+const axis = (neg, pos) => (keys[pos] ? 1 : 0) - (keys[neg] ? 1 : 0);
+function frame() {
+  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+  throttle = Math.max(0, Math.min(1, throttle + axis("s", "w") * 0.4 * dt));
+  $("tbar").style.width = Math.round(throttle * 100) + "%";
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+async function send() {
+  if (document.hidden || !document.hasFocus() || busy) return;   // hidden = send nothing = failsafe
+  busy = true;
+  const pitch = axis("arrowup", "arrowdown") * (($("inv").checked) ? -1 : 1);
+  const body = { roll: axis("arrowleft", "arrowright"), pitch: -pitch, yaw: axis("a", "d"),
+                 throttle, arm: srvArmed || wantArm, mode: +$("mode").value };
+  try {
+    const r = await fetch("/control", { method: "POST", body: JSON.stringify(body) });
+    const j = await r.json();
+    srvArmed = j.armed; wantArm = false;   // the plane's side decides; no silent re-arm after a dropout
+    $("state").textContent = j.armed ? "ARMED" : "DISARMED";
+    $("state").className = "pill " + (j.armed ? "bad" : "");
+    $("link").textContent = j.error ? j.error : (j.sending ? "link: sending" : "link: waiting");
+    $("link").className = "pill " + (j.error ? "bad" : "ok");
+  } catch (e) { $("link").textContent = "link: LOST"; $("link").className = "pill bad"; }
+  busy = false;
+}
+setInterval(send, 50);
+</script></body></html>
