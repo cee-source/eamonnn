@@ -1495,6 +1495,7 @@ body{background:#030810;overflow:hidden;font-family:monospace;}
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script>
 // ── THREE setup ───────────────────────────────────────────────────────────────
 const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
@@ -1512,6 +1513,17 @@ scene.fog = new THREE.Fog(0x030810, 12, 40);
 const cam = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.05, 80);
 cam.position.set(0, 2.5, 5.5);
 cam.lookAt(0, 0.6, 0);
+
+const controls = new THREE.OrbitControls(cam, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 1.0;
+controls.maxDistance = 20;
+controls.maxPolarAngle = Math.PI/2 - 0.05;
+controls.target.set(0, 0.6, 0);
+let userDragging = false;
+renderer.domElement.addEventListener('pointerdown', ()=>{ userDragging=true; });
+renderer.domElement.addEventListener('pointerup',   ()=>{ setTimeout(()=>userDragging=false, 2000); });
 
 window.addEventListener('resize', ()=>{
   renderer.setSize(innerWidth,innerHeight);
@@ -1946,12 +1958,14 @@ function syncMeshes(){
 let camTarget = new THREE.Vector3();
 function updateCamera(){
   if(!robot) return;
+  controls.update();
+  if(userDragging) return;  // let user control freely
   const tx = robot.torsoBody.position.x;
   const tz = robot.torsoBody.position.z;
-  camTarget.lerp(new THREE.Vector3(tx,0,tz), 0.04);
-  cam.position.x = camTarget.x;
-  cam.position.z = camTarget.z + 5.5;
-  cam.lookAt(camTarget.x, 0.6, camTarget.z);
+  camTarget.lerp(new THREE.Vector3(tx, 0.6, tz), 0.03);
+  controls.target.copy(camTarget);
+  cam.position.x += (camTarget.x - cam.position.x + 0) * 0.03;
+  cam.position.z += (camTarget.z + 5.5 - cam.position.z) * 0.03;
 }
 
 // ── HUD update ────────────────────────────────────────────────────────────────
