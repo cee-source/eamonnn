@@ -38,6 +38,9 @@ Open `http://10.42.0.1:8000` (hotspot) on your computer, click the page, press *
 3. On a phone or laptop on the same Wi-Fi open **http://planecam.local:8000**
    (or `http://<its-ip>:8000`; find the IP with `hostname -I`).
 
+## Practice first (no plane needed)
+Open `practice.html` in any browser (double-click it, works offline). It uses the same keys as the real page, with rings to fly through, a runway to land on, and a Wi-Fi-dropout drill (press L).
+
 ## Hotspot mode (fly anywhere, no router)
 ```
 cd ~/plane-cam

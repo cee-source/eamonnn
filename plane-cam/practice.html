@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plane Practice</title>
+<style>
+ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:sans-serif;color:#fff}
+ canvas{display:block;width:100vw;height:100vh}
+ #help{position:fixed;right:8px;top:8px;background:rgba(0,0,0,.6);padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;max-width:300px}
+ #help b{color:#ffd54f}
+ #help h3{margin:.2rem 0;font-size:14px}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="help"></div>
+<script>
+// Plane Practice: an offline simulator that uses the SAME keys as the real plane's web page.
+// It is a simplified game, not a perfect copy of your real plane: use it to learn the controls.
+"use strict";
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let W = 0, H = 0;
+function resize() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
+addEventListener("resize", resize); resize();
+
+// ---------- small vector helpers ----------
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const mul = (a, k) => [a[0]*k, a[1]*k, a[2]*k];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const norm = a => { const l = len(a) || 1; return [a[0]/l, a[1]/l, a[2]/l]; };
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// ---------- game state ----------
+const RING_R = 14;
+const RINGS = [[0,22,420],[70,32,760],[-90,40,1100],[-20,30,1450],[60,22,1800]];
+let P, V, R, Fw, U, throttle, armed, mode, crashed, msg, msgT, wasAir, ringsDone, landings,
+    failsafe, dropT, cam, camLook, fpv, invert, hitRing, lastRingSide;
+
+function reset() {
+  P = [0, 0.4, -190]; V = [0, 0, 0];
+  R = [1,0,0]; U = [0,1,0]; Fw = [0,0,1];
+  throttle = 0; armed = false; mode = 1; crashed = false; wasAir = false;
+  ringsDone = 0; failsafe = false; dropT = 0; hitRing = {}; lastRingSide = RINGS.map(() => -1);
+  cam = [0, 4, -205]; camLook = [0, 1, 0];
+  say("Press Enter to arm (throttle must be zero), then hold W.", 6);
+}
+function say(t, s) { msg = t; msgT = s || 3; }
+landings = 0; fpv = false; invert = false;
+reset();
+
+// ---------- keys (same as the real page) ----------
+const keys = {};
+let linkOK = true;
+function updateLink() { linkOK = !document.hidden && document.hasFocus() && dropT <= 0; }
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key)) e.preventDefault();
+  if (e.repeat) { keys[k] = true; return; }
+  keys[k] = true;
+  if (k === " ") { throttle = 0; armed = false; say("STOP: motors off and disarmed.", 2); }
+  else if (k === "enter") {
+    if (crashed) return;
+    if (throttle > 0.05) say("Can't arm: put the throttle to zero first (press X).", 3);
+    else if (!linkOK) say("No link: click the page and try again.", 2);
+    else { armed = true; failsafe = false; say("ARMED. Hold W to add throttle.", 3); }
+  }
+  else if (k === "x") throttle = 0;
+  else if (k === "r") { reset(); }
+  else if (k === "m") { mode = mode ? 0 : 1; say(mode ? "Mode 1: stabilised (it levels itself)" : "Mode 0: manual (harder!)", 3); }
+  else if (k === "v") fpv = !fpv;
+  else if (k === "i") { invert = !invert; say("Pitch inverted: " + (invert ? "up arrow = nose UP" : "up arrow = nose DOWN (like the real page)"), 3); }
+  else if (k === "l") { dropT = 4; failsafe = true; armed = false; say("Practice: Wi-Fi dropped!", 2); }
+  else if (k === "h") { const h = document.getElementById("help"); h.style.display = h.style.display === "none" ? "" : "none"; }
+});
+addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+const axis = (n, p) => (keys[p] ? 1 : 0) - (keys[n] ? 1 : 0);
+
+// ---------- flight physics ----------
+function rot2(a, b, th) {              // a' = a cos + b sin ; b' = b cos - a sin
+  const c = Math.cos(th), s = Math.sin(th);
+  return [add(mul(a, c), mul(b, s)), sub(mul(b, c), mul(a, s))];
+}
+function orthonormalize() {
+  Fw = norm(Fw);
+  R = norm(sub(R, mul(Fw, dot(R, Fw))));
+  U = cross(Fw, R);
+}
+function step(dt) {
+  updateLink();
+  if (dropT > 0) dropT -= dt;
+  const control = linkOK && !failsafe && !crashed;
+  let roll = 0, pitch = 0, yaw = 0;
+  if (control) {
+    roll = axis("arrowleft", "arrowright");
+    pitch = axis("arrowup", "arrowdown") * (invert ? -1 : 1); // arrow down = nose up
+    yaw = axis("a", "d");
+    throttle = clamp(throttle + axis("s", "w") * 0.4 * dt, 0, 1);
+  } else if (!crashed && armed) {
+    // lost link: the flight controller's failsafe takes over (what you set in INAV decides this)
+    if (!failsafe) { failsafe = true; armed = false; say("LINK LOST: failsafe flying the plane. Space, then Enter to take over.", 5); }
+  }
+  let thr = armed ? throttle : 0;
+  if (failsafe && !crashed) thr = 0.4;
+
+  const vf = dot(V, Fw), speed = len(V), onGround = P[1] <= 0.05;
+  // attitude rates
+  let p = roll * 2.2, q = pitch * 1.1, r = yaw * 0.5;
+  const bank = -Math.asin(clamp(R[1], -1, 1)), th = Math.asin(clamp(Fw[1], -1, 1));
+  if ((mode === 1 || failsafe) && !crashed) {            // stabilised: self-levelling
+    const target = (control ? roll : 0) * 0.8;
+    p = clamp(3 * (target - bank), -2.4, 2.4);
+    if (!control || pitch === 0) q = failsafe ? clamp(1.0 * (0.1 - th), -0.6, 0.6) : clamp(-0.6 * (Math.abs(th) > 0.9 ? th : 0), -1, 1);
+  }
+  if (onGround) {
+    p = clamp(3 * (0 - bank), -2, 2);
+    if (vf < 7) q = 0;   // too slow to lift the nose
+    r = yaw * 0.6 * clamp(vf / 6, 0.2, 1);
+  }
+  if (crashed) { p = q = r = 0; }
+  [U, R] = rot2(U, R, p * dt);
+  [Fw, U] = rot2(Fw, U, q * dt);
+  [Fw, R] = rot2(Fw, R, r * dt);
+  orthonormalize();
+
+  if (!crashed) {
+    // forces (mass = 1)
+    const stall = clamp((vf - 4) / 6, 0, 1);
+    let acc = [0, -9.8, 0];
+    acc = add(acc, mul(Fw, 10 * thr));
+    acc = add(acc, mul(U, 0.075 * Math.max(vf, 0) ** 2 * stall));
+    acc = sub(acc, mul(V, 0.03 * speed));
+    V = add(V, mul(acc, dt));
+    // the nose follows where the plane is going (this is what makes banked turns turn)
+    if (speed > 3 && !onGround) {
+      Fw = norm(add(Fw, mul(sub(norm(V), Fw), Math.min(1, 1.3 * dt))));
+      orthonormalize();
+    }
+    P = add(P, mul(V, dt));
+    // ground
+    if (P[1] <= 0) {
+      const vy = V[1], onRunway = Math.abs(P[0]) < 9 && Math.abs(P[2]) < 215;
+      if (wasAir) {
+        if (vy < -4.5 || U[1] < 0.75 || Math.abs(bank) > 0.45 || speed > 24) { crash("You hit the ground too hard or crooked. Press R."); }
+        else { landings++; say(onRunway ? "Nice landing on the runway!" : "Landed (off the runway: the grass is bumpy).", 4); }
+        wasAir = false;
+      }
+      if (!crashed) {
+        P[1] = 0; V[1] = Math.max(0, V[1]);
+        const fr = (onRunway ? (thr > 0.05 ? 0.15 : 0.7) : 1.8);
+        const h = Math.hypot(V[0], V[2]) || 1, nh = Math.max(0, h - fr * dt * Math.max(h, 3));
+        V[0] *= nh / h; V[2] *= nh / h;
+        // keep rolling in the nose direction
+        const f2 = norm([Fw[0], 0, Fw[2]]), sp = Math.hypot(V[0], V[2]), dir = vf >= 0 ? 1 : -1;
+        V[0] = f2[0] * sp * dir; V[2] = f2[2] * sp * dir;
+        if (Fw[1] < -0.05) { Fw[1] = -0.05; orthonormalize(); }
+      }
+    } else if (P[1] > 3) wasAir = true;
+    // rings
+    RINGS.forEach((rg, i) => {
+      const side = P[2] - rg[2];
+      if (!hitRing[i] && lastRingSide[i] < 0 && side >= 0 && Math.hypot(P[0] - rg[0], P[1] - rg[1]) < RING_R) {
+        hitRing[i] = true; ringsDone++;
+        say(ringsDone === RINGS.length ? "ALL RINGS! Now turn around and land on the runway." : "Ring " + ringsDone + " of " + RINGS.length + "!", 3);
+      }
+      lastRingSide[i] = side < 0 ? -1 : 1;
+    });
+  }
+  if (msgT > 0) msgT -= dt;
+}
+function crash(t) { crashed = true; V = [0, 0, 0]; armed = false; throttle = 0; say(t, 99); }
+
+// ---------- camera + projection ----------
+let CR, CU, CF, FOC;
+function setCamera(dt) {
+  let eye, look, up;
+  if (fpv) { eye = add(P, add(mul(Fw, 1.4), mul(U, 0.15))); look = add(eye, Fw); up = U; cam = eye; }
+  else {
+    const flat = norm([Fw[0], 0, Fw[2]]);
+    const want = add(sub(P, mul(flat, 10)), [0, 3.5, 0]);
+    const k = 1 - Math.exp(-5 * dt);
+    cam = add(cam, mul(sub(want, cam), k));
+    if (cam[1] < 1) cam[1] = 1;
+    eye = cam; look = add(P, [0, 1, 0]); up = [0, 1, 0];
+  }
+  CF = norm(sub(look, eye)); CR = norm(cross(up, CF)); CU = cross(CF, CR);
+  FOC = H * (fpv ? 0.8 : 0.95);
+}
+function toCam(w) { const d = sub(w, cam); return [dot(d, CR), dot(d, CU), dot(d, CF)]; }
+function scr(c) { return [W / 2 + FOC * c[0] / c[2], H / 2 - FOC * c[1] / c[2]]; }
+const NEAR = 0.4;
+function clipPoly(pts) {                       // clip camera-space polygon to z >= NEAR
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], ain = a[2] >= NEAR, bin = b[2] >= NEAR;
+    if (ain) out.push(a);
+    if (ain !== bin) { const t = (NEAR - a[2]) / (b[2] - a[2]); out.push([a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t, NEAR]); }
+  }
+  return out;
+}
+function poly(world, fill, stroke) {
+  const c = clipPoly(world.map(toCam)); if (c.length < 3) return;
+  ctx.beginPath();
+  c.map(scr).forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]));
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+function line(a, b, color, w) {
+  let ca = toCam(a), cb = toCam(b);
+  if (ca[2] < NEAR && cb[2] < NEAR) return;
+  if (ca[2] < NEAR) { const t = (NEAR - ca[2]) / (cb[2] - ca[2]); ca = [ca[0]+(cb[0]-ca[0])*t, ca[1]+(cb[1]-ca[1])*t, NEAR]; }
+  if (cb[2] < NEAR) { const t = (NEAR - cb[2]) / (ca[2] - cb[2]); cb = [cb[0]+(ca[0]-cb[0])*t, cb[1]+(ca[1]-cb[1])*t, NEAR]; }
+  const s1 = scr(ca), s2 = scr(cb);
+  ctx.strokeStyle = color; ctx.lineWidth = w || 1;
+  ctx.beginPath(); ctx.moveTo(s1[0], s1[1]); ctx.lineTo(s2[0], s2[1]); ctx.stroke();
+}
+
+// ---------- drawing ----------
+const TREES = []; (function () { let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 90; i++) { const x = (rnd() - 0.5) * 1400, z = rnd() * 2400 - 300; if (Math.abs(x) > 30) TREES.push([x, z, 8 + rnd() * 10]); } })();
+
+function draw() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#4a90d9"); g.addColorStop(1, "#bfe3ff");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const gx = cam[0], gz = cam[2], B = 6000;
+  poly([[gx-B,0,gz-B],[gx+B,0,gz-B],[gx+B,0,gz+B],[gx-B,0,gz+B]], "#4f9d4a");
+  // grid
+  const cell = 25, sx = Math.round(gx / cell) * cell, sz = Math.round(gz / cell) * cell;
+  for (let i = -14; i <= 14; i++) {
+    const a = 0.22 * (1 - Math.abs(i) / 15);
+    line([sx + i*cell, 0, gz - 350], [sx + i*cell, 0, gz + 350], "rgba(255,255,255," + a + ")");
+    line([gx - 350, 0, sz + i*cell], [gx + 350, 0, sz + i*cell], "rgba(255,255,255," + a + ")");
+  }
+  // runway
+  poly([[-9,0.02,-220],[9,0.02,-220],[9,0.02,220],[-9,0.02,220]], "#3a3a3a");
+  for (let z = -200; z < 200; z += 20) poly([[-0.4,0.03,z],[0.4,0.03,z],[0.4,0.03,z+9],[-0.4,0.03,z+9]], "#eee");
+  // trees (billboards), far to near
+  TREES.slice().sort((a, b) => toCam([b[0],0,b[1]])[2] - toCam([a[0],0,a[1]])[2]).forEach(t => {
+    const b = toCam([t[0], 0, t[1]]); if (b[2] < 2 || b[2] > 2200) return;
+    const bs = scr(b), top = scr(toCam([t[0], t[2], t[1]]));
+    const w = t[2] * 0.3 * FOC / b[2], h = bs[1] - top[1];
+    ctx.fillStyle = "#2e6b2e"; ctx.beginPath(); ctx.moveTo(bs[0] - w, bs[1]); ctx.lineTo(bs[0] + w, bs[1]); ctx.lineTo(bs[0], bs[1] - h); ctx.fill();
+  });
+  // rings
+  RINGS.forEach((rg, i) => {
+    const pts = []; for (let k = 0; k < 20; k++) { const a = k / 20 * 6.2832; pts.push([rg[0] + Math.cos(a) * RING_R, rg[1] + Math.sin(a) * RING_R, rg[2]]); }
+    for (let k = 0; k < 20; k++) line(pts[k], pts[(k + 1) % 20], hitRing[i] ? "#66ff66" : "#ffd54f", 4);
+  });
+  // shadow
+  const sh = []; for (let k = 0; k < 12; k++) { const a = k / 12 * 6.2832; sh.push([P[0] + Math.cos(a) * 3, 0.05, P[2] + Math.sin(a) * 1.2]); }
+  poly(sh, "rgba(0,0,0,.35)");
+  if (!fpv) drawPlane();
+  drawHud();
+}
+function body(x, y, z) { return add(P, add(mul(R, x), add(mul(U, y), mul(Fw, z)))); }
+function drawPlane() {
+  if (crashed) { ctx.globalAlpha = 0.7; }
+  poly([body(-3,0,-0.6), body(0,0,0.5), body(3,0,-0.6), body(0,0,-0.9)], "#e53935", "#7f0000");   // wing
+  poly([body(-3,0.02,-0.6), body(-2.6,0.02,-0.2), body(-2.2,0.02,-0.65)], "#fff");
+  poly([body(3,0.02,-0.6), body(2.6,0.02,-0.2), body(2.2,0.02,-0.65)], "#fff");
+  poly([body(0,0.28,1.5), body(-0.22,0,-0.9), body(0.22,0,-0.9)], "#f5f5f5", "#555");              // body
+  poly([body(0,0,-0.8), body(0,0.8,-1.1), body(0,0,-1.3)], "#c62828", "#7f0000");                    // fin
+  [-1.1, 1.1].forEach(sx => {                                                                         // two motors
+    poly([body(sx-0.14,-0.05,0.5), body(sx+0.14,-0.05,0.5), body(sx+0.1,0.1,-0.4), body(sx-0.1,0.1,-0.4)], "#333");
+    if (armed && throttle > 0.02) {
+      const disc = []; for (let k = 0; k < 16; k++) { const a = k / 16 * 6.2832; disc.push(body(sx + Math.cos(a) * 0.55, Math.sin(a) * 0.55, 0.55)); }
+      poly(disc, "rgba(255,255,255,.35)");
+    } else poly([body(sx-0.5,0,0.55), body(sx+0.5,0,0.55), body(sx+0.5,0.04,0.55), body(sx-0.5,0.04,0.55)], "#111");
+  });
+  ctx.globalAlpha = 1;
+}
+function drawHud() {
+  ctx.font = "bold 16px monospace"; ctx.textBaseline = "top";
+  const sp = len(V), alt = P[1];
+  const lines = ["Speed " + (sp * 3.6).toFixed(0) + " km/h", "Height " + alt.toFixed(0) + " m",
+    "Mode " + mode + (mode ? " stabilised" : " manual") + (fpv ? "  (nose camera)" : "")];
+  ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(8, 8, 260, 82);
+  ctx.fillStyle = "#fff"; lines.forEach((t, i) => ctx.fillText(t, 16, 14 + i * 24));
+  // throttle bar
+  ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(8, H - 44, 260, 36);
+  ctx.fillStyle = armed ? "#e53935" : "#555"; ctx.fillRect(14, H - 38, 248 * throttle, 24);
+  ctx.strokeStyle = "#fff"; ctx.strokeRect(14, H - 38, 248, 24);
+  ctx.fillStyle = "#fff"; ctx.fillText((armed ? "ARMED" : "DISARMED") + "  throttle " + Math.round(throttle * 100) + "%", 20, H - 34);
+  // link + goals
+  const linkTxt = failsafe ? "FAILSAFE" : (linkOK ? "link OK" : "LINK LOST");
+  ctx.fillStyle = (failsafe || !linkOK) ? "#b71c1c" : "#1b5e20"; ctx.fillRect(W / 2 - 70, 8, 140, 28);
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(linkTxt, W / 2, 14);
+  ctx.fillText("Rings " + ringsDone + "/" + RINGS.length + "   Landings " + landings, W / 2, 42);
+  if (msgT > 0) {
+    ctx.font = "bold 22px sans-serif"; const w = ctx.measureText(msg).width + 30;
+    ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(W / 2 - w / 2, H * 0.22, w, 40);
+    ctx.fillStyle = crashed ? "#ff8a80" : "#fff"; ctx.fillText(msg, W / 2, H * 0.22 + 8);
+  }
+  ctx.textAlign = "left";
+}
+
+document.getElementById("help").innerHTML =
+  "<h3>Plane Practice</h3>" +
+  "Click this page first. Same keys as the real plane:<br>" +
+  "<b>Enter</b> arm (throttle must be 0) &middot; <b>Space</b> stop<br>" +
+  "<b>W / S</b> throttle up / down &middot; <b>X</b> zero<br>" +
+  "<b>&larr; &rarr;</b> roll &middot; <b>&uarr;</b> nose down, <b>&darr;</b> nose up<br>" +
+  "<b>A / D</b> rudder<br>" +
+  "<h3>Extra keys (sim only)</h3>" +
+  "<b>M</b> manual / stabilised &middot; <b>V</b> nose camera<br>" +
+  "<b>L</b> pretend the Wi-Fi drops (failsafe drill)<br>" +
+  "<b>I</b> invert pitch &middot; <b>R</b> restart &middot; <b>H</b> hide this<br>" +
+  "<h3>Goals</h3>1. Take off: full throttle, then gently hold &darr;<br>2. Fly through the 5 yellow rings<br>3. Turn around and land on the runway<br>" +
+  "Tip: switching tabs = link lost, just like the real page.";
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  step(dt / 2); step(dt / 2);
+  setCamera(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__sim = { get state() { return { P, V, armed, throttle, crashed, ringsDone, landings, failsafe, msg }; } };
+</script></body></html>
